@@ -1,133 +1,176 @@
-import ast
-import datetime
-import operator
+
 import os
+import json
 import re
+import urllib.request
+import urllib.error
+from datetime import datetime
 from flask import Flask, render_template, request, jsonify
-from openai import OpenAI
 
 app = Flask(__name__)
 
-# Safe calculator: supports numbers and + - * / ** only.
-_ALLOWED_OPS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-    ast.USub: operator.neg,
-    ast.UAdd: operator.pos,
-}
 
 def safe_calculate(text):
-    expression = text.lower().strip()
-    for word in ["calculate", "calculator", "jarvis", "what is", "what's"]:
-        expression = expression.replace(word, "")
-    replacements = {
-        "multiplied by": "*", "multiply by": "*", "multiply": "*", "times": "*", "into": "*",
-        "divided by": "/", "divide by": "/", "divide": "/", "plus": "+", "add": "+",
-        "minus": "-", "subtract": "-",
-    }
-    for word, symbol in replacements.items():
-        expression = expression.replace(word, symbol)
-    expression = expression.strip()
-    if not expression or not re.fullmatch(r"[0-9.\s()+*/-]+(?:\*\*)?", expression):
+    expression = re.sub(
+        r"^(calculate|calculator|what is)\s*",
+        "",
+        text.strip(),
+        flags=re.IGNORECASE
+    )
+
+    expression = expression.replace("×", "*").replace("÷", "/")
+
+    if not re.fullmatch(r"[0-9+\-*/().%\s]+", expression):
         return None
+
     try:
-        tree = ast.parse(expression, mode="eval")
-        def evaluate(node):
-            if isinstance(node, ast.Expression):
-                return evaluate(node.body)
-            if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-                return node.value
-            if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_OPS:
-                left, right = evaluate(node.left), evaluate(node.right)
-                if isinstance(node.op, ast.Pow) and abs(right) > 10:
-                    raise ValueError
-                result = _ALLOWED_OPS[type(node.op)](left, right)
-                if abs(result) > 1e100:
-                    raise ValueError
-                return result
-            if isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED_OPS:
-                return _ALLOWED_OPS[type(node.op)](evaluate(node.operand))
-            raise ValueError
-        result = evaluate(tree)
-        if isinstance(result, float) and result.is_integer():
-            result = int(result)
-        return result
-    except (ValueError, TypeError, SyntaxError, ZeroDivisionError, OverflowError):
+        result = eval(expression, {"__builtins__": {}}, {})
+        return str(result)
+    except Exception:
         return None
+
 
 def answer_local(message):
     text = message.lower().strip()
-    now = datetime.datetime.now()
-    if any(x in text for x in ["hello", "hi", "hey", "vanakkam", "vanakam"]):
-        return "Vanakkam nanba! Naan JARVIS. Enna help venum?"
-    if any(x in text for x in ["who are you", "nee yaru", "un peru enna"]):
+
+    if any(word in text for word in [
+        "who are you", "nee yaru", "un peru enna"
+    ]):
         return "Naan JARVIS nanba, un personal assistant!"
-    if any(x in text for x in ["what is my name", "what's my name", "ennoda name enna", "en name enna"]):
+
+    if any(word in text for word in [
+        "ennoda name enna", "en name enna",
+        "what is my name", "what's my name", "my name"
+    ]):
         return "Nanba, un name Kishor!"
-    if "time" in text or "neram" in text or "mani" in text:
-        return "Nanba, ippo time " + now.strftime("%I:%M %p")
-    if "date" in text or "today" in text or "innaiku enna date" in text:
-        return "Nanba, inniku date " + now.strftime("%d %B %Y")
-    if any(x in text for x in ["help", "commands", "enna panna mudiyum"]):
-        return "Nanba, time, date, calculator, hello, website links, and general AI questions try pannalam. Cloud version laptop apps, RAM, battery-ai direct-a control panna mudiyadhu."
-    if text.startswith(("calculate ", "calculator ")) or re.search(r"\d\s*(plus|minus|times|multiplied by|divided by|[+*/-])\s*\d", text):
+
+    if text in ["hi", "hello", "hey", "vanakkam", "hai"]:
+        return "Vanakkam nanba Kishor! Naan JARVIS. Enna help venum?"
+
+    if "time" in text or "mani enna" in text:
+        return "Ippo time: " + datetime.now().strftime("%I:%M %p")
+
+    if "date" in text or "today date" in text or "innaiki enna date" in text:
+        return "Innaiki date: " + datetime.now().strftime("%d-%m-%Y")
+
+    if text in ["help", "what can you do", "nee enna pannuva"]:
+        return (
+            "Nanba, naan questions-ku answer solluven, "
+            "time/date solluven, calculations pannuven. "
+            "Innum features add pannalam!"
+        )
+
+    if text.startswith(("calculate ", "calculator ")):
         result = safe_calculate(text)
         if result is not None:
-            return f"Nanba, answer {result}"
-    websites = {
-        "google": "https://www.google.com", "youtube": "https://www.youtube.com",
-        "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
-        "whatsapp": "https://web.whatsapp.com", "gmail": "https://mail.google.com",
-        "github": "https://github.com",
-    }
-    target = text
-    for prefix in ["open website ", "open site ", "open "]:
-        if target.startswith(prefix):
-            target = target[len(prefix):].strip()
-            break
-    if target in websites:
-        return f"Website: {websites[target]}"
+            return "Answer: " + result
+
+    if re.fullmatch(r"[0-9+\-*/().%\s]+", text):
+        result = safe_calculate(text)
+        if result is not None:
+            return "Answer: " + result
+
     return None
 
-@app.get("/")
+
+def ask_gemini(message):
+    api_key = os.environ.get("GEMINI_API_KEY")
+
+    if not api_key:
+        return "Gemini API key set pannala. Render Environment check pannunga."
+
+    # Free-tier model; usage limits apply.
+    model = "gemini-3.5-flash"
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + model
+        + ":generateContent"
+    )
+
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "text": (
+                            "You are JARVIS, a friendly personal assistant. "
+                            "The user's name is Kishor. "
+                            "Reply clearly in the language the user uses. "
+                            "If the user uses Tamil written in English letters, "
+                            "reply in simple Tanglish. Question: " + message
+                        )
+                    }
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 800
+        }
+    }
+
+    data = json.dumps(payload).encode("utf-8")
+
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key
+        },
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=45) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        candidates = result.get("candidates", [])
+        if candidates:
+            parts = candidates[0].get("content", {}).get("parts", [])
+            answer = "".join(
+                part.get("text", "") for part in parts
+            ).strip()
+
+            if answer:
+                return answer
+
+        return "Nanba, Gemini answer varala. Konjam vera question try pannu."
+
+    except urllib.error.HTTPError as error:
+        if error.code == 429:
+            return "Gemini free usage limit reached. Konjam neram kazhichu try pannu."
+        if error.code in (400, 403):
+            return (
+                "Gemini API request failed. API key, model access, "
+                "and Google AI Studio settings check pannu."
+            )
+        return "Gemini service error. Konjam neram kazhichu try pannu."
+
+    except Exception:
+        return "Nanba, Gemini connect aagala. Internet and Render logs check pannalam."
+
+
+@app.route("/")
 def home():
     return render_template("index.html")
 
-@app.post("/chat")
+
+@app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
     message = str(data.get("message", "")).strip()
-    if not message:
-        return jsonify({"reply": "Nanba, message type pannu."})
-    local = answer_local(message)
-    if local is not None:
-        return jsonify({"reply": local})
 
-    if not os.getenv("OPENAI_API_KEY"):
-        return jsonify({"reply": "Nanba, basic commands work aagum. General AI answers-ku OPENAI_API_KEY and active API billing/quota thevai."})
-    try:
-        client = OpenAI()
-        response = client.responses.create(
-            model="gpt-4.1-mini",
-            instructions=("You are JARVIS, a helpful personal assistant. Reply clearly. "
-                          "The user may speak Tamil written in English letters (Tanglish); reply in Tanglish when appropriate. "
-                          "Keep answers concise unless more detail is requested."),
-            input=message,
-        )
-        return jsonify({"reply": response.output_text.strip() or "Sorry nanba, response varala."})
-    except Exception as error:
-        name = type(error).__name__
-        if name == "RateLimitError":
-            reply = "Nanba, OpenAI API quota/billing issue irukkalam. API usage and billing check pannu."
-        elif name == "AuthenticationError":
-            reply = "Nanba, API key invalid-a irukkalam. Render Environment Variables-la check pannu."
-        else:
-            reply = "Nanba, AI connect aagala. Internet, API access, billing check panni try pannu."
-        app.logger.warning("AI request failed: %s", name)
-        return jsonify({"reply": reply})
+    if not message:
+        return jsonify({"reply": "Nanba, message type pannu."}), 400
+
+    local_answer = answer_local(message)
+
+    if local_answer is not None:
+        return jsonify({"reply": local_answer})
+
+    return jsonify({"reply": ask_gemini(message)})
+
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
