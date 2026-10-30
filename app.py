@@ -115,13 +115,14 @@ def init_db():
         get_db().execute("""
             CREATE TABLE IF NOT EXISTS personal_memory (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                memory_key TEXT UNIQUE,
-                memory_value TEXT
+                session_id TEXT NOT NULL DEFAULT 'shared',
+                memory_key TEXT NOT NULL,
+                memory_value TEXT,
+                UNIQUE(session_id, memory_key)
             )
         """)
         print("Turso shared memory table is ready.")
     except Exception as exc:
-        # Do not prevent Render from starting if the database is temporarily unavailable.
         print("Turso initialization error:", exc)
 
 
