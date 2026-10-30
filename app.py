@@ -2,12 +2,91 @@
 import os
 import re
 import json
+import sqlite3
+import secrets
 import urllib.request
 import urllib.error
-from datetime import datetime
-from flask import Flask, render_template, request, jsonify
+from datetime import datetime, timedelta
+from flask import Flask, render_template, request, jsonify, session
 
 app = Flask(__name__)
+
+app.secret_key = os.environ.get(
+    "FLASK_SECRET_KEY",
+    "temporary-local-key-change-this"
+)
+
+app.permanent_session_lifetime = timedelta(days=365)
+
+DB_PATH = os.path.join(os.path.dirname(__file__), "jarvis_memory.db")
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with get_db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+
+def save_message(session_id, role, message):
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO conversations
+            (session_id, role, message, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                role,
+                message,
+                datetime.now().isoformat()
+            )
+        )
+
+        # Keep only the latest 20 messages for this browser session
+        conn.execute(
+            """
+            DELETE FROM conversations
+            WHERE session_id = ?
+            AND id NOT IN (
+                SELECT id FROM conversations
+                WHERE session_id = ?
+                ORDER BY id DESC
+                LIMIT 20
+            )
+            """,
+            (session_id, session_id)
+        )
+
+
+def get_history(session_id):
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT role, message FROM conversations
+            WHERE session_id = ?
+            ORDER BY id ASC
+            """,
+            (session_id,)
+        ).fetchall()
+
+    return [
+        {"role": row["role"], "parts": [{"text": row["message"]}]}
+        for row in rows
+    ]
 
 
 def safe_calculate(text):
@@ -72,7 +151,7 @@ def answer_local(message):
     return None
 
 
-def ask_gemini(message):
+def ask_gemini(history):
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -84,21 +163,18 @@ def ask_gemini(message):
     )
 
     data = {
-        "contents": [
-            {
-                "parts": [
-                    {
-                        "text": (
-                            "You are JARVIS, a friendly personal assistant. "
-                            "Reply clearly and naturally. "
-                            "Understand Tamil, Tanglish and English. "
-                            "User's name is Kishor.\n\n"
-                            + message
-                        )
-                    }
-                ]
-            }
-        ]
+        "system_instruction": {
+            "parts": [{
+                "text": (
+                    "You are JARVIS, a friendly personal assistant. "
+                    "Reply clearly and naturally. "
+                    "Understand Tamil, Tanglish and English. "
+                    "The user's name is Kishor. "
+                    "Use the previous conversation to understand context."
+                )
+            }]
+        },
+        "contents": history
     }
 
     req = urllib.request.Request(
@@ -137,13 +213,33 @@ def chat():
     if not message:
         return jsonify({"reply": "Nanba, message type pannu!"})
 
+    session.permanent = True
+
+    if "jarvis_session_id" not in session:
+        session["jarvis_session_id"] = secrets.token_urlsafe(24)
+
+    session_id = session["jarvis_session_id"]
+
+    # Save the user's new message
+    save_message(session_id, "user", message)
+
+    # Local commands
     local_reply = answer_local(message)
 
     if local_reply:
+        save_message(session_id, "model", local_reply)
         return jsonify({"reply": local_reply})
 
-    reply = ask_gemini(message)
+    # Send previous conversation + current message to Gemini
+    history = get_history(session_id)
+    reply = ask_gemini(history)
+
+    save_message(session_id, "model", reply)
+
     return jsonify({"reply": reply})
+
+
+init_db()
 
 
 if __name__ == "__main__":
