@@ -125,14 +125,16 @@ def init_db():
         print("Turso initialization error:", exc)
 
 
+SHARED_MEMORY_SESSION_ID = "shared"
+
 def save_memory(key, value):
     try:
         get_db().execute("""
-            INSERT INTO personal_memory (memory_key, memory_value)
-            VALUES (?, ?)
-            ON CONFLICT(memory_key)
+            INSERT INTO personal_memory (session_id, memory_key, memory_value)
+            VALUES (?, ?, ?)
+            ON CONFLICT(session_id, memory_key)
             DO UPDATE SET memory_value = excluded.memory_value
-        """, (key, value))
+        """, (SHARED_MEMORY_SESSION_ID, key, value))
         return True
     except Exception as exc:
         print("Save memory error:", exc)
