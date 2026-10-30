@@ -141,14 +141,22 @@ def save_memory(key, value):
 
 def get_memories():
     try:
-        rows = get_db().execute(
-            "SELECT memory_key, memory_value FROM personal_memory"
-        ).fetchall()
-        return {
-            row["memory_key"]: row["memory_value"]
-            for row in rows
-            if row.get("memory_key") and row.get("memory_value") is not None
-        }
+        rows = get_db().execute("""
+            SELECT session_id, memory_key, memory_value
+            FROM personal_memory
+            WHERE memory_key IS NOT NULL
+            ORDER BY
+                CASE WHEN session_id = 'shared' THEN 1 ELSE 0 END ASC,
+                id ASC
+        """).fetchall()
+
+        memories = {}
+        for row in rows:
+            key = row.get("memory_key")
+            value = row.get("memory_value")
+            if key and value is not None:
+                memories[key] = value
+        return memories
     except Exception as exc:
         print("Get memories error:", exc)
         return {}
