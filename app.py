@@ -9,7 +9,7 @@ import secrets
 import urllib.request
 import urllib.error
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from flask import Flask, render_template, request, jsonify, session
@@ -122,7 +122,6 @@ def init_db():
 def get_session_id():
 
     if "jarvis_session_id" not in session:
-
         session["jarvis_session_id"] = secrets.token_hex(16)
 
     return session["jarvis_session_id"]
@@ -149,7 +148,6 @@ def save_message(role, content):
 
     conn.commit()
 
-    # Keep recent conversation history
     conn.execute("""
         DELETE FROM conversations
         WHERE session_id = ?
@@ -189,7 +187,6 @@ def get_history():
     history = []
 
     for row in reversed(rows):
-
         history.append({
             "role": row["role"],
             "content": row["content"]
@@ -253,9 +250,7 @@ def format_memories():
 
         readable_key = key.replace("_", " ").title()
 
-        result.append(
-            f"{readable_key}: {value}"
-        )
+        result.append(f"{readable_key}: {value}")
 
     return "\n".join(result)
 
@@ -265,22 +260,10 @@ def extract_memory(message):
     text = message.strip()
 
     patterns = [
-        (
-            r"my favorite color is (.+)",
-            "favorite_color"
-        ),
-        (
-            r"my favourite color is (.+)",
-            "favorite_color"
-        ),
-        (
-            r"my favourite colour is (.+)",
-            "favorite_color"
-        ),
-        (
-            r"my favorite colour is (.+)",
-            "favorite_color"
-        )
+        (r"my favorite color is (.+)", "favorite_color"),
+        (r"my favourite color is (.+)", "favorite_color"),
+        (r"my favourite colour is (.+)", "favorite_color"),
+        (r"my favorite colour is (.+)", "favorite_color")
     ]
 
     for pattern, key in patterns:
@@ -358,7 +341,6 @@ def evaluate_expression(node):
 def safe_calculate(expression):
 
     expression = expression.strip()
-
     expression = expression.replace(",", "")
 
     if not re.fullmatch(r"[0-9+\-*/().% ]+", expression):
@@ -366,9 +348,7 @@ def safe_calculate(expression):
 
     tree = ast.parse(expression, mode="eval")
 
-    result = evaluate_expression(tree.body)
-
-    return result
+    return evaluate_expression(tree.body)
 
 
 # =====================================================
@@ -378,10 +358,8 @@ def safe_calculate(expression):
 def local_command(message):
 
     text = message.strip().lower()
-
     now = current_time()
 
-    # Greeting
     greetings = [
         "hi",
         "hello",
@@ -391,10 +369,8 @@ def local_command(message):
     ]
 
     if text in greetings:
-
         return "Vanakkam Boss! Sollunga, enna help venum?"
 
-    # Identity
     if any(word in text for word in [
         "who are you",
         "your name",
@@ -402,47 +378,38 @@ def local_command(message):
         "un name",
         "who r u"
     ]):
-
         return "Naan JARVIS, unga personal AI assistant Boss."
 
-    # Time
     if text in [
         "time",
         "what is the time",
         "current time",
         "time now"
     ]:
-
         return "Ippo time " + now.strftime("%I:%M %p") + " Boss."
 
     if "time" in text and len(text) < 35:
-
         return "Ippo time " + now.strftime("%I:%M %p") + " Boss."
 
-    # Date
     if text in [
         "date",
         "today date",
         "today date enna",
         "what is today's date"
     ]:
-
         return "Innaiku date " + now.strftime("%d-%m-%Y") + " Boss."
 
-    # Help
     if text in [
         "help",
         "what can you do",
         "help me"
     ]:
-
         return (
             "Naan questions answer pannuvaen, "
             "calculations seiven, time and date solluvaen, "
             "ungaloda conversation-ai remember pannuvaen Boss."
         )
 
-    # Calculator
     calculation_match = re.search(
         r"(?:calculate|what is|solve)\s+(.+)",
         text
@@ -453,29 +420,16 @@ def local_command(message):
         expression = calculation_match.group(1)
 
         try:
-
             result = safe_calculate(expression)
-
             return f"Answer: {result}"
 
         except Exception:
-
             return "Boss, calculation puriyala. Marubadiyum try pannunga."
 
-    # YouTube
-    if text in [
-        "open youtube",
-        "youtube open"
-    ]:
-
+    if text in ["open youtube", "youtube open"]:
         return "Website: https://www.youtube.com"
 
-    # Google
-    if text in [
-        "open google",
-        "google open"
-    ]:
-
+    if text in ["open google", "google open"]:
         return "Website: https://www.google.com"
 
     return None
@@ -488,7 +442,6 @@ def local_command(message):
 def get_usage():
 
     conn = get_db()
-
     date = today_string()
 
     row = conn.execute("""
@@ -527,7 +480,6 @@ def get_usage():
     percentage = 0
 
     if DAILY_TOKEN_LIMIT > 0:
-
         percentage = (
             total_tokens / DAILY_TOKEN_LIMIT
         ) * 100
@@ -703,7 +655,6 @@ def ask_groq(message):
                 "content": item["content"]
             })
 
-    # Add current user message
     messages.append({
         "role": "user",
         "content": message
@@ -724,7 +675,12 @@ def ask_groq(message):
         data=data,
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + GROQ_API_KEY
+            "Authorization": "Bearer " + GROQ_API_KEY,
+
+            # Added User-Agent header
+            "User-Agent": "JarvisAssistant/1.0",
+
+            "Accept": "application/json"
         },
         method="POST"
     )
@@ -831,13 +787,10 @@ def chat():
             "reply": "Boss, message romba perusa irukku. Konjam short-a anuppunga."
         }), 400
 
-    # Save user message
     save_message("user", message)
 
-    # Extract personal memory
     extract_memory(message)
 
-    # Check local commands
     local_reply = local_command(message)
 
     if local_reply:
@@ -849,14 +802,11 @@ def chat():
             "usage": get_usage()
         })
 
-    # Ask Groq AI
     result = ask_groq(message)
 
     reply = result["reply"]
 
-    # Save AI response only when successful
     if result["success"]:
-
         save_message("assistant", reply)
 
     return jsonify({
