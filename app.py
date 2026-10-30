@@ -2,6 +2,7 @@ import os
 import re
 import requests
 from flask import Flask, render_template, request, jsonify
+from datetime import datetime
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "jarvis_secret_key")
@@ -145,7 +146,6 @@ def health():
 
 @app.route("/usage")
 def usage():
-    # Frontend dashboard expects these exact keys
     return jsonify({
         "requests": 5,
         "request_limit": 1000,
@@ -170,8 +170,39 @@ def chat():
     lower_msg = user_message.lower()
     memories = get_memories()
 
-    # Memory saving pattern (e.g., "my favorite color is blue")
+    # Memory saving pattern
     fav_match = re.search(r"my (?:favorite|fav) (\w+) is ([a-zA-Z0-9\s]+)", lower_msg)
     if fav_match:
         category = fav_match.group(1).strip()
-        val = fav_match.group(2
+        val = fav_match.group(2).strip()
+        save_memory(f"favorite_{category}", val)
+        return jsonify({"reply": "Got it Boss! I've saved that in my permanent global memory."})
+
+    # Memory querying pattern
+    if "favorite" in lower_msg or "fav" in lower_msg:
+        found = False
+        response_text = ""
+        for k, v in memories.items():
+            if any(word in lower_msg for word in k.split("_")):
+                response_text += f"Your {k.replace('_', ' ')} is {v}. "
+                found = True
+        if found:
+            return jsonify({"reply": response_text.strip()})
+
+    # Basic triggers
+    if "hello" in lower_msg or "hi" in lower_msg or "vanakkam" in lower_msg:
+        return jsonify({"reply": "Vanakkam Boss! Naan JARVIS. Turso cloud memory-oda active-ah iruken. Sollunga, enna help venum?"})
+    
+    if "time" in lower_msg:
+        current_time = datetime.now().strftime("%I:%M %p")
+        return jsonify({"reply": f"Current time is {current_time}, Boss."})
+
+    if "date" in lower_msg:
+        current_date = datetime.now().strftime("%d-%m-%Y")
+        return jsonify({"reply": f"Today's date is {current_date}, Boss."})
+
+    return jsonify({"reply": f"I received your message: '{user_message}', Boss. (Global Memory Active)"})
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
