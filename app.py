@@ -3,7 +3,6 @@ import os
 import re
 import json
 import ast
-import math
 import operator
 import sqlite3
 import secrets
@@ -12,6 +11,7 @@ import urllib.error
 
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
 from flask import Flask, render_template, request, jsonify, session
 
 
@@ -26,23 +26,19 @@ app.secret_key = os.environ.get(
     "temporary-local-key-change-this"
 )
 
-app.permanent_session_lifetime = timedelta(days=365)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=(
-        os.environ.get("COOKIE_SECURE", "false").lower() == "true"
-    ),
-    MAX_CONTENT_LENGTH=1024 * 1024
+DATABASE = "jarvis_memory.db"
+
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+
+GROQ_MODEL = os.environ.get(
+    "GROQ_MODEL",
+    "llama-3.3-70b-versatile"
 )
 
-DB_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "jarvis_memory.db"
-)
-
-IST = ZoneInfo("Asia/Kolkata")
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 DAILY_TOKEN_LIMIT = int(
     os.environ.get("GROQ_DAILY_TOKEN_LIMIT", "200000")
@@ -52,112 +48,457 @@ DAILY_REQUEST_LIMIT = int(
     os.environ.get("GROQ_DAILY_REQUEST_LIMIT", "1000")
 )
 
-
-def current_time():
-    return datetime.now(IST)
+TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
 # =====================================================
-# DATABASE
+# TIME
+# =====================================================
+
+def current_time():
+    return datetime.now(TIMEZONE)
+
+
+def today_string():
+    return current_time().strftime("%Y-%m-%d")
+
+
+# =====================================================
+# DATABASE CONNECTION
 # =====================================================
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn = sqlite3.connect(DATABASE)
     conn.row_factory = sqlite3.Row
     return conn
 
 
+# =====================================================
+# DATABASE INITIALIZATION
+# =====================================================
+
 def init_db():
 
-    with get_db() as conn:
+    conn = get_db()
 
-        conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
 
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS conversations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id TEXT NOT NULL,
-                role TEXT NOT NULL,
-                message TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS personal_memory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            memory_key TEXT NOT NULL,
+            memory_value TEXT NOT NULL,
+            UNIQUE(session_id, memory_key)
+        )
+    """)
 
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_conversations_session
-            ON conversations(session_id, id)
-        """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS api_usage (
+            usage_date TEXT PRIMARY KEY,
+            requests INTEGER DEFAULT 0,
+            prompt_tokens INTEGER DEFAULT 0,
+            completion_tokens INTEGER DEFAULT 0,
+            total_tokens INTEGER DEFAULT 0
+        )
+    """)
 
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS personal_memory (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id TEXT NOT NULL,
-                memory_key TEXT NOT NULL,
-                memory_value TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                UNIQUE(session_id, memory_key)
-            )
-        """)
-
-        # Daily Groq API usage
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS api_usage (
-                usage_date TEXT PRIMARY KEY,
-                requests INTEGER NOT NULL DEFAULT 0,
-                prompt_tokens INTEGER NOT NULL DEFAULT 0,
-                completion_tokens INTEGER NOT NULL DEFAULT 0,
-                total_tokens INTEGER NOT NULL DEFAULT 0
-            )
-        """)
+    conn.commit()
+    conn.close()
 
 
-def record_usage(usage):
+# =====================================================
+# USER SESSION
+# =====================================================
 
-    today = current_time().strftime("%Y-%m-%d")
+def get_session_id():
 
-    prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
-    completion_tokens = int(usage.get("completion_tokens", 0) or 0)
-    total_tokens = int(
-        usage.get("total_tokens", prompt_tokens + completion_tokens) or 0
+    if "jarvis_session_id" not in session:
+
+        session["jarvis_session_id"] = secrets.token_hex(16)
+
+    return session["jarvis_session_id"]
+
+
+# =====================================================
+# SAVE CONVERSATION
+# =====================================================
+
+def save_message(role, content):
+
+    conn = get_db()
+
+    conn.execute("""
+        INSERT INTO conversations
+        (session_id, role, content, created_at)
+        VALUES (?, ?, ?, ?)
+    """, (
+        get_session_id(),
+        role,
+        content,
+        current_time().isoformat()
+    ))
+
+    conn.commit()
+
+    # Keep recent conversation history
+    conn.execute("""
+        DELETE FROM conversations
+        WHERE session_id = ?
+        AND id NOT IN (
+            SELECT id FROM conversations
+            WHERE session_id = ?
+            ORDER BY id DESC
+            LIMIT 100
+        )
+    """, (
+        get_session_id(),
+        get_session_id()
+    ))
+
+    conn.commit()
+    conn.close()
+
+
+# =====================================================
+# GET CONVERSATION HISTORY
+# =====================================================
+
+def get_history():
+
+    conn = get_db()
+
+    rows = conn.execute("""
+        SELECT role, content
+        FROM conversations
+        WHERE session_id = ?
+        ORDER BY id DESC
+        LIMIT 20
+    """, (get_session_id(),)).fetchall()
+
+    conn.close()
+
+    history = []
+
+    for row in reversed(rows):
+
+        history.append({
+            "role": row["role"],
+            "content": row["content"]
+        })
+
+    return history
+
+
+# =====================================================
+# PERSONAL MEMORY
+# =====================================================
+
+def save_memory(key, value):
+
+    conn = get_db()
+
+    conn.execute("""
+        INSERT INTO personal_memory
+        (session_id, memory_key, memory_value)
+        VALUES (?, ?, ?)
+        ON CONFLICT(session_id, memory_key)
+        DO UPDATE SET memory_value = excluded.memory_value
+    """, (
+        get_session_id(),
+        key,
+        value
+    ))
+
+    conn.commit()
+    conn.close()
+
+
+def get_memories():
+
+    conn = get_db()
+
+    rows = conn.execute("""
+        SELECT memory_key, memory_value
+        FROM personal_memory
+        WHERE session_id = ?
+    """, (get_session_id(),)).fetchall()
+
+    conn.close()
+
+    return {
+        row["memory_key"]: row["memory_value"]
+        for row in rows
+    }
+
+
+def format_memories():
+
+    memories = get_memories()
+
+    if not memories:
+        return "No personal memories saved."
+
+    result = []
+
+    for key, value in memories.items():
+
+        readable_key = key.replace("_", " ").title()
+
+        result.append(
+            f"{readable_key}: {value}"
+        )
+
+    return "\n".join(result)
+
+
+def extract_memory(message):
+
+    text = message.strip()
+
+    patterns = [
+        (
+            r"my favorite color is (.+)",
+            "favorite_color"
+        ),
+        (
+            r"my favourite color is (.+)",
+            "favorite_color"
+        ),
+        (
+            r"my favourite colour is (.+)",
+            "favorite_color"
+        ),
+        (
+            r"my favorite colour is (.+)",
+            "favorite_color"
+        )
+    ]
+
+    for pattern, key in patterns:
+
+        match = re.search(pattern, text, re.IGNORECASE)
+
+        if match:
+
+            value = match.group(1).strip()
+
+            if value:
+                save_memory(key, value)
+
+
+# =====================================================
+# SAFE CALCULATOR
+# =====================================================
+
+OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos
+}
+
+
+def evaluate_expression(node):
+
+    if isinstance(node, ast.Constant):
+
+        if isinstance(node.value, (int, float)):
+            return node.value
+
+        raise ValueError("Invalid number")
+
+    if isinstance(node, ast.BinOp):
+
+        op_type = type(node.op)
+
+        if op_type not in OPERATORS:
+            raise ValueError("Unsupported operator")
+
+        left = evaluate_expression(node.left)
+        right = evaluate_expression(node.right)
+
+        if op_type is ast.Pow and abs(right) > 10:
+            raise ValueError("Power too large")
+
+        result = OPERATORS[op_type](left, right)
+
+        if abs(result) > 10**15:
+            raise ValueError("Result too large")
+
+        return result
+
+    if isinstance(node, ast.UnaryOp):
+
+        op_type = type(node.op)
+
+        if op_type not in OPERATORS:
+            raise ValueError("Unsupported operator")
+
+        return OPERATORS[op_type](
+            evaluate_expression(node.operand)
+        )
+
+    raise ValueError("Invalid calculation")
+
+
+def safe_calculate(expression):
+
+    expression = expression.strip()
+
+    expression = expression.replace(",", "")
+
+    if not re.fullmatch(r"[0-9+\-*/().% ]+", expression):
+        raise ValueError("Invalid calculation")
+
+    tree = ast.parse(expression, mode="eval")
+
+    result = evaluate_expression(tree.body)
+
+    return result
+
+
+# =====================================================
+# LOCAL COMMANDS
+# =====================================================
+
+def local_command(message):
+
+    text = message.strip().lower()
+
+    now = current_time()
+
+    # Greeting
+    greetings = [
+        "hi",
+        "hello",
+        "hey",
+        "vanakkam",
+        "hai"
+    ]
+
+    if text in greetings:
+
+        return "Vanakkam Boss! Sollunga, enna help venum?"
+
+    # Identity
+    if any(word in text for word in [
+        "who are you",
+        "your name",
+        "nee yar",
+        "un name",
+        "who r u"
+    ]):
+
+        return "Naan JARVIS, unga personal AI assistant Boss."
+
+    # Time
+    if text in [
+        "time",
+        "what is the time",
+        "current time",
+        "time now"
+    ]:
+
+        return "Ippo time " + now.strftime("%I:%M %p") + " Boss."
+
+    if "time" in text and len(text) < 35:
+
+        return "Ippo time " + now.strftime("%I:%M %p") + " Boss."
+
+    # Date
+    if text in [
+        "date",
+        "today date",
+        "today date enna",
+        "what is today's date"
+    ]:
+
+        return "Innaiku date " + now.strftime("%d-%m-%Y") + " Boss."
+
+    # Help
+    if text in [
+        "help",
+        "what can you do",
+        "help me"
+    ]:
+
+        return (
+            "Naan questions answer pannuvaen, "
+            "calculations seiven, time and date solluvaen, "
+            "ungaloda conversation-ai remember pannuvaen Boss."
+        )
+
+    # Calculator
+    calculation_match = re.search(
+        r"(?:calculate|what is|solve)\s+(.+)",
+        text
     )
 
-    with get_db() as conn:
+    if calculation_match:
 
-        conn.execute("""
-            INSERT INTO api_usage (
-                usage_date,
-                requests,
-                prompt_tokens,
-                completion_tokens,
-                total_tokens
-            )
-            VALUES (?, 1, ?, ?, ?)
+        expression = calculation_match.group(1)
 
-            ON CONFLICT(usage_date)
-            DO UPDATE SET
-                requests = requests + 1,
-                prompt_tokens = prompt_tokens + excluded.prompt_tokens,
-                completion_tokens = completion_tokens + excluded.completion_tokens,
-                total_tokens = total_tokens + excluded.total_tokens
-        """, (
-            today,
-            prompt_tokens,
-            completion_tokens,
-            total_tokens
-        ))
+        try:
 
+            result = safe_calculate(expression)
+
+            return f"Answer: {result}"
+
+        except Exception:
+
+            return "Boss, calculation puriyala. Marubadiyum try pannunga."
+
+    # YouTube
+    if text in [
+        "open youtube",
+        "youtube open"
+    ]:
+
+        return "Website: https://www.youtube.com"
+
+    # Google
+    if text in [
+        "open google",
+        "google open"
+    ]:
+
+        return "Website: https://www.google.com"
+
+    return None
+
+
+# =====================================================
+# API USAGE TRACKING
+# =====================================================
 
 def get_usage():
 
-    today = current_time().strftime("%Y-%m-%d")
+    conn = get_db()
 
-    with get_db() as conn:
+    date = today_string()
 
-        row = conn.execute("""
-            SELECT *
-            FROM api_usage
-            WHERE usage_date = ?
-        """, (today,)).fetchone()
+    row = conn.execute("""
+        SELECT requests, prompt_tokens,
+               completion_tokens, total_tokens
+        FROM api_usage
+        WHERE usage_date = ?
+    """, (date,)).fetchone()
+
+    conn.close()
 
     if row:
 
@@ -173,425 +514,217 @@ def get_usage():
         completion_tokens = 0
         total_tokens = 0
 
+    remaining_requests = max(
+        0,
+        DAILY_REQUEST_LIMIT - requests
+    )
+
+    remaining_tokens = max(
+        0,
+        DAILY_TOKEN_LIMIT - total_tokens
+    )
+
+    percentage = 0
+
+    if DAILY_TOKEN_LIMIT > 0:
+
+        percentage = (
+            total_tokens / DAILY_TOKEN_LIMIT
+        ) * 100
+
     return {
-        "date": today,
+        "date": date,
         "requests": requests,
         "request_limit": DAILY_REQUEST_LIMIT,
-        "remaining_requests": max(0, DAILY_REQUEST_LIMIT - requests),
+        "remaining_requests": remaining_requests,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
         "token_limit": DAILY_TOKEN_LIMIT,
-        "remaining_tokens": max(0, DAILY_TOKEN_LIMIT - total_tokens),
-        "token_percentage": round(
-            min(100, total_tokens / DAILY_TOKEN_LIMIT * 100), 2
-        ) if DAILY_TOKEN_LIMIT > 0 else 0,
-        "request_percentage": round(
-            min(100, requests / DAILY_REQUEST_LIMIT * 100), 2
-        ) if DAILY_REQUEST_LIMIT > 0 else 0
+        "remaining_tokens": remaining_tokens,
+        "token_percentage": percentage
     }
 
 
-# =====================================================
-# CONVERSATION MEMORY
-# =====================================================
+def record_usage(usage):
 
-def save_message(session_id, role, message):
+    if not usage:
+        return
 
-    with get_db() as conn:
-
-        conn.execute("""
-            INSERT INTO conversations
-            (session_id, role, message, created_at)
-            VALUES (?, ?, ?, ?)
-        """, (
-            session_id,
-            role,
-            message,
-            current_time().isoformat()
-        ))
-
-        conn.execute("""
-            DELETE FROM conversations
-            WHERE session_id = ?
-            AND id NOT IN (
-                SELECT id
-                FROM conversations
-                WHERE session_id = ?
-                ORDER BY id DESC
-                LIMIT 20
-            )
-        """, (session_id, session_id))
-
-
-def get_history(session_id):
-
-    with get_db() as conn:
-
-        rows = conn.execute("""
-            SELECT role, message
-            FROM conversations
-            WHERE session_id = ?
-            ORDER BY id ASC
-        """, (session_id,)).fetchall()
-
-    return [
-        {
-            "role": row["role"],
-            "parts": [{"text": row["message"]}]
-        }
-        for row in rows
-    ]
-
-
-# =====================================================
-# PERSONAL MEMORY
-# =====================================================
-
-def save_personal_memory(session_id, key, value):
-
-    with get_db() as conn:
-
-        conn.execute("""
-            INSERT INTO personal_memory
-            (session_id, memory_key, memory_value, updated_at)
-            VALUES (?, ?, ?, ?)
-
-            ON CONFLICT(session_id, memory_key)
-            DO UPDATE SET
-                memory_value = excluded.memory_value,
-                updated_at = excluded.updated_at
-        """, (
-            session_id,
-            key,
-            value,
-            current_time().isoformat()
-        ))
-
-
-def get_personal_memory(session_id):
-
-    with get_db() as conn:
-
-        rows = conn.execute("""
-            SELECT memory_key, memory_value
-            FROM personal_memory
-            WHERE session_id = ?
-        """, (session_id,)).fetchall()
-
-    return {
-        row["memory_key"]: row["memory_value"]
-        for row in rows
-    }
-
-
-def extract_personal_memory(session_id, message):
-
-    text = message.strip()
-
-    color_patterns = [
-        r"(?:my favourite|my favorite|my fav)\s+colou?r\s+is\s+([a-zA-Z]+)",
-        r"(?:enakku|enaku)\s+pidicha\s+colou?r\s+([a-zA-Z]+)",
-        r"(?:enakku|enaku)\s+piditha\s+colou?r\s+([a-zA-Z]+)",
-        r"pidicha\s+colou?r\s+([a-zA-Z]+)"
-    ]
-
-    for pattern in color_patterns:
-
-        match = re.search(pattern, text, re.IGNORECASE)
-
-        if match:
-
-            color = match.group(1).capitalize()
-
-            save_personal_memory(
-                session_id,
-                "favorite_color",
-                color
-            )
-
-            break
-
-
-def format_memories(memories):
-
-    if not memories:
-        return "No personal preferences saved yet."
-
-    return "\n".join(
-        f"{key.replace('_', ' ').title()}: {value}"
-        for key, value in memories.items()
+    prompt_tokens = int(
+        usage.get("prompt_tokens", 0) or 0
     )
 
-
-# =====================================================
-# SAFE CALCULATOR
-# =====================================================
-
-ALLOWED_OPERATORS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv,
-    ast.Mod: operator.mod,
-    ast.Pow: operator.pow,
-    ast.UAdd: operator.pos,
-    ast.USub: operator.neg
-}
-
-
-def calculate_node(node):
-
-    if isinstance(node, ast.Constant):
-
-        if type(node.value) not in (int, float):
-            raise ValueError("Invalid number")
-
-        return node.value
-
-    if isinstance(node, ast.BinOp):
-
-        op_type = type(node.op)
-
-        if op_type not in ALLOWED_OPERATORS:
-            raise ValueError("Invalid operator")
-
-        left = calculate_node(node.left)
-        right = calculate_node(node.right)
-
-        if abs(left) > 10**15 or abs(right) > 10**15:
-            raise ValueError("Number too large")
-
-        if op_type is ast.Pow and abs(right) > 100:
-            raise ValueError("Power too large")
-
-        result = ALLOWED_OPERATORS[op_type](left, right)
-
-        if not isinstance(result, (int, float)):
-            raise ValueError("Invalid result")
-
-        if not math.isfinite(result):
-            raise ValueError("Invalid result")
-
-        if abs(result) > 10**100:
-            raise ValueError("Result too large")
-
-        return result
-
-    if isinstance(node, ast.UnaryOp):
-
-        op_type = type(node.op)
-
-        if op_type not in ALLOWED_OPERATORS:
-            raise ValueError("Invalid operator")
-
-        value = calculate_node(node.operand)
-
-        return ALLOWED_OPERATORS[op_type](value)
-
-    raise ValueError("Invalid expression")
-
-
-def safe_calculate(text):
-
-    expression = re.sub(
-        r"^(calculate|calculator|what is)\s*",
-        "",
-        text.strip(),
-        flags=re.IGNORECASE
+    completion_tokens = int(
+        usage.get("completion_tokens", 0) or 0
     )
 
-    expression = (
-        expression
-        .replace("×", "*")
-        .replace("÷", "/")
+    total_tokens = int(
+        usage.get(
+            "total_tokens",
+            prompt_tokens + completion_tokens
+        ) or 0
     )
 
-    if len(expression) > 150:
-        return None
+    conn = get_db()
 
-    if not re.fullmatch(r"[0-9+\-*/().%\s]+", expression):
-        return None
-
-    try:
-
-        tree = ast.parse(expression, mode="eval")
-        result = calculate_node(tree.body)
-
-        return str(result)
-
-    except Exception:
-        return None
-
-
-# =====================================================
-# LOCAL COMMANDS
-# =====================================================
-
-def answer_local(message):
-
-    text = message.lower().strip()
-
-    # Identity
-    if any(word in text for word in [
-        "who are you",
-        "nee yaru",
-        "un peru enna"
-    ]):
-        return "Naan JARVIS, Boss-oda personal assistant!"
-
-    # User name
-    if any(word in text for word in [
-        "ennoda name enna",
-        "en name enna",
-        "what is my name",
-        "what's my name"
-    ]):
-        return "Boss, your name is Kishor!"
-
-    # Greeting
-    if text in ["hi", "hello", "hey", "vanakkam", "hai"]:
-        return "Vanakkam Boss! Naan JARVIS. Enna help venum?"
-
-    # Time
-    if "time" in text or "mani enna" in text:
-        return "Ippo time: " + current_time().strftime("%I:%M %p")
-
-    # Date
-    if any(word in text for word in [
-        "today date",
-        "what is the date",
-        "innaiki enna date"
-    ]):
-        return "Innaiki date: " + current_time().strftime("%d-%m-%Y")
-
-    # Help
-    if text in ["help", "what can you do", "nee enna pannuva"]:
-        return (
-            "Boss, naan questions-ku answer solluven, "
-            "time/date solluven, calculations pannuven. "
-            "Ungal preferences-um remember pannippen!"
+    conn.execute("""
+        INSERT INTO api_usage (
+            usage_date,
+            requests,
+            prompt_tokens,
+            completion_tokens,
+            total_tokens
         )
+        VALUES (?, 1, ?, ?, ?)
 
-    # Calculator
-    if text.startswith(("calculate ", "calculator ")):
+        ON CONFLICT(usage_date)
+        DO UPDATE SET
+            requests = requests + 1,
+            prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+            completion_tokens = completion_tokens + excluded.completion_tokens,
+            total_tokens = total_tokens + excluded.total_tokens
+    """, (
+        today_string(),
+        prompt_tokens,
+        completion_tokens,
+        total_tokens
+    ))
 
-        result = safe_calculate(text)
-
-        if result is not None:
-            return "Answer: " + result
-
-    # Direct mathematical expression
-    if re.fullmatch(r"[0-9+\-*/().%\s]+", text):
-
-        result = safe_calculate(text)
-
-        if result is not None:
-            return "Answer: " + result
-
-    return None
+    conn.commit()
+    conn.close()
 
 
 # =====================================================
-# GROQ AI INTEGRATION
+# GROQ SYSTEM PROMPT
 # =====================================================
 
-def ask_groq(history, memories):
+def get_system_prompt():
 
-    api_key = os.environ.get("GROQ_API_KEY")
+    memories = format_memories()
 
-    if not api_key:
-        return (
-            "GROQ_API_KEY missing. Render Environment check pannunga.",
-            None
-        )
+    return f"""
+You are JARVIS, a personal AI assistant.
 
-    model = os.environ.get(
-        "GROQ_MODEL",
-        "llama-3.3-70b-versatile"
-    )
+You are speaking directly with your user, Boss.
 
-    url = "https://api.groq.com/openai/v1/chat/completions"
+PERSONALITY:
+- Speak naturally like a friendly human.
+- Be warm, calm, intelligent and confident.
+- Do not sound like a robot or textbook.
+- Keep conversations relaxed and natural.
 
-    memory_text = format_memories(memories)
+LANGUAGE:
+- If the user speaks Tamil, reply in Tamil.
+- If the user speaks Tanglish, reply in Tanglish.
+- If the user speaks English, reply in English.
+- Understand Tamil written using English letters.
+- Do not unnecessarily switch languages.
 
-    system_prompt = f"""
-You are JARVIS, a friendly personal AI assistant.
+RESPONSE STYLE:
+- Prefer short, direct answers.
+- Normally answer in 1 to 4 sentences.
+- Do not give long explanations unless the user asks.
+- Do not repeat the user's question.
+- Avoid unnecessary headings and bullet points in casual conversation.
+- Ask only one question when clarification is needed.
+- Do not repeat the same information.
+- For simple questions, give simple answers.
+- For technical help, explain step by step.
+- When the user asks for complete code, provide complete code.
+- Give detailed answers only when requested.
 
-The person you are assisting prefers to be addressed as Boss.
+VOICE-FRIENDLY STYLE:
+- Write responses that sound natural when spoken aloud.
+- Avoid unnecessary symbols, markdown formatting and long lists.
+- Use conversational sentences.
+- Do not include stage directions such as *laughs* or *speaking*.
+- Do not read out URLs unnecessarily.
 
-Always call the user Boss. Never call the user Kishor or nanba.
+ADDRESS:
+- The user prefers to be addressed as Boss.
+- Use Boss naturally when appropriate.
+- Do not add Boss to every sentence.
 
-Understand Tamil, Tanglish and English.
+ACCURACY:
+- Never invent facts.
+- If you do not know something, say so clearly.
+- Never claim that you performed an action unless it actually happened.
 
-Reply naturally and conversationally.
-
-Use the previous conversation to understand context.
-
-USER PERSONAL MEMORY:
-{memory_text}
-
-IMPORTANT RULES:
-
-- Address the user as Boss.
-- Use saved personal preferences when relevant.
-- If the user tells you a new preference, respond naturally.
-- Never claim something was saved unless it is actually present in memory.
-- If the user changes a preference, use the latest value.
-- Do not invent personal details.
-- Respond in the language used by the user.
-- Understand Tamil written in English letters (Tanglish).
-- Be helpful, accurate and friendly.
-- If you do not know something, say so honestly.
+USER MEMORY:
+{memories}
 """
+
+
+# =====================================================
+# GROQ AI REQUEST
+# =====================================================
+
+def ask_groq(message):
+
+    if not GROQ_API_KEY:
+
+        return {
+            "success": False,
+            "reply": "Boss, Groq API key configure pannala."
+        }
+
+    usage = get_usage()
+
+    if usage["remaining_requests"] <= 0:
+
+        return {
+            "success": False,
+            "reply": "Boss, today's request limit mudinjiduchu. Naalaikku try pannunga."
+        }
+
+    if usage["remaining_tokens"] <= 0:
+
+        return {
+            "success": False,
+            "reply": "Boss, today's token limit mudinjiduchu. Naalaikku try pannunga."
+        }
+
+    history = get_history()
 
     messages = [
         {
             "role": "system",
-            "content": system_prompt
+            "content": get_system_prompt()
         }
     ]
 
     for item in history:
 
-        role = item.get("role")
+        if item["role"] in ["user", "assistant"]:
 
-        if role == "user":
-            groq_role = "user"
-
-        elif role in ("model", "assistant"):
-            groq_role = "assistant"
-
-        else:
-            continue
-
-        content = " ".join(
-            part.get("text", "")
-            for part in item.get("parts", [])
-        )
-
-        if content:
             messages.append({
-                "role": groq_role,
-                "content": content
+                "role": item["role"],
+                "content": item["content"]
             })
 
-    data = {
-        "model": model,
+    # Add current user message
+    messages.append({
+        "role": "user",
+        "content": message
+    })
+
+    payload = {
+        "model": GROQ_MODEL,
         "messages": messages,
         "temperature": 0.7,
-        "max_tokens": 2048,
+        "max_tokens": 500,
         "stream": False
     }
 
+    data = json.dumps(payload).encode("utf-8")
+
     req = urllib.request.Request(
-        url,
-        data=json.dumps(data).encode("utf-8"),
+        GROQ_API_URL,
+        data=data,
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + api_key,
-            "User-Agent": "JARVIS-Assistant/1.0"
+            "Authorization": "Bearer " + GROQ_API_KEY
         },
         method="POST"
     )
@@ -599,80 +732,75 @@ IMPORTANT RULES:
     try:
 
         with urllib.request.urlopen(req, timeout=60) as response:
-            result = json.loads(response.read().decode("utf-8"))
 
-        choices = result.get("choices", [])
-
-        if not choices:
-            return (
-                "Groq response empty. Konjam neram kazhichu try pannunga.",
-                None
+            result = json.loads(
+                response.read().decode("utf-8")
             )
 
-        reply = choices[0].get("message", {}).get("content")
+        reply = result["choices"][0]["message"]["content"]
 
-        if not isinstance(reply, str) or not reply.strip():
-            return ("Groq empty response. Again try pannunga.", None)
+        api_usage = result.get("usage", {})
 
-        # Read actual token usage returned by Groq
-        usage = result.get("usage", {})
+        record_usage(api_usage)
 
-        return reply.strip(), usage
+        return {
+            "success": True,
+            "reply": reply.strip(),
+            "usage": get_usage()
+        }
 
     except urllib.error.HTTPError as error:
 
-        error_body = error.read().decode("utf-8", errors="replace")
+        error_body = error.read().decode(
+            "utf-8",
+            errors="replace"
+        )
 
-        print("Groq HTTP error:", error.code, error_body)
+        print("Groq HTTP Error:", error.code, error_body)
 
-        if error.code == 401:
-            return ("Groq API key invalid. API key check pannunga.", None)
-
-        if error.code == 429:
-            return ("Groq API rate limit reached. Konjam neram wait pannunga.", None)
-
-        if error.code == 404:
-            return ("Groq model or API endpoint unavailable. GROQ_MODEL check pannunga.", None)
-
-        if error.code >= 500:
-            return ("Groq server problem. Konjam neram kazhichu try pannunga.", None)
-
-        return ("Groq API error. Render Logs check pannunga.", None)
+        return {
+            "success": False,
+            "reply": "Boss, AI server-la oru problem. Konjam neram kazhichu try pannunga."
+        }
 
     except urllib.error.URLError as error:
 
-        print("Groq connection error:", str(error))
+        print("Groq Connection Error:", error)
 
-        return ("Groq connect aagala. Internet connection check pannunga.", None)
-
-    except (json.JSONDecodeError, KeyError, IndexError) as error:
-
-        print("Groq response error:", str(error))
-
-        return ("Groq response process panna mudiyala. Again try pannunga.", None)
+        return {
+            "success": False,
+            "reply": "Boss, internet connection problem. Marubadiyum try pannunga."
+        }
 
     except Exception as error:
 
-        print("Groq error:", str(error))
+        print("Groq Error:", error)
 
-        return ("Groq AI error. Konjam neram kazhichu try pannunga.", None)
+        return {
+            "success": False,
+            "reply": "Boss, response generate panna mudiyala. Marubadiyum try pannunga."
+        }
 
 
 # =====================================================
-# WEBSITE HOME
+# HOME PAGE
 # =====================================================
 
 @app.route("/")
 def home():
+
+    get_session_id()
+
     return render_template("index.html")
 
 
 # =====================================================
-# TOKEN USAGE API
+# USAGE API
 # =====================================================
 
-@app.route("/usage")
-def usage():
+@app.route("/usage", methods=["GET"])
+def usage_route():
+
     return jsonify(get_usage())
 
 
@@ -683,88 +811,73 @@ def usage():
 @app.route("/chat", methods=["POST"])
 def chat():
 
+    get_session_id()
+
     data = request.get_json(silent=True) or {}
-    message = data.get("message", "")
 
-    if not isinstance(message, str):
-        return jsonify({"reply": "Invalid message format."}), 400
-
-    message = message.strip()
+    message = str(
+        data.get("message", "")
+    ).strip()
 
     if not message:
-        return jsonify({"reply": "Boss, message type pannunga!"}), 400
-
-    if len(message) > 10000:
-        return jsonify({"reply": "Message romba lengthy-ah irukku. Short-ah anuppunga."}), 413
-
-    session.permanent = True
-
-    if "jarvis_session_id" not in session:
-        session["jarvis_session_id"] = secrets.token_urlsafe(32)
-
-    session_id = session["jarvis_session_id"]
-
-    try:
-
-        extract_personal_memory(session_id, message)
-
-        save_message(session_id, "user", message)
-
-        local_reply = answer_local(message)
-
-        if local_reply:
-
-            save_message(session_id, "model", local_reply)
-
-            return jsonify({
-                "reply": local_reply,
-                "usage": get_usage()
-            })
-
-        history = get_history(session_id)
-        memories = get_personal_memory(session_id)
-
-        reply, token_usage = ask_groq(history, memories)
-
-        # Save usage only when Groq returned a successful response
-        if token_usage is not None:
-            record_usage(token_usage)
-
-        save_message(session_id, "model", reply)
 
         return jsonify({
-            "reply": reply,
+            "reply": "Boss, message empty-a irukku."
+        }), 400
+
+    if len(message) > 10000:
+
+        return jsonify({
+            "reply": "Boss, message romba perusa irukku. Konjam short-a anuppunga."
+        }), 400
+
+    # Save user message
+    save_message("user", message)
+
+    # Extract personal memory
+    extract_memory(message)
+
+    # Check local commands
+    local_reply = local_command(message)
+
+    if local_reply:
+
+        save_message("assistant", local_reply)
+
+        return jsonify({
+            "reply": local_reply,
             "usage": get_usage()
         })
 
-    except sqlite3.Error as error:
+    # Ask Groq AI
+    result = ask_groq(message)
 
-        print("Database error:", str(error))
+    reply = result["reply"]
 
-        return jsonify({
-            "reply": "JARVIS database error. Konjam neram kazhichu try pannunga."
-        }), 500
+    # Save AI response only when successful
+    if result["success"]:
 
-    except Exception as error:
+        save_message("assistant", reply)
 
-        print("Chat error:", str(error))
-
-        return jsonify({
-            "reply": "JARVIS internal error. Again try pannunga."
-        }), 500
+    return jsonify({
+        "reply": reply,
+        "usage": result.get("usage", get_usage())
+    })
 
 
 # =====================================================
 # HEALTH CHECK
 # =====================================================
 
-@app.route("/health")
+@app.route("/health", methods=["GET"])
 def health():
 
     return jsonify({
         "status": "online",
         "assistant": "JARVIS",
-        "ai": "Groq",
+        "provider": "Groq",
+        "model": GROQ_MODEL,
+        "api_configured": bool(GROQ_API_KEY),
         "time": current_time().isoformat()
     })
 
@@ -778,10 +891,8 @@ init_db()
 
 if __name__ == "__main__":
 
-    port = int(os.environ.get("PORT", 5000))
-
     app.run(
         host="0.0.0.0",
-        port=port,
+        port=int(os.environ.get("PORT", 5000)),
         debug=False
     )
