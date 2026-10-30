@@ -126,7 +126,6 @@ class DatabaseConnection:
         self.conn.commit()
 
     def close(self):
-        # Request முடியும் வரை connection-ஐ திறந்தே வைக்கவும்.
         if self.request_scoped:
             return
 
@@ -140,20 +139,17 @@ class DatabaseConnection:
 
 def get_db():
 
-    # ஒரு Flask request-க்கு ஒரே database connection.
     if has_request_context():
 
         if not hasattr(g, "jarvis_db"):
 
             connection = DatabaseConnection()
-
             connection.request_scoped = True
 
             g.jarvis_db = connection
 
         return g.jarvis_db
 
-    # Startup போன்ற request இல்லாத இடங்களில் தனி connection.
     return DatabaseConnection()
 
 
@@ -801,7 +797,6 @@ def ask_groq(message):
 
     try:
 
-        # Groq response-க்கான அதிகபட்ச காத்திருப்பு நேரம்.
         with urllib.request.urlopen(req, timeout=45) as response:
 
             result = json.loads(
@@ -872,7 +867,17 @@ def home():
 @app.route("/usage", methods=["GET"])
 def usage_route():
 
-    return jsonify(get_usage())
+    try:
+        usage = get_usage()
+        return jsonify(usage), 200
+
+    except Exception as error:
+        print("USAGE API ERROR:", repr(error))
+
+        return jsonify({
+            "success": False,
+            "error": "Usage database error"
+        }), 500
 
 
 # =====================================================
@@ -924,7 +929,6 @@ def chat():
     if result["success"]:
         save_message("assistant", reply)
 
-    # Python-ல் dict.get() default eager evaluation பிரச்சினையைத் தவிர்க்கவும்.
     usage_data = result.get("usage")
 
     if usage_data is None:
@@ -943,7 +947,6 @@ def chat():
 @app.route("/health", methods=["GET"])
 def health():
 
-    # Health endpoint database connection திறக்காது.
     return jsonify({
         "status": "online",
         "assistant": "JARVIS",
