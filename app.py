@@ -9,7 +9,6 @@ from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
 
-
 def safe_calculate(text):
     expression = re.sub(
         r"^(calculate|calculator|what is)\s*",
@@ -17,7 +16,6 @@ def safe_calculate(text):
         text.strip(),
         flags=re.IGNORECASE
     )
-
     expression = expression.replace("×", "*").replace("÷", "/")
 
     if not re.fullmatch(r"[0-9+\-*/().%\s]+", expression):
@@ -73,40 +71,37 @@ def answer_local(message):
     return None
 
 
-def ask_gemini(message):
-    api_key = os.environ.get("GEMINI_API_KEY")
+def ask_openrouter(message):
+    api_key = os.environ.get("OPENROUTER_API_KEY")
 
     if not api_key:
-        return "Gemini API key set pannala. Render Environment check pannunga."
+        return "OpenRouter API key set pannala. Render Environment check pannunga."
 
-    # Free-tier model; usage limits apply.
-    model = "gemini-3.5-flash"
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        + model
-        + ":generateContent"
-    )
+    model = "google/gemma-4-26b-a4b-it:free"
+
+    url = "https://openrouter.ai/api/v1/chat/completions"
 
     payload = {
-        "contents": [
+        "model": model,
+        "messages": [
             {
-                "parts": [
-                    {
-                        "text": (
-                            "You are JARVIS, a friendly personal assistant. "
-                            "The user's name is Kishor. "
-                            "Reply clearly in the language the user uses. "
-                            "If the user uses Tamil written in English letters, "
-                            "reply in simple Tanglish. Question: " + message
-                        )
-                    }
-                ]
+                "role": "system",
+                "content": (
+                    "You are JARVIS, a friendly personal assistant. "
+                    "The user's name is Kishor. "
+                    "Reply clearly in the language the user uses. "
+                    "If the user uses Tamil written in English letters, "
+                    "reply in simple Tanglish."
+                )
+            },
+            {
+                "role": "user",
+                "content": message
             }
         ],
-        "generationConfig": {
-            "temperature": 0.7,
-            "maxOutputTokens": 800
-        }
+        "temperature": 0.7,
+        "max_tokens": 800,
+        "stream": False
     }
 
     data = json.dumps(payload).encode("utf-8")
@@ -116,39 +111,49 @@ def ask_gemini(message):
         data=data,
         headers={
             "Content-Type": "application/json",
-            "x-goog-api-key": api_key
+            "Authorization": "Bearer " + api_key,
+            "HTTP-Referer": "https://jarvis-assistant-f5tw.onrender.com",
+            "X-Title": "JARVIS Assistant"
         },
         method="POST"
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=45) as response:
+        with urllib.request.urlopen(req, timeout=60) as response:
             result = json.loads(response.read().decode("utf-8"))
 
-        candidates = result.get("candidates", [])
-        if candidates:
-            parts = candidates[0].get("content", {}).get("parts", [])
-            answer = "".join(
-                part.get("text", "") for part in parts
-            ).strip()
+        choices = result.get("choices", [])
 
-            if answer:
-                return answer
+        if choices:
+            answer = (
+                choices[0]
+                .get("message", {})
+                .get("content", "")
+            )
 
-        return "Nanba, Gemini answer varala. Konjam vera question try pannu."
+            if isinstance(answer, str) and answer.strip():
+                return answer.strip()
+
+        return "Nanba, Gemma answer varala. Konjam neram kazhichu try pannu."
 
     except urllib.error.HTTPError as error:
-        if error.code == 429:
-            return "Gemini free usage limit reached. Konjam neram kazhichu try pannu."
-        if error.code in (400, 403):
-            return (
-                "Gemini API request failed. API key, model access, "
-                "and Google AI Studio settings check pannu."
-            )
-        return "Gemini service error. Konjam neram kazhichu try pannu."
+        error_body = error.read().decode("utf-8", errors="replace")
+        print("OpenRouter HTTP error:", error.code, error_body)
 
-    except Exception:
-        return "Nanba, Gemini connect aagala. Internet and Render logs check pannalam."
+        if error.code == 401:
+            return "OpenRouter API key invalid. Render Environment check pannu."
+
+        if error.code == 402:
+            return "OpenRouter request-ku credit/payment thevai padalaam. Paid model-ku switch pannama stop pannirukken."
+
+        if error.code == 429:
+            return "OpenRouter free usage limit reached. Konjam neram kazhichu try pannu."
+
+        return "OpenRouter service error. Render logs check pannalam."
+
+    except Exception as error:
+        print("OpenRouter connection error:", str(error))
+        return "Nanba, OpenRouter connect aagala. Konjam neram kazhichu try pannu."
 
 
 @app.route("/")
@@ -169,8 +174,11 @@ def chat():
     if local_answer is not None:
         return jsonify({"reply": local_answer})
 
-    return jsonify({"reply": ask_gemini(message)})
+    return jsonify({"reply": ask_openrouter(message)})
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000))
+    )
