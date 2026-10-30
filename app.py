@@ -12,7 +12,15 @@ import libsql
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from flask import Flask, render_template, request, jsonify, session
+from flask import (
+    Flask,
+    render_template,
+    request,
+    jsonify,
+    session,
+    g,
+    has_request_context
+)
 
 
 # =====================================================
@@ -77,7 +85,10 @@ class DictCursor:
         if row is None:
             return None
 
-        columns = [column[0] for column in self.cursor.description]
+        columns = [
+            column[0]
+            for column in self.cursor.description
+        ]
 
         return dict(zip(columns, row))
 
@@ -104,6 +115,9 @@ class DatabaseConnection:
             auth_token=TURSO_AUTH_TOKEN
         )
 
+        self.request_scoped = False
+        self.closed = False
+
     def execute(self, sql, parameters=()):
         cursor = self.conn.execute(sql, parameters)
         return DictCursor(cursor)
@@ -112,11 +126,47 @@ class DatabaseConnection:
         self.conn.commit()
 
     def close(self):
-        self.conn.close()
+        # Request முடியும் வரை connection-ஐ திறந்தே வைக்கவும்.
+        if self.request_scoped:
+            return
+
+        self._close_real()
+
+    def _close_real(self):
+        if not self.closed:
+            self.conn.close()
+            self.closed = True
 
 
 def get_db():
+
+    # ஒரு Flask request-க்கு ஒரே database connection.
+    if has_request_context():
+
+        if not hasattr(g, "jarvis_db"):
+
+            connection = DatabaseConnection()
+
+            connection.request_scoped = True
+
+            g.jarvis_db = connection
+
+        return g.jarvis_db
+
+    # Startup போன்ற request இல்லாத இடங்களில் தனி connection.
     return DatabaseConnection()
+
+
+@app.teardown_appcontext
+def close_request_database(error=None):
+
+    connection = g.pop("jarvis_db", None)
+
+    if connection:
+        try:
+            connection._close_real()
+        except Exception as error:
+            print("Database close error:", error)
 
 
 # =====================================================
@@ -189,12 +239,14 @@ def save_message(role, content):
 
     try:
 
+        session_id = get_session_id()
+
         conn.execute("""
             INSERT INTO conversations
             (session_id, role, content, created_at)
             VALUES (?, ?, ?, ?)
         """, (
-            get_session_id(),
+            session_id,
             role,
             content,
             current_time().isoformat()
@@ -212,8 +264,8 @@ def save_message(role, content):
                 LIMIT 100
             )
         """, (
-            get_session_id(),
-            get_session_id()
+            session_id,
+            session_id
         ))
 
         conn.commit()
@@ -749,7 +801,8 @@ def ask_groq(message):
 
     try:
 
-        with urllib.request.urlopen(req, timeout=60) as response:
+        # Groq response-க்கான அதிகபட்ச காத்திருப்பு நேரம்.
+        with urllib.request.urlopen(req, timeout=45) as response:
 
             result = json.loads(
                 response.read().decode("utf-8")
@@ -871,9 +924,15 @@ def chat():
     if result["success"]:
         save_message("assistant", reply)
 
+    # Python-ல் dict.get() default eager evaluation பிரச்சினையைத் தவிர்க்கவும்.
+    usage_data = result.get("usage")
+
+    if usage_data is None:
+        usage_data = get_usage()
+
     return jsonify({
         "reply": reply,
-        "usage": result.get("usage", get_usage())
+        "usage": usage_data
     })
 
 
@@ -884,6 +943,7 @@ def chat():
 @app.route("/health", methods=["GET"])
 def health():
 
+    # Health endpoint database connection திறக்காது.
     return jsonify({
         "status": "online",
         "assistant": "JARVIS",
