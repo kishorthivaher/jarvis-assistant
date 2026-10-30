@@ -143,6 +143,10 @@ def health():
     except Exception as e:
         return jsonify({"status": "unhealthy", "error": str(e)}), 500
 
+@app.route("/usage")
+def usage():
+    return jsonify({"status": "active", "mode": "Global Memory"})
+
 @app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json()
