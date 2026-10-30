@@ -187,12 +187,12 @@ def chat():
         "Always use these facts to remember what he likes (such as bikes, cars, movies, personal details) across conversations.\n\n"
         "Here are your stored permanent memories about your Boss:\n"
         f"{memory_context}\n\n"
-        "If the user tells you a new preference, acknowledge it warmly. "
+        "If the user tells you a new preference, acknowledge it warmly and store it in memory text context. "
         "Keep your answers natural, concise, and helpful."
     )
 
     payload = {
-        "model": "llama3-70b-8192",
+        "model": "llama-3.3-70b-versatile",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
@@ -206,7 +206,8 @@ def chat():
             res_json = response.json()
             reply_text = res_json["choices"][0]["message"]["content"]
             
-            if "favorite" in lower_msg or "pidikum" in lower_msg or "like" in lower_msg:
+            # Save any preference statement automatically to database
+            if any(w in lower_msg for w in ["favorite", "fav", "pidikum", "like", "my name"]):
                 save_memory(f"memory_{datetime.now().timestamp()}", user_message)
 
             return jsonify({"reply": reply_text})
