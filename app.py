@@ -192,7 +192,7 @@ def chat():
     )
 
     payload = {
-        "model": "llama-3.1-8b-instant",
+        "model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b"),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
