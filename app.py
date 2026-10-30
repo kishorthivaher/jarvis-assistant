@@ -556,7 +556,8 @@ IMPORTANT RULES:
         data=json.dumps(data).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + api_key
+            "Authorization": "Bearer " + api_key,
+            "User-Agent": "JARVIS-Assistant/1.0"
         },
         method="POST"
     )
