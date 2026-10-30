@@ -4,10 +4,10 @@ import re
 import json
 import ast
 import operator
-import sqlite3
 import secrets
 import urllib.request
 import urllib.error
+import libsql
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -29,7 +29,8 @@ app.secret_key = os.environ.get(
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
-DATABASE = "jarvis_memory.db"
+TURSO_DATABASE_URL = os.environ.get("TURSO_DATABASE_URL", "")
+TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "")
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
@@ -64,13 +65,58 @@ def today_string():
 
 
 # =====================================================
-# DATABASE CONNECTION
+# TURSO DATABASE CONNECTION
 # =====================================================
 
+class DictCursor:
+
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    def _convert(self, row):
+        if row is None:
+            return None
+
+        columns = [column[0] for column in self.cursor.description]
+
+        return dict(zip(columns, row))
+
+    def fetchone(self):
+        return self._convert(self.cursor.fetchone())
+
+    def fetchall(self):
+        return [
+            self._convert(row)
+            for row in self.cursor.fetchall()
+        ]
+
+
+class DatabaseConnection:
+
+    def __init__(self):
+        if not TURSO_DATABASE_URL or not TURSO_AUTH_TOKEN:
+            raise RuntimeError(
+                "TURSO_DATABASE_URL or TURSO_AUTH_TOKEN is missing."
+            )
+
+        self.conn = libsql.connect(
+            database=TURSO_DATABASE_URL,
+            auth_token=TURSO_AUTH_TOKEN
+        )
+
+    def execute(self, sql, parameters=()):
+        cursor = self.conn.execute(sql, parameters)
+        return DictCursor(cursor)
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
+
+
 def get_db():
-    conn = sqlite3.connect(DATABASE)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return DatabaseConnection()
 
 
 # =====================================================
@@ -81,38 +127,44 @@ def init_db():
 
     conn = get_db()
 
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS conversations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            role TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-    """)
+    try:
 
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS personal_memory (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            memory_key TEXT NOT NULL,
-            memory_value TEXT NOT NULL,
-            UNIQUE(session_id, memory_key)
-        )
-    """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
 
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS api_usage (
-            usage_date TEXT PRIMARY KEY,
-            requests INTEGER DEFAULT 0,
-            prompt_tokens INTEGER DEFAULT 0,
-            completion_tokens INTEGER DEFAULT 0,
-            total_tokens INTEGER DEFAULT 0
-        )
-    """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS personal_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                memory_key TEXT NOT NULL,
+                memory_value TEXT NOT NULL,
+                UNIQUE(session_id, memory_key)
+            )
+        """)
 
-    conn.commit()
-    conn.close()
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS api_usage (
+                usage_date TEXT PRIMARY KEY,
+                requests INTEGER DEFAULT 0,
+                prompt_tokens INTEGER DEFAULT 0,
+                completion_tokens INTEGER DEFAULT 0,
+                total_tokens INTEGER DEFAULT 0
+            )
+        """)
+
+        conn.commit()
+
+        print("Turso database connected successfully.")
+
+    finally:
+        conn.close()
 
 
 # =====================================================
@@ -135,35 +187,39 @@ def save_message(role, content):
 
     conn = get_db()
 
-    conn.execute("""
-        INSERT INTO conversations
-        (session_id, role, content, created_at)
-        VALUES (?, ?, ?, ?)
-    """, (
-        get_session_id(),
-        role,
-        content,
-        current_time().isoformat()
-    ))
+    try:
 
-    conn.commit()
+        conn.execute("""
+            INSERT INTO conversations
+            (session_id, role, content, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (
+            get_session_id(),
+            role,
+            content,
+            current_time().isoformat()
+        ))
 
-    conn.execute("""
-        DELETE FROM conversations
-        WHERE session_id = ?
-        AND id NOT IN (
-            SELECT id FROM conversations
+        conn.commit()
+
+        conn.execute("""
+            DELETE FROM conversations
             WHERE session_id = ?
-            ORDER BY id DESC
-            LIMIT 100
-        )
-    """, (
-        get_session_id(),
-        get_session_id()
-    ))
+            AND id NOT IN (
+                SELECT id FROM conversations
+                WHERE session_id = ?
+                ORDER BY id DESC
+                LIMIT 100
+            )
+        """, (
+            get_session_id(),
+            get_session_id()
+        ))
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+
+    finally:
+        conn.close()
 
 
 # =====================================================
@@ -174,25 +230,20 @@ def get_history():
 
     conn = get_db()
 
-    rows = conn.execute("""
-        SELECT role, content
-        FROM conversations
-        WHERE session_id = ?
-        ORDER BY id DESC
-        LIMIT 20
-    """, (get_session_id(),)).fetchall()
+    try:
 
-    conn.close()
+        rows = conn.execute("""
+            SELECT role, content
+            FROM conversations
+            WHERE session_id = ?
+            ORDER BY id DESC
+            LIMIT 20
+        """, (get_session_id(),)).fetchall()
 
-    history = []
+        return list(reversed(rows))
 
-    for row in reversed(rows):
-        history.append({
-            "role": row["role"],
-            "content": row["content"]
-        })
-
-    return history
+    finally:
+        conn.close()
 
 
 # =====================================================
@@ -203,38 +254,45 @@ def save_memory(key, value):
 
     conn = get_db()
 
-    conn.execute("""
-        INSERT INTO personal_memory
-        (session_id, memory_key, memory_value)
-        VALUES (?, ?, ?)
-        ON CONFLICT(session_id, memory_key)
-        DO UPDATE SET memory_value = excluded.memory_value
-    """, (
-        get_session_id(),
-        key,
-        value
-    ))
+    try:
 
-    conn.commit()
-    conn.close()
+        conn.execute("""
+            INSERT INTO personal_memory
+            (session_id, memory_key, memory_value)
+            VALUES (?, ?, ?)
+            ON CONFLICT(session_id, memory_key)
+            DO UPDATE SET memory_value = excluded.memory_value
+        """, (
+            get_session_id(),
+            key,
+            value
+        ))
+
+        conn.commit()
+
+    finally:
+        conn.close()
 
 
 def get_memories():
 
     conn = get_db()
 
-    rows = conn.execute("""
-        SELECT memory_key, memory_value
-        FROM personal_memory
-        WHERE session_id = ?
-    """, (get_session_id(),)).fetchall()
+    try:
 
-    conn.close()
+        rows = conn.execute("""
+            SELECT memory_key, memory_value
+            FROM personal_memory
+            WHERE session_id = ?
+        """, (get_session_id(),)).fetchall()
 
-    return {
-        row["memory_key"]: row["memory_value"]
-        for row in rows
-    }
+        return {
+            row["memory_key"]: row["memory_value"]
+            for row in rows
+        }
+
+    finally:
+        conn.close()
 
 
 def format_memories():
@@ -444,14 +502,17 @@ def get_usage():
     conn = get_db()
     date = today_string()
 
-    row = conn.execute("""
-        SELECT requests, prompt_tokens,
-               completion_tokens, total_tokens
-        FROM api_usage
-        WHERE usage_date = ?
-    """, (date,)).fetchone()
+    try:
 
-    conn.close()
+        row = conn.execute("""
+            SELECT requests, prompt_tokens,
+                   completion_tokens, total_tokens
+            FROM api_usage
+            WHERE usage_date = ?
+        """, (date,)).fetchone()
+
+    finally:
+        conn.close()
 
     if row:
 
@@ -520,31 +581,35 @@ def record_usage(usage):
 
     conn = get_db()
 
-    conn.execute("""
-        INSERT INTO api_usage (
-            usage_date,
-            requests,
+    try:
+
+        conn.execute("""
+            INSERT INTO api_usage (
+                usage_date,
+                requests,
+                prompt_tokens,
+                completion_tokens,
+                total_tokens
+            )
+            VALUES (?, 1, ?, ?, ?)
+
+            ON CONFLICT(usage_date)
+            DO UPDATE SET
+                requests = requests + 1,
+                prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+                completion_tokens = completion_tokens + excluded.completion_tokens,
+                total_tokens = total_tokens + excluded.total_tokens
+        """, (
+            today_string(),
             prompt_tokens,
             completion_tokens,
             total_tokens
-        )
-        VALUES (?, 1, ?, ?, ?)
+        ))
 
-        ON CONFLICT(usage_date)
-        DO UPDATE SET
-            requests = requests + 1,
-            prompt_tokens = prompt_tokens + excluded.prompt_tokens,
-            completion_tokens = completion_tokens + excluded.completion_tokens,
-            total_tokens = total_tokens + excluded.total_tokens
-    """, (
-        today_string(),
-        prompt_tokens,
-        completion_tokens,
-        total_tokens
-    ))
+        conn.commit()
 
-    conn.commit()
-    conn.close()
+    finally:
+        conn.close()
 
 
 # =====================================================
@@ -676,10 +741,7 @@ def ask_groq(message):
         headers={
             "Content-Type": "application/json",
             "Authorization": "Bearer " + GROQ_API_KEY,
-
-            # Added User-Agent header
             "User-Agent": "JarvisAssistant/1.0",
-
             "Accept": "application/json"
         },
         method="POST"
@@ -828,6 +890,7 @@ def health():
         "provider": "Groq",
         "model": GROQ_MODEL,
         "api_configured": bool(GROQ_API_KEY),
+        "database": "Turso Cloud",
         "time": current_time().isoformat()
     })
 
