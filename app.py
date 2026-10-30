@@ -678,4 +678,122 @@ def ask_groq(message):
         }
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
-        print("Groq HTTP Error:", error.code, err
+        print("Groq HTTP Error:", error.code, error_body)
+        return {
+            "success": False,
+            "reply": "Boss, AI server-la oru problem. Konjam neram kazhichu try pannunga."
+        }
+    except urllib.error.URLError as error:
+        print("Groq Connection Error:", error)
+        return {
+            "success": False,
+            "reply": "Boss, internet connection problem. Marubadiyum try pannunga."
+        }
+    except Exception as error:
+        print("Groq Error:", error)
+        return {
+            "success": False,
+            "reply": "Boss, response generate panna mudiyala. Marubadiyum try pannunga."
+        }
+
+
+# =====================================================
+# HOME PAGE
+# =====================================================
+
+@app.route("/")
+def home():
+    get_session_id()
+    return render_template("index.html")
+
+
+# =====================================================
+# USAGE API
+# =====================================================
+
+@app.route("/usage", methods=["GET"])
+def usage_route():
+    try:
+        usage = get_usage()
+        return jsonify(usage), 200
+    except Exception as error:
+        print("USAGE API ERROR:", repr(error))
+        return jsonify({
+            "success": False,
+            "error": "Usage database error"
+        }), 500
+
+
+# =====================================================
+# CHAT API
+# =====================================================
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    get_session_id()
+    data = request.get_json(silent=True) or {}
+    message = str(data.get("message", "")).strip()
+
+    if not message:
+        return jsonify({"reply": "Boss, message empty-a irukku."}), 400
+
+    if len(message) > 10000:
+        return jsonify({"reply": "Boss, message romba perusa irukku. Konjam short-a anuppunga."}), 400
+
+    save_message("user", message)
+    extract_memory(message)
+
+    local_reply = local_command(message)
+    if local_reply:
+        save_message("assistant", local_reply)
+        return jsonify({
+            "reply": local_reply,
+            "usage": get_usage()
+        })
+
+    result = ask_groq(message)
+    reply = result["reply"]
+
+    if result["success"]:
+        save_message("assistant", reply)
+
+    usage_data = result.get("usage")
+    if usage_data is None:
+        usage_data = get_usage()
+
+    return jsonify({
+        "reply": reply,
+        "usage": usage_data
+    })
+
+
+# =====================================================
+# HEALTH CHECK
+# =====================================================
+
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({
+        "status": "online",
+        "assistant": "JARVIS",
+        "provider": "Groq",
+        "model": GROQ_MODEL,
+        "api_configured": bool(GROQ_API_KEY),
+        "database": "Turso Cloud (HTTP API)",
+        "time": current_time().isoformat()
+    })
+
+
+# =====================================================
+# START APPLICATION
+# =====================================================
+
+init_db()
+
+
+if __name__ == "__main__":
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
+    )
