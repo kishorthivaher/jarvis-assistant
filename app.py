@@ -163,7 +163,6 @@ def chat():
     memories = get_memories()
     memory_context = "\n".join([f"- {k}: {v}" for k, v in memories.items()])
 
-    # Quick local triggers for time/date
     lower_msg = user_message.lower()
     if "time" in lower_msg:
         current_time = datetime.now().strftime("%I:%M %p")
@@ -172,6 +171,50 @@ def chat():
         current_date = datetime.now().strftime("%d-%m-%Y")
         return jsonify({"reply": f"Today's date is {current_date}, Boss."})
 
-    # Call Groq API with permanent memory context
     if not GROQ_API_KEY:
-        return jsonify({"reply": f"I received: '{user_message}', but GROQ_API_KEY is missing in Render environment
+        return jsonify({"reply": f"I received: '{user_message}', but GROQ_API_KEY is missing in Render environment variables!"})
+
+    groq_url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {GROQ_API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    system_prompt = (
+        "You are JARVIS, an advanced personal AI assistant and loyal companion to your Boss (Kishor).\n"
+        "You speak in a friendly, smart mix of English and Tamil/Tanglish (\"Boss\", \"Vanakkam\", etc.).\n"
+        "You have access to a permanent global memory database containing facts about your Boss. "
+        "Always use these facts to remember what he likes (such as bikes, cars, movies, personal details) across conversations.\n\n"
+        "Here are your stored permanent memories about your Boss:\n"
+        f"{memory_context}\n\n"
+        "If the user tells you a new preference, acknowledge it warmly. "
+        "Keep your answers natural, concise, and helpful."
+    )
+
+    payload = {
+        "model": "llama3-70b-8192",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_message}
+        ],
+        "temperature": 0.7
+    }
+
+    try:
+        response = requests.post(groq_url, json=payload, headers=headers, timeout=15)
+        if response.status_code == 200:
+            res_json = response.json()
+            reply_text = res_json["choices"][0]["message"]["content"]
+            
+            if "favorite" in lower_msg or "pidikum" in lower_msg or "like" in lower_msg:
+                save_memory(f"memory_{datetime.now().timestamp()}", user_message)
+
+            return jsonify({"reply": reply_text})
+        else:
+            return jsonify({"reply": f"Groq API Error: {response.text}"})
+    except Exception as e:
+        return jsonify({"reply": f"Connection error with AI: {str(e)}"})
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
