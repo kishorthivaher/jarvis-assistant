@@ -192,7 +192,7 @@ def chat():
     )
 
     payload = {
-        "model": "llama-3.3-70b-versatile",
+        "model": "llama3-8b-8192",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
@@ -207,7 +207,7 @@ def chat():
             reply_text = res_json["choices"][0]["message"]["content"]
             
             # Save any preference statement automatically to database
-            if any(w in lower_msg for w in ["favorite", "fav", "pidikum", "like", "my name"]):
+            if any(w in lower_msg for w in ["favorite", "fav", "pidikum", "like", "my name", "bike", "car"]):
                 save_memory(f"memory_{datetime.now().timestamp()}", user_message)
 
             return jsonify({"reply": reply_text})
