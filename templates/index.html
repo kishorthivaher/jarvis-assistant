@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -5,72 +6,648 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <title>JARVIS Cloud</title>
+
   <style>
-    :root { color-scheme: dark; --bg:#0b1020; --panel:#131c30; --line:#293650; --text:#edf3ff; --muted:#9cacc8; --accent:#62d5c7; }
+    :root {
+      color-scheme: dark;
+      --bg:#0b1020;
+      --panel:#131c30;
+      --line:#293650;
+      --text:#edf3ff;
+      --muted:#9cacc8;
+      --accent:#62d5c7;
+    }
+
     * { box-sizing:border-box; }
-    body { margin:0; min-height:100vh; background:radial-gradient(circle at top,#172747 0,#0b1020 55%); color:var(--text); font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; display:flex; justify-content:center; padding:20px 12px; }
-    main { width:min(760px,100%); display:flex; flex-direction:column; min-height:calc(100vh - 40px); }
-    header { display:flex; align-items:center; gap:14px; padding:10px 4px 20px; }
-    .orb { width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#62d5c7,#578bff);color:#07111e;font-weight:900;font-size:22px;box-shadow:0 0 28px #62d5c733; }
-    h1 { margin:0;font-size:1.35rem;letter-spacing:.12em; } .sub { color:var(--muted);font-size:.9rem; }
-    .chat { flex:1; background:#0e1728cc;border:1px solid var(--line);border-radius:22px;padding:16px;min-height:360px;max-height:62vh;overflow:auto; }
-    .msg { max-width:88%; padding:12px 14px;border-radius:16px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere; }
-    .bot { background:var(--panel);border:1px solid var(--line);border-top-left-radius:5px; }
-    .user { background:#1b6e70;color:#fff;margin-left:auto;border-top-right-radius:5px; }
-    .composer { display:flex;gap:8px;margin-top:12px; }
-    input { flex:1;min-width:0;background:#131c30;color:var(--text);border:1px solid var(--line);border-radius:14px;padding:14px;font:inherit;outline:none; }
+
+    body {
+      margin:0;
+      min-height:100vh;
+      background:radial-gradient(circle at top,#172747 0,#0b1020 55%);
+      color:var(--text);
+      font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;
+      display:flex;
+      justify-content:center;
+      padding:20px 12px;
+    }
+
+    main {
+      width:min(760px,100%);
+      display:flex;
+      flex-direction:column;
+      min-height:calc(100vh - 40px);
+    }
+
+    header {
+      display:flex;
+      align-items:center;
+      gap:14px;
+      padding:10px 4px 20px;
+    }
+
+    .orb {
+      width:48px;
+      height:48px;
+      border-radius:50%;
+      display:grid;
+      place-items:center;
+      background:linear-gradient(135deg,#62d5c7,#578bff);
+      color:#07111e;
+      font-weight:900;
+      font-size:22px;
+      box-shadow:0 0 28px #62d5c733;
+    }
+
+    h1 {
+      margin:0;
+      font-size:1.35rem;
+      letter-spacing:.12em;
+    }
+
+    .sub {
+      color:var(--muted);
+      font-size:.9rem;
+    }
+
+    /* TOKEN DASHBOARD */
+
+    .dashboard {
+      background:#111c30;
+      border:1px solid var(--line);
+      border-radius:18px;
+      padding:16px;
+      margin-bottom:14px;
+    }
+
+    .dashboard-title {
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      margin-bottom:14px;
+      font-weight:700;
+    }
+
+    .live {
+      color:var(--accent);
+      font-size:.78rem;
+    }
+
+    .stats {
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:10px;
+    }
+
+    .stat {
+      background:#0b1425;
+      border:1px solid var(--line);
+      border-radius:13px;
+      padding:12px;
+      min-width:0;
+    }
+
+    .stat-label {
+      color:var(--muted);
+      font-size:.78rem;
+    }
+
+    .stat-value {
+      font-size:1.25rem;
+      font-weight:800;
+      margin-top:4px;
+      overflow-wrap:anywhere;
+    }
+
+    .progress-section {
+      margin-top:15px;
+    }
+
+    .progress-info {
+      display:flex;
+      justify-content:space-between;
+      gap:8px;
+      color:var(--muted);
+      font-size:.8rem;
+      margin-bottom:7px;
+    }
+
+    .progress-bg {
+      height:9px;
+      background:#26334a;
+      border-radius:20px;
+      overflow:hidden;
+    }
+
+    .progress-fill {
+      width:0%;
+      height:100%;
+      background:linear-gradient(90deg,#62d5c7,#578bff);
+      border-radius:20px;
+      transition:width .4s ease;
+    }
+
+    .usage-note {
+      color:var(--muted);
+      font-size:.75rem;
+      margin-top:12px;
+    }
+
+    .chat {
+      flex:1;
+      background:#0e1728cc;
+      border:1px solid var(--line);
+      border-radius:22px;
+      padding:16px;
+      min-height:360px;
+      max-height:62vh;
+      overflow:auto;
+    }
+
+    .msg {
+      max-width:88%;
+      padding:12px 14px;
+      border-radius:16px;
+      margin:10px 0;
+      white-space:pre-wrap;
+      overflow-wrap:anywhere;
+    }
+
+    .bot {
+      background:var(--panel);
+      border:1px solid var(--line);
+      border-top-left-radius:5px;
+    }
+
+    .user {
+      background:#1b6e70;
+      color:#fff;
+      margin-left:auto;
+      border-top-right-radius:5px;
+    }
+
+    .composer {
+      display:flex;
+      gap:8px;
+      margin-top:12px;
+    }
+
+    input {
+      flex:1;
+      min-width:0;
+      background:#131c30;
+      color:var(--text);
+      border:1px solid var(--line);
+      border-radius:14px;
+      padding:14px;
+      font:inherit;
+      outline:none;
+    }
+
     input:focus { border-color:var(--accent); }
-    button { border:0;border-radius:14px;background:var(--accent);color:#07111e;font-weight:700;padding:0 17px;font:inherit;cursor:pointer; }
-    button:disabled { opacity:.55;cursor:wait; }
-    .quick { display:flex;flex-wrap:wrap;gap:8px;margin-top:12px; }
-    .quick button,.voice { background:#17243a;color:var(--text);border:1px solid var(--line);padding:8px 12px;font-size:.9rem; }
-    .note { color:var(--muted);font-size:.82rem;margin:14px 3px 0; }
+
+    button {
+      border:0;
+      border-radius:14px;
+      background:var(--accent);
+      color:#07111e;
+      font-weight:700;
+      padding:0 17px;
+      font:inherit;
+      cursor:pointer;
+    }
+
+    button:disabled {
+      opacity:.55;
+      cursor:wait;
+    }
+
+    .quick {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      margin-top:12px;
+    }
+
+    .quick button,.voice {
+      background:#17243a;
+      color:var(--text);
+      border:1px solid var(--line);
+      padding:8px 12px;
+      font-size:.9rem;
+    }
+
+    .note {
+      color:var(--muted);
+      font-size:.82rem;
+      margin:14px 3px 0;
+    }
+
     a { color:var(--accent); }
-    @media(max-width:480px) { body{padding:10px 8px} main{min-height:calc(100vh - 20px)} .chat{padding:10px;max-height:none} .msg{max-width:95%} h1{font-size:1.1rem} button#send{padding:0 13px} }
+
+    @media(max-width:480px) {
+      body { padding:10px 8px; }
+      main { min-height:calc(100vh - 20px); }
+      .chat { padding:10px; max-height:none; }
+      .msg { max-width:95%; }
+      h1 { font-size:1.1rem; }
+      button#send { padding:0 13px; }
+      .stat-value { font-size:1.05rem; }
+    }
   </style>
 </head>
+
 <body>
+
 <main>
-  <header><div class="orb">J</div><div><h1>JARVIS CLOUD</h1><div class="sub">Your assistant, from your phone or laptop</div></div></header>
-  <section id="chat" class="chat" aria-live="polite"><div class="msg bot">Vanakkam nanba! Naan JARVIS. Sollu, enna help venum?</div></section>
-  <form id="form" class="composer"><input id="message" autocomplete="off" placeholder="Type in English or Tanglish..." aria-label="Message"><button id="send" type="submit">Send</button></form>
-  <div class="quick"><button type="button" data-msg="time">Time</button><button type="button" data-msg="today date enna">Date</button><button type="button" data-msg="calculate 10 + 20">Calculator</button><button type="button" data-msg="open youtube">YouTube</button><button type="button" id="voice" class="voice">🎙 Voice</button></div>
-  <p class="note">Cloud note: website access works while your laptop is off. Laptop-only controls (RAM, battery, Notepad) are not available from cloud hosting. AI answers need an API key with available quota.</p>
+
+  <header>
+    <div class="orb">J</div>
+    <div>
+      <h1>JARVIS CLOUD</h1>
+      <div class="sub">Your assistant, from your phone or laptop</div>
+    </div>
+  </header>
+
+  <!-- TOKEN USAGE DASHBOARD -->
+
+  <section class="dashboard">
+
+    <div class="dashboard-title">
+      <span>⚡ API Usage Dashboard</span>
+      <span class="live">● LIVE</span>
+    </div>
+
+    <div class="stats">
+
+      <div class="stat">
+        <div class="stat-label">Today's Requests</div>
+        <div class="stat-value" id="requests">0 / 1,000</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-label">Today's Tokens</div>
+        <div class="stat-value" id="tokens">0 / 200,000</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-label">Remaining Requests</div>
+        <div class="stat-value" id="remainingRequests">1,000</div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-label">Remaining Tokens</div>
+        <div class="stat-value" id="remainingTokens">200,000</div>
+      </div>
+
+    </div>
+
+    <div class="progress-section">
+
+      <div class="progress-info">
+        <span>Daily Token Usage</span>
+        <span id="percentage">0%</span>
+      </div>
+
+      <div class="progress-bg">
+        <div class="progress-fill" id="progress"></div>
+      </div>
+
+    </div>
+
+    <div class="usage-note">
+      <span id="usageDate">Loading usage...</span>
+      <br>
+      Prompt: <span id="promptTokens">0</span>
+      | Completion: <span id="completionTokens">0</span>
+    </div>
+
+  </section>
+
+  <!-- CHAT -->
+
+  <section id="chat" class="chat" aria-live="polite">
+    <div class="msg bot">
+      Vanakkam Boss! Naan JARVIS. Sollunga, enna help venum?
+    </div>
+  </section>
+
+  <form id="form" class="composer">
+
+    <input
+      id="message"
+      autocomplete="off"
+      placeholder="Type in English or Tanglish..."
+      aria-label="Message"
+    >
+
+    <button id="send" type="submit">Send</button>
+
+  </form>
+
+  <div class="quick">
+
+    <button type="button" data-msg="time">Time</button>
+
+    <button type="button" data-msg="today date enna">Date</button>
+
+    <button type="button" data-msg="calculate 10 + 20">
+      Calculator
+    </button>
+
+    <button type="button" data-msg="open youtube">
+      YouTube
+    </button>
+
+    <button type="button" id="voice" class="voice">
+      🎙 Voice
+    </button>
+
+  </div>
+
+  <p class="note">
+    Cloud note: website access works while your laptop is off.
+    Laptop-only controls (RAM, battery, Notepad) are not available
+    from cloud hosting. AI answers need an API key with available quota.
+  </p>
+
 </main>
+
 <script>
+
 const chat = document.getElementById('chat');
 const input = document.getElementById('message');
 const form = document.getElementById('form');
 const send = document.getElementById('send');
-function addMessage(text, who) {
-  const el = document.createElement('div'); el.className = 'msg ' + who; el.textContent = text;
-  // Make recognized website URLs clickable without interpreting arbitrary HTML.
-  if (who === 'bot' && text.startsWith('Website: https://')) {
-    el.textContent = 'Website: ';
-    const a = document.createElement('a'); a.href = text.slice(9).trim(); a.textContent = text.slice(9).trim(); a.target = '_blank'; a.rel = 'noopener noreferrer'; el.appendChild(a);
-  }
-  chat.appendChild(el); chat.scrollTop = chat.scrollHeight;
+
+
+// =====================================================
+// NUMBER FORMAT
+// =====================================================
+
+function formatNumber(number) {
+  return Number(number || 0).toLocaleString('en-IN');
 }
-async function sendMessage(text) {
-  text = (text || '').trim(); if (!text) return;
-  addMessage(text, 'user'); input.value = ''; send.disabled = true;
+
+
+// =====================================================
+// UPDATE USAGE DASHBOARD
+// =====================================================
+
+function updateDashboard(data) {
+
+  if (!data) return;
+
+  document.getElementById('requests').textContent =
+    formatNumber(data.requests) + ' / ' +
+    formatNumber(data.request_limit);
+
+  document.getElementById('tokens').textContent =
+    formatNumber(data.total_tokens) + ' / ' +
+    formatNumber(data.token_limit);
+
+  document.getElementById('remainingRequests').textContent =
+    formatNumber(data.remaining_requests);
+
+  document.getElementById('remainingTokens').textContent =
+    formatNumber(data.remaining_tokens);
+
+  document.getElementById('promptTokens').textContent =
+    formatNumber(data.prompt_tokens);
+
+  document.getElementById('completionTokens').textContent =
+    formatNumber(data.completion_tokens);
+
+  const percentage = Number(data.token_percentage || 0);
+
+  document.getElementById('percentage').textContent =
+    percentage.toFixed(2) + '%';
+
+  document.getElementById('progress').style.width =
+    Math.min(100, percentage) + '%';
+
+  document.getElementById('usageDate').textContent =
+    'Date: ' + (data.date || 'Today') +
+    ' | Updates automatically';
+
+}
+
+
+// =====================================================
+// FETCH USAGE
+// =====================================================
+
+async function loadUsage() {
+
   try {
-    const response = await fetch('/chat', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})});
-    const data = await response.json(); addMessage(data.reply || 'Sorry nanba, response varala.', 'bot');
-  } catch (_) { addMessage('Nanba, connection issue. Konjam neram kazhichu try pannu.', 'bot'); }
-  finally { send.disabled = false; input.focus(); }
+
+    const response = await fetch('/usage', {
+      cache: 'no-store'
+    });
+
+    if (!response.ok) return;
+
+    const data = await response.json();
+
+    updateDashboard(data);
+
+  } catch (error) {
+
+    console.error('Usage loading error:', error);
+
+  }
+
 }
-form.addEventListener('submit', e => { e.preventDefault(); sendMessage(input.value); });
-document.querySelectorAll('[data-msg]').forEach(b => b.addEventListener('click', () => sendMessage(b.dataset.msg)));
-const voiceButton = document.getElementById('voice');
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (SpeechRecognition) {
-  voiceButton.addEventListener('click', () => {
-    const recognition = new SpeechRecognition(); recognition.lang = 'en-IN'; recognition.interimResults = false;
-    recognition.onresult = e => { input.value = e.results[0][0].transcript; sendMessage(input.value); };
-    recognition.onerror = () => addMessage('Voice input work aagala. Type panni try pannu.', 'bot'); recognition.start();
+
+
+// =====================================================
+// CHAT MESSAGES
+// =====================================================
+
+function addMessage(text, who) {
+
+  const el = document.createElement('div');
+
+  el.className = 'msg ' + who;
+
+  el.textContent = text;
+
+  if (who === 'bot' && text.startsWith('Website: https://')) {
+
+    const url = text.slice(9).trim();
+
+    el.textContent = 'Website: ';
+
+    const a = document.createElement('a');
+
+    a.href = url;
+    a.textContent = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+
+    el.appendChild(a);
+
+  }
+
+  chat.appendChild(el);
+
+  chat.scrollTop = chat.scrollHeight;
+
+}
+
+
+// =====================================================
+// SEND MESSAGE
+// =====================================================
+
+async function sendMessage(text) {
+
+  text = (text || '').trim();
+
+  if (!text) return;
+
+  addMessage(text, 'user');
+
+  input.value = '';
+
+  send.disabled = true;
+
+  try {
+
+    const response = await fetch('/chat', {
+
+      method: 'POST',
+
+      headers: {
+        'Content-Type': 'application/json'
+      },
+
+      body: JSON.stringify({
+        message: text
+      })
+
+    });
+
+    const data = await response.json();
+
+    addMessage(
+      data.reply || 'Sorry Boss, response varala.',
+      'bot'
+    );
+
+    // Update dashboard immediately
+    if (data.usage) {
+      updateDashboard(data.usage);
+    } else {
+      loadUsage();
+    }
+
+  } catch (error) {
+
+    addMessage(
+      'Boss, connection issue. Konjam neram kazhichu try pannunga.',
+      'bot'
+    );
+
+  } finally {
+
+    send.disabled = false;
+
+    input.focus();
+
+  }
+
+}
+
+
+// =====================================================
+// FORM
+// =====================================================
+
+form.addEventListener('submit', e => {
+
+  e.preventDefault();
+
+  sendMessage(input.value);
+
+});
+
+
+// =====================================================
+// QUICK BUTTONS
+// =====================================================
+
+document.querySelectorAll('[data-msg]').forEach(button => {
+
+  button.addEventListener('click', () => {
+
+    sendMessage(button.dataset.msg);
+
   });
-} else { voiceButton.disabled = true; voiceButton.title = 'Voice input is not supported in this browser'; }
+
+});
+
+
+// =====================================================
+// VOICE INPUT
+// =====================================================
+
+const voiceButton = document.getElementById('voice');
+
+const SpeechRecognition =
+  window.SpeechRecognition ||
+  window.webkitSpeechRecognition;
+
+if (SpeechRecognition) {
+
+  voiceButton.addEventListener('click', () => {
+
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = 'en-IN';
+
+    recognition.interimResults = false;
+
+    recognition.onresult = e => {
+
+      input.value = e.results[0][0].transcript;
+
+      sendMessage(input.value);
+
+    };
+
+    recognition.onerror = () => {
+
+      addMessage(
+        'Voice input work aagala Boss. Type panni try pannunga.',
+        'bot'
+      );
+
+    };
+
+    recognition.start();
+
+  });
+
+} else {
+
+  voiceButton.disabled = true;
+
+  voiceButton.title =
+    'Voice input is not supported in this browser';
+
+}
+
+
+// =====================================================
+// AUTOMATIC DASHBOARD REFRESH
+// =====================================================
+
+// Refresh usage every 30 seconds
+loadUsage();
+
+setInterval(loadUsage, 30000);
+
 </script>
+
 </body>
 </html>
