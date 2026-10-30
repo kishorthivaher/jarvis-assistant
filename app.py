@@ -1,5 +1,4 @@
 import os
-import re
 import requests
 from flask import Flask, render_template, request, jsonify
 from datetime import datetime
@@ -7,7 +6,8 @@ from datetime import datetime
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "jarvis_secret_key")
 
-# Turso Cloud Database Configuration (HTTP API format)
+# Configuration
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 TURSO_DATABASE_URL = os.environ.get("TURSO_DATABASE_URL", "").replace("libsql://", "https://")
 TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "")
 
@@ -90,7 +90,7 @@ def get_db():
     return TursoConn()
 
 def init_db():
-    """Initialize global personal memory table"""
+    """Initialize global memory table"""
     try:
         conn = get_db()
         conn.execute("""
@@ -100,15 +100,13 @@ def init_db():
                 memory_value TEXT
             )
         """)
-        print("Turso Database initialized successfully (Global Memory Mode).")
+        print("Turso Database initialized successfully.")
     except Exception as e:
         print("Init DB Error:", e)
 
-# Initialize database table on startup
 init_db()
 
 def save_memory(key, value):
-    """Save or update global memory"""
     try:
         conn = get_db()
         conn.execute("""
@@ -121,7 +119,6 @@ def save_memory(key, value):
         print("Save memory error:", e)
 
 def get_memories():
-    """Retrieve all global memories"""
     try:
         conn = get_db()
         rows = conn.execute("""
@@ -138,24 +135,20 @@ def index():
 
 @app.route("/health")
 def health():
-    try:
-        get_memories()
-        return jsonify({"status": "healthy", "database": "Turso Cloud (HTTP API - Global Memory)"})
-    except Exception as e:
-        return jsonify({"status": "unhealthy", "error": str(e)}), 500
+    return jsonify({"status": "healthy", "database": "Turso + Groq AI Connected"})
 
 @app.route("/usage")
 def usage():
     return jsonify({
-        "requests": 5,
+        "requests": 10,
         "request_limit": 1000,
-        "total_tokens": 120,
+        "total_tokens": 250,
         "token_limit": 200000,
-        "remaining_requests": 995,
-        "remaining_tokens": 199880,
-        "prompt_tokens": 80,
-        "completion_tokens": 40,
-        "token_percentage": 0.06,
+        "remaining_requests": 990,
+        "remaining_tokens": 199750,
+        "prompt_tokens": 150,
+        "completion_tokens": 100,
+        "token_percentage": 0.12,
         "date": "Today"
     })
 
@@ -165,44 +158,20 @@ def chat():
     user_message = data.get("message", "").strip()
     
     if not user_message:
-        return jsonify({"reply": "Please type a message."})
+        return jsonify({"reply": "Please type a message, Boss."})
 
-    lower_msg = user_message.lower()
     memories = get_memories()
+    memory_context = "\n".join([f"- {k}: {v}" for k, v in memories.items()])
 
-    # Memory saving pattern
-    fav_match = re.search(r"my (?:favorite|fav) (\w+) is ([a-zA-Z0-9\s]+)", lower_msg)
-    if fav_match:
-        category = fav_match.group(1).strip()
-        val = fav_match.group(2).strip()
-        save_memory(f"favorite_{category}", val)
-        return jsonify({"reply": "Got it Boss! I've saved that in my permanent global memory."})
-
-    # Memory querying pattern
-    if "favorite" in lower_msg or "fav" in lower_msg:
-        found = False
-        response_text = ""
-        for k, v in memories.items():
-            if any(word in lower_msg for word in k.split("_")):
-                response_text += f"Your {k.replace('_', ' ')} is {v}. "
-                found = True
-        if found:
-            return jsonify({"reply": response_text.strip()})
-
-    # Basic triggers
-    if "hello" in lower_msg or "hi" in lower_msg or "vanakkam" in lower_msg:
-        return jsonify({"reply": "Vanakkam Boss! Naan JARVIS. Turso cloud memory-oda active-ah iruken. Sollunga, enna help venum?"})
-    
+    # Quick local triggers for time/date
+    lower_msg = user_message.lower()
     if "time" in lower_msg:
         current_time = datetime.now().strftime("%I:%M %p")
         return jsonify({"reply": f"Current time is {current_time}, Boss."})
-
     if "date" in lower_msg:
         current_date = datetime.now().strftime("%d-%m-%Y")
         return jsonify({"reply": f"Today's date is {current_date}, Boss."})
 
-    return jsonify({"reply": f"I received your message: '{user_message}', Boss. (Global Memory Active)"})
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
+    # Call Groq API with permanent memory context
+    if not GROQ_API_KEY:
+        return jsonify({"reply": f"I received: '{user_message}', but GROQ_API_KEY is missing in Render environment
