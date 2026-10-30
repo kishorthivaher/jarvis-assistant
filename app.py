@@ -1,13 +1,14 @@
 
 import os
-import json
 import re
+import json
 import urllib.request
 import urllib.error
 from datetime import datetime
 from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
+
 
 def safe_calculate(text):
     expression = re.sub(
@@ -71,50 +72,39 @@ def answer_local(message):
     return None
 
 
-def ask_openrouter(message):
-    api_key = os.environ.get("OPENROUTER_API_KEY")
+def ask_gemini(message):
+    api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
-        return "OpenRouter API key set pannala. Render Environment check pannunga."
+        return "GEMINI_API_KEY missing. Render Environment check pannunga."
 
-    model = "google/gemma-4-26b-a4b-it:free"
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/"
+        "models/gemini-3.5-flash:generateContent?key=" + api_key
+    )
 
-    url = "https://openrouter.ai/api/v1/chat/completions"
-
-    payload = {
-        "model": model,
-        "messages": [
+    data = {
+        "contents": [
             {
-                "role": "system",
-                "content": (
-                    "You are JARVIS, a friendly personal assistant. "
-                    "The user's name is Kishor. "
-                    "Reply clearly in the language the user uses. "
-                    "If the user uses Tamil written in English letters, "
-                    "reply in simple Tanglish."
-                )
-            },
-            {
-                "role": "user",
-                "content": message
+                "parts": [
+                    {
+                        "text": (
+                            "You are JARVIS, a friendly personal assistant. "
+                            "Reply clearly and naturally. "
+                            "Understand Tamil, Tanglish and English. "
+                            "User's name is Kishor.\n\n"
+                            + message
+                        )
+                    }
+                ]
             }
-        ],
-        "temperature": 0.7,
-        "max_tokens": 800,
-        "stream": False
+        ]
     }
-
-    data = json.dumps(payload).encode("utf-8")
 
     req = urllib.request.Request(
         url,
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + api_key,
-            "HTTP-Referer": "https://jarvis-assistant-f5tw.onrender.com",
-            "X-Title": "JARVIS Assistant"
-        },
+        data=json.dumps(data).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
         method="POST"
     )
 
@@ -122,38 +112,16 @@ def ask_openrouter(message):
         with urllib.request.urlopen(req, timeout=60) as response:
             result = json.loads(response.read().decode("utf-8"))
 
-        choices = result.get("choices", [])
-
-        if choices:
-            answer = (
-                choices[0]
-                .get("message", {})
-                .get("content", "")
-            )
-
-            if isinstance(answer, str) and answer.strip():
-                return answer.strip()
-
-        return "Nanba, Gemma answer varala. Konjam neram kazhichu try pannu."
+        return result["candidates"][0]["content"]["parts"][0]["text"]
 
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
-        print("OpenRouter HTTP error:", error.code, error_body)
-
-        if error.code == 401:
-            return "OpenRouter API key invalid. Render Environment check pannu."
-
-        if error.code == 402:
-            return "OpenRouter request-ku credit/payment thevai padalaam. Paid model-ku switch pannama stop pannirukken."
-
-        if error.code == 429:
-            return "OpenRouter free usage limit reached. Konjam neram kazhichu try pannu."
-
-        return "OpenRouter service error. Render logs check pannalam."
+        print("Gemini HTTP error:", error.code, error_body)
+        return "Google Gemini API error. Render Logs check pannunga."
 
     except Exception as error:
-        print("OpenRouter connection error:", str(error))
-        return "Nanba, OpenRouter connect aagala. Konjam neram kazhichu try pannu."
+        print("Gemini error:", str(error))
+        return "Gemini connect aagala. Konjam neram kazhichu try pannunga."
 
 
 @app.route("/")
@@ -164,21 +132,20 @@ def home():
 @app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
-    message = str(data.get("message", "")).strip()
+    message = data.get("message", "").strip()
 
     if not message:
-        return jsonify({"reply": "Nanba, message type pannu."}), 400
+        return jsonify({"reply": "Nanba, message type pannu!"})
 
-    local_answer = answer_local(message)
+    local_reply = answer_local(message)
 
-    if local_answer is not None:
-        return jsonify({"reply": local_answer})
+    if local_reply:
+        return jsonify({"reply": local_reply})
 
-    return jsonify({"reply": ask_openrouter(message)})
+    reply = ask_gemini(message)
+    return jsonify({"reply": reply})
 
 
 if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000))
-    )
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
