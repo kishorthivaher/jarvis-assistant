@@ -6,7 +6,6 @@ import operator
 import secrets
 import urllib.request
 import urllib.error
-import libsql
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -72,95 +71,128 @@ def today_string():
 
 
 # =====================================================
-# TURSO DATABASE CONNECTION
+# TURSO HTTP API DATABASE CLIENT
 # =====================================================
 
-class DictCursor:
+def execute_turso_sql(sql, params=()):
+    if not TURSO_DATABASE_URL or not TURSO_AUTH_TOKEN:
+        raise RuntimeError("TURSO_DATABASE_URL or TURSO_AUTH_TOKEN is missing.")
 
-    def __init__(self, cursor):
-        self.cursor = cursor
+    # Convert libsql:// to https://
+    url = TURSO_DATABASE_URL.strip()
+    if url.startswith("libsql://"):
+        url = "https://" + url[len("libsql://"):]
+    url = url.rstrip("/") + "/v2/pipeline"
 
-    def _convert(self, row):
-        if row is None:
-            return None
+    statements = []
+    # Add main statement
+    stmt = {"sql": sql}
+    if params:
+        args = []
+        for p in params:
+            if isinstance(p, int):
+                args.append({"type": "integer", "value": str(p)})
+            elif isinstance(p, float):
+                args.append({"type": "float", "value": str(p)})
+            elif p is None:
+                args.append({"type": "null"})
+            else:
+                args.append({"type": "text", "value": str(p)})
+        stmt["args"] = args
+    statements.append(stmt)
 
-        try:
-            columns = [
-                column[0]
-                for column in self.cursor.description
-            ]
-            return dict(zip(columns, row))
-        except Exception:
-            return row
+    payload = {"requests": [{"type": "execute", "stmt": stmt} for stmt in statements]}
+    data = json.dumps(payload).encode("utf-8")
 
-    def fetchone(self):
-        row = self.cursor.fetchone()
-        return self._convert(row)
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Authorization": "Bearer " + TURSO_AUTH_TOKEN,
+            "Content-Type": "application/json"
+        },
+        method="POST"
+    )
 
-    def fetchall(self):
-        rows = self.cursor.fetchall()
-        return [
-            self._convert(row)
-            for row in rows
-        ]
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            res_data = json.loads(response.read().decode("utf-8"))
+            
+        # Parse Turso pipeline response format
+        result_sets = []
+        results = res_data.get("results", [])
+        for r in results:
+            if r.get("type") == "ok":
+                resp = r.get("response", {}).get("result", {})
+                cols = [c["name"] for c in resp.get("cols", [])]
+                rows = []
+                for row_raw in resp.get("rows", []):
+                    row_dict = {}
+                    for i, val_obj in enumerate(row_raw):
+                        val = None
+                        if val_obj.get("type") == "text":
+                            val = val_obj.get("value")
+                        elif val_obj.get("type") == "integer":
+                            val = int(val_obj.get("value", 0))
+                        elif val_obj.get("type") == "float":
+                            val = float(val_obj.get("value", 0.0))
+                        elif val_obj.get("type") == "null":
+                            val = None
+                        else:
+                            val = val_obj.get("value")
+                        row_dict[cols[i]] = val
+                    rows.append(row_dict)
+                result_sets.append(rows)
+            elif r.get("type") == "error":
+                print("Turso Execution Error:", r.get("error"))
+                result_sets.append([])
+        return result_sets[0] if result_sets else []
+    except Exception as e:
+        print("Turso HTTP Request Error:", e)
+        return []
 
 
-class DatabaseConnection:
-
+class TursoDBWrapper:
     def __init__(self):
-        if not TURSO_DATABASE_URL or not TURSO_AUTH_TOKEN:
-            raise RuntimeError(
-                "TURSO_DATABASE_URL or TURSO_AUTH_TOKEN is missing."
-            )
-
-        self.conn = libsql.connect(
-            database=TURSO_DATABASE_URL,
-            auth_token=TURSO_AUTH_TOKEN
-        )
-
-        self.request_scoped = False
-        self.closed = False
+        pass
 
     def execute(self, sql, parameters=()):
-        cursor = self.conn.execute(sql, parameters)
-        return DictCursor(cursor)
+        # Normalize positional arguments if passed as tuple/list
+        rows = execute_turso_sql(sql, parameters)
+        return TursoCursor(rows)
 
     def commit(self):
-        self.conn.commit()
+        pass
 
     def close(self):
-        if self.request_scoped:
-            return
-        self._close_real()
+        pass
 
-    def _close_real(self):
-        if not self.closed:
-            try:
-                self.conn.close()
-            except Exception:
-                pass
-            self.closed = True
+
+class TursoCursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.index = 0
+
+    def fetchone(self):
+        if self.index < len(self.rows):
+            row = self.rows[self.index]
+            self.index += 1
+            return row
+        return None
+
+    def fetchall(self):
+        res = self.rows[self.index:]
+        self.index = len(self.rows)
+        return res
 
 
 def get_db():
-    if has_request_context():
-        if not hasattr(g, "jarvis_db") or g.jarvis_db.closed:
-            connection = DatabaseConnection()
-            connection.request_scoped = True
-            g.jarvis_db = connection
-        return g.jarvis_db
-
-    return DatabaseConnection()
+    return TursoDBWrapper()
 
 
 @app.teardown_appcontext
 def close_request_database(error=None):
-    connection = g.pop("jarvis_db", None)
-    if connection:
-        try:
-            connection._close_real()
-        except Exception as error:
-            print("Database close error:", error)
+    pass
 
 
 # =====================================================
@@ -169,9 +201,8 @@ def close_request_database(error=None):
 
 def init_db():
     try:
-        conn = DatabaseConnection()
-
-        conn.execute("""
+        # Create tables using standard Turso HTTP requests
+        execute_turso_sql("""
             CREATE TABLE IF NOT EXISTS conversations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL,
@@ -181,7 +212,7 @@ def init_db():
             )
         """)
 
-        conn.execute("""
+        execute_turso_sql("""
             CREATE TABLE IF NOT EXISTS personal_memory (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL,
@@ -191,7 +222,7 @@ def init_db():
             )
         """)
 
-        conn.execute("""
+        execute_turso_sql("""
             CREATE TABLE IF NOT EXISTS api_usage (
                 usage_date TEXT PRIMARY KEY,
                 requests INTEGER DEFAULT 0,
@@ -200,10 +231,7 @@ def init_db():
                 total_tokens INTEGER DEFAULT 0
             )
         """)
-
-        conn.commit()
-        conn.close()
-        print("Turso database connected and initialized successfully.")
+        print("Turso HTTP database initialized successfully.")
     except Exception as e:
         print("Database initialization error:", e)
 
@@ -237,7 +265,6 @@ def save_message(role, content):
             content,
             current_time().isoformat()
         ))
-        conn.commit()
     except Exception as e:
         print("Save message error:", e)
 
@@ -281,7 +308,6 @@ def save_memory(key, value):
             key,
             value
         ))
-        conn.commit()
     except Exception as e:
         print("Save memory error:", e)
 
@@ -521,7 +547,6 @@ def record_usage(usage):
             completion_tokens,
             total_tokens
         ))
-        conn.commit()
     except Exception as e:
         print("Record usage error:", e)
 
@@ -653,122 +678,4 @@ def ask_groq(message):
         }
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
-        print("Groq HTTP Error:", error.code, error_body)
-        return {
-            "success": False,
-            "reply": "Boss, AI server-la oru problem. Konjam neram kazhichu try pannunga."
-        }
-    except urllib.error.URLError as error:
-        print("Groq Connection Error:", error)
-        return {
-            "success": False,
-            "reply": "Boss, internet connection problem. Marubadiyum try pannunga."
-        }
-    except Exception as error:
-        print("Groq Error:", error)
-        return {
-            "success": False,
-            "reply": "Boss, response generate panna mudiyala. Marubadiyum try pannunga."
-        }
-
-
-# =====================================================
-# HOME PAGE
-# =====================================================
-
-@app.route("/")
-def home():
-    get_session_id()
-    return render_template("index.html")
-
-
-# =====================================================
-# USAGE API
-# =====================================================
-
-@app.route("/usage", methods=["GET"])
-def usage_route():
-    try:
-        usage = get_usage()
-        return jsonify(usage), 200
-    except Exception as error:
-        print("USAGE API ERROR:", repr(error))
-        return jsonify({
-            "success": False,
-            "error": "Usage database error"
-        }), 500
-
-
-# =====================================================
-# CHAT API
-# =====================================================
-
-@app.route("/chat", methods=["POST"])
-def chat():
-    get_session_id()
-    data = request.get_json(silent=True) or {}
-    message = str(data.get("message", "")).strip()
-
-    if not message:
-        return jsonify({"reply": "Boss, message empty-a irukku."}), 400
-
-    if len(message) > 10000:
-        return jsonify({"reply": "Boss, message romba perusa irukku. Konjam short-a anuppunga."}), 400
-
-    save_message("user", message)
-    extract_memory(message)
-
-    local_reply = local_command(message)
-    if local_reply:
-        save_message("assistant", local_reply)
-        return jsonify({
-            "reply": local_reply,
-            "usage": get_usage()
-        })
-
-    result = ask_groq(message)
-    reply = result["reply"]
-
-    if result["success"]:
-        save_message("assistant", reply)
-
-    usage_data = result.get("usage")
-    if usage_data is None:
-        usage_data = get_usage()
-
-    return jsonify({
-        "reply": reply,
-        "usage": usage_data
-    })
-
-
-# =====================================================
-# HEALTH CHECK
-# =====================================================
-
-@app.route("/health", methods=["GET"])
-def health():
-    return jsonify({
-        "status": "online",
-        "assistant": "JARVIS",
-        "provider": "Groq",
-        "model": GROQ_MODEL,
-        "api_configured": bool(GROQ_API_KEY),
-        "database": "Turso Cloud",
-        "time": current_time().isoformat()
-    })
-
-
-# =====================================================
-# START APPLICATION
-# =====================================================
-
-init_db()
-
-
-if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000)),
-        debug=False
-    )
+        print("Groq HTTP Error:", error.code, err
