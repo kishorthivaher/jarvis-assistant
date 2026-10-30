@@ -218,7 +218,7 @@
 
     button:disabled {
       opacity:.55;
-      cursor:wait;
+      cursor:not-allowed;
     }
 
     .quick {
@@ -234,6 +234,11 @@
       border:1px solid var(--line);
       padding:8px 12px;
       font-size:.9rem;
+    }
+
+    .voice.listening {
+      background:#7f2636;
+      border-color:#ff687e;
     }
 
     .note {
@@ -331,6 +336,8 @@
     </div>
   </section>
 
+  <!-- TEXT INPUT -->
+
   <form id="form" class="composer">
 
     <input
@@ -343,6 +350,8 @@
     <button id="send" type="submit">Send</button>
 
   </form>
+
+  <!-- QUICK BUTTONS -->
 
   <div class="quick">
 
@@ -362,22 +371,37 @@
       🎙 Voice
     </button>
 
+    <button type="button" id="stopVoice" class="voice">
+      ⏹ Stop Speaking
+    </button>
+
   </div>
 
   <p class="note">
     Cloud note: website access works while your laptop is off.
     Laptop-only controls (RAM, battery, Notepad) are not available
     from cloud hosting. AI answers need an API key with available quota.
+    Voice features depend on browser support and microphone permission.
   </p>
 
 </main>
 
 <script>
 
+// =====================================================
+// ELEMENTS
+// =====================================================
+
 const chat = document.getElementById('chat');
 const input = document.getElementById('message');
 const form = document.getElementById('form');
 const send = document.getElementById('send');
+
+const voiceButton = document.getElementById('voice');
+const stopVoiceButton = document.getElementById('stopVoice');
+
+let recognition = null;
+let isListening = false;
 
 
 // =====================================================
@@ -496,14 +520,54 @@ function addMessage(text, who) {
 
 
 // =====================================================
-// SEND MESSAGE
+// JARVIS VOICE REPLY
+// =====================================================
+
+function speakReply(text) {
+
+  if (!('speechSynthesis' in window)) {
+    return;
+  }
+
+  // Stop previous speech
+  window.speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(text);
+
+  speech.lang = 'ta-IN';
+  speech.rate = 1;
+  speech.pitch = 1;
+  speech.volume = 1;
+
+  const voices = window.speechSynthesis.getVoices();
+
+  const tamilVoice = voices.find(voice =>
+    voice.lang.toLowerCase().startsWith('ta')
+  );
+
+  if (tamilVoice) {
+    speech.voice = tamilVoice;
+  }
+
+  window.speechSynthesis.speak(speech);
+
+}
+
+
+// =====================================================
+// SEND MESSAGE TO GROQ
 // =====================================================
 
 async function sendMessage(text) {
 
   text = (text || '').trim();
 
-  if (!text) return;
+  if (!text || send.disabled) return;
+
+  // Stop current speech when a new message is sent
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
 
   addMessage(text, 'user');
 
@@ -529,12 +593,20 @@ async function sendMessage(text) {
 
     const data = await response.json();
 
-    addMessage(
-      data.reply || 'Sorry Boss, response varala.',
-      'bot'
-    );
+    if (!response.ok) {
+      throw new Error(data.reply || 'Server error');
+    }
 
-    // Update dashboard immediately
+    const reply =
+      data.reply || 'Sorry Boss, response varala.';
+
+    // Show AI response
+    addMessage(reply, 'bot');
+
+    // Speak AI response
+    speakReply(reply);
+
+    // Update dashboard
     if (data.usage) {
       updateDashboard(data.usage);
     } else {
@@ -548,6 +620,8 @@ async function sendMessage(text) {
       'bot'
     );
 
+    console.error('Chat error:', error);
+
   } finally {
 
     send.disabled = false;
@@ -560,12 +634,12 @@ async function sendMessage(text) {
 
 
 // =====================================================
-// FORM
+// TEXT MESSAGE FORM
 // =====================================================
 
-form.addEventListener('submit', e => {
+form.addEventListener('submit', event => {
 
-  e.preventDefault();
+  event.preventDefault();
 
   sendMessage(input.value);
 
@@ -588,10 +662,8 @@ document.querySelectorAll('[data-msg]').forEach(button => {
 
 
 // =====================================================
-// VOICE INPUT
+// VOICE RECOGNITION
 // =====================================================
-
-const voiceButton = document.getElementById('voice');
 
 const SpeechRecognition =
   window.SpeechRecognition ||
@@ -599,32 +671,79 @@ const SpeechRecognition =
 
 if (SpeechRecognition) {
 
+  recognition = new SpeechRecognition();
+
+  // Tamil voice recognition
+  recognition.lang = 'ta-IN';
+
+  recognition.interimResults = false;
+
+  recognition.continuous = false;
+
+  recognition.onstart = () => {
+
+    isListening = true;
+
+    voiceButton.textContent = '🔴 Listening...';
+
+    voiceButton.classList.add('listening');
+
+  };
+
+  recognition.onresult = event => {
+
+    const transcript =
+      event.results[0][0].transcript;
+
+    input.value = transcript;
+
+    sendMessage(transcript);
+
+  };
+
+  recognition.onerror = event => {
+
+    addMessage(
+      'Voice error: ' + event.error +
+      '. Boss, microphone permission check pannunga.',
+      'bot'
+    );
+
+  };
+
+  recognition.onend = () => {
+
+    isListening = false;
+
+    voiceButton.textContent = '🎙 Voice';
+
+    voiceButton.classList.remove('listening');
+
+  };
+
   voiceButton.addEventListener('click', () => {
 
-    const recognition = new SpeechRecognition();
+    if (isListening) {
 
-    recognition.lang = 'en-IN';
+      recognition.stop();
 
-    recognition.interimResults = false;
+      return;
 
-    recognition.onresult = e => {
+    }
 
-      input.value = e.results[0][0].transcript;
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
 
-      sendMessage(input.value);
+    try {
 
-    };
+      recognition.start();
 
-    recognition.onerror = () => {
+    } catch (error) {
 
-      addMessage(
-        'Voice input work aagala Boss. Type panni try pannunga.',
-        'bot'
-      );
+      console.error('Voice start error:', error);
 
-    };
-
-    recognition.start();
+    }
 
   });
 
@@ -632,17 +751,39 @@ if (SpeechRecognition) {
 
   voiceButton.disabled = true;
 
+  voiceButton.textContent = 'Voice Not Supported';
+
   voiceButton.title =
-    'Voice input is not supported in this browser';
+    'Voice recognition is not supported in this browser';
 
 }
+
+
+// =====================================================
+// STOP SPEAKING BUTTON
+// =====================================================
+
+stopVoiceButton.addEventListener('click', () => {
+
+  if ('speechSynthesis' in window) {
+
+    window.speechSynthesis.cancel();
+
+  }
+
+  if (recognition && isListening) {
+
+    recognition.stop();
+
+  }
+
+});
 
 
 // =====================================================
 // AUTOMATIC DASHBOARD REFRESH
 // =====================================================
 
-// Refresh usage every 30 seconds
 loadUsage();
 
 setInterval(loadUsage, 30000);
