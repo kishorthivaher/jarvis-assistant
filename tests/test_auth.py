@@ -141,6 +141,21 @@ class JarvisAuthTests(unittest.TestCase):
 
         self.assertFalse(self.auth.verify_otp_code("123456"))
 
+    def test_wrong_otp_increment_is_bound_to_the_selected_code(self):
+        selected_hash = self.auth.otp_digest("123456")
+        self.db.execute.return_value.fetchone.return_value = {
+            "code_hash": selected_hash
+        }
+
+        self.assertFalse(self.auth.verify_otp_code("654321"))
+
+        update_call = self.db.execute.call_args_list[1]
+        self.assertIn("code_hash = ?", update_call.args[0])
+        self.assertEqual(
+            update_call.args[1],
+            [selected_hash, self.auth._now(), self.auth.otp_max_attempts],
+        )
+
     def test_initialize_pin_when_already_exists(self):
         self.db.execute.return_value.fetchone.return_value = {
             "id": 1
