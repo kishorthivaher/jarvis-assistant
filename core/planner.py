@@ -66,6 +66,9 @@ Rules:
             if not isinstance(steps, list):
                 raise ValueError("Plan steps are missing.")
 
+            if not steps:
+                raise ValueError("Plan must contain at least one step.")
+
             if len(steps) > 10:
                 raise ValueError("Too many plan steps.")
 
@@ -73,23 +76,30 @@ Rules:
                 if not isinstance(step, dict):
                     raise ValueError("Invalid step.")
 
-                if not isinstance(step.get("action"), str):
+                action = step.get("action")
+                if not isinstance(action, str) or not action.strip():
                     raise ValueError("Invalid step action.")
 
                 step["step"] = index
-                step["requires_confirmation"] = bool(
-                    step.get("requires_confirmation", True)
+                step["action"] = action.strip()[:500]
+                confirmation = step.get("requires_confirmation", True)
+                step["requires_confirmation"] = (
+                    confirmation if isinstance(confirmation, bool) else True
                 )
+
+            goal = plan.get("goal", request.strip())
+            if not isinstance(goal, str) or not goal.strip():
+                goal = request.strip()
 
             return {
                 "success": True,
-                "goal": str(plan.get("goal", request.strip()))[:500],
+                "goal": goal.strip()[:500],
                 "steps": steps
             }
 
-        except Exception as error:
+        except Exception:
             return {
                 "success": False,
                 "steps": [],
-                "error": str(error)[:300]
+                "error": "The task plan could not be validated."
             }
