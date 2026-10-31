@@ -286,3 +286,60 @@ class OrchestratorIntentSafetyTests(unittest.TestCase):
         self.assertEqual(result["intent"], "general_chat")
         self.assertEqual(result["confidence"], 0.0)
         planner.create_plan.assert_not_called()
+
+
+class OrchestratorDependencyValidationTests(unittest.TestCase):
+
+    def _orchestrator(self, intent_result=None, brain_result="Safe reply",
+                      planner_result=None):
+        brain = MagicMock()
+        brain.generate.return_value = brain_result
+        planner = MagicMock()
+        planner.create_plan.return_value = planner_result or {
+            "success": True, "goal": "Test", "steps": []
+        }
+        intent = MagicMock()
+        intent.detect.return_value = intent_result
+        intent.ALLOWED_INTENTS = JarvisIntent.ALLOWED_INTENTS
+        return JarvisOrchestrator(brain, planner, intent), brain, planner
+
+    def test_non_dict_intent_result_falls_back_safely(self):
+        orchestrator, brain, planner = self._orchestrator(intent_result=None)
+        result = orchestrator.process("Hello")
+        self.assertTrue(result["success"])
+        self.assertEqual(result["intent"], "general_chat")
+        brain.generate.assert_called_once()
+        planner.create_plan.assert_not_called()
+
+    def test_non_string_intent_falls_back_safely(self):
+        orchestrator, _, planner = self._orchestrator(intent_result={
+            "intent": ["task_planning"], "confidence": 1.0
+        })
+        result = orchestrator.process("Hello")
+        self.assertEqual(result["intent"], "general_chat")
+        planner.create_plan.assert_not_called()
+
+    def test_nan_confidence_is_normalized(self):
+        orchestrator, _, planner = self._orchestrator(intent_result={
+            "intent": "task_planning", "confidence": float("nan")
+        })
+        result = orchestrator.process("Plan this")
+        self.assertEqual(result["confidence"], 0.0)
+        self.assertEqual(result["intent"], "general_chat")
+        planner.create_plan.assert_not_called()
+
+    def test_empty_brain_response_returns_safe_failure(self):
+        orchestrator, _, _ = self._orchestrator(brain_result="  ")
+        result = orchestrator.process("Hello")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["error"], "ValueError")
+        self.assertNotIn("Safe reply", result["reply"])
+
+    def test_non_dict_planner_result_returns_safe_failure(self):
+        orchestrator, _, planner = self._orchestrator(intent_result={
+            "intent": "task_planning", "confidence": 0.95
+        }, planner_result=[])
+        result = orchestrator.process("Plan this")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["error"], "ValueError")
+        planner.create_plan.assert_called_once()
