@@ -295,9 +295,10 @@ class OrchestratorDependencyValidationTests(unittest.TestCase):
         brain = MagicMock()
         brain.generate.return_value = brain_result
         planner = MagicMock()
-        planner.create_plan.return_value = planner_result or {
-            "success": True, "goal": "Test", "steps": []
-        }
+        planner.create_plan.return_value = (
+            {"success": True, "goal": "Test", "steps": []}
+            if planner_result is None else planner_result
+        )
         intent = MagicMock()
         intent.detect.return_value = intent_result
         intent.ALLOWED_INTENTS = JarvisIntent.ALLOWED_INTENTS
