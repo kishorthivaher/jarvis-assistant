@@ -1166,30 +1166,15 @@ def index():
 
 @app.route("/health")
 def health():
+    # Public uptime probes need only a generic result. Do not disclose
+    # provider configuration or internal feature availability anonymously.
     try:
         result = get_db().execute("SELECT 1 AS ok").fetchone()
         if not result or result.get("ok") != 1:
-            raise Exception("Database test failed")
-
-        return jsonify({
-            "status": "healthy",
-            "database": "Turso connected",
-            "ai": "Groq configured" if GROQ_API_KEY else "Groq API key missing",
-            "memory": "Global shared memory enabled",
-            "history": "Enabled",
-            "authentication": "Enabled",
-            "audit_log": "Enabled",
-            "email": (
-                "Brevo configured"
-                if BREVO_API_KEY and BREVO_SENDER_EMAIL and JARVIS_RECOVERY_EMAIL
-                else "Brevo not configured"
-            )
-        })
+            raise RuntimeError("Database health check failed")
+        return jsonify({"status": "healthy"})
     except Exception:
-        return jsonify({
-            "status": "unhealthy",
-            "database": "Connection failed"
-        }), 500
+        return jsonify({"status": "unhealthy"}), 503
 
 
 @app.route("/usage")
