@@ -22,7 +22,12 @@ class JarvisOrchestrator:
         try:
             detected = self.intent.detect(message)
 
+            if not isinstance(detected, dict):
+                detected = {}
+
             action = detected.get("intent", "general_chat")
+            if not isinstance(action, str):
+                action = "general_chat"
             allowed_intents = getattr(
                 type(self.intent), "ALLOWED_INTENTS", None
             )
@@ -36,6 +41,10 @@ class JarvisOrchestrator:
                 confidence = float(detected.get("confidence", 0.0))
             except (TypeError, ValueError):
                 confidence = 0.0
+            if confidence != confidence or confidence in {
+                float("inf"), float("-inf")
+            }:
+                confidence = 0.0
             confidence = max(0.0, min(confidence, 1.0))
 
             # Planning creates structured proposed actions. Require a strong
@@ -45,6 +54,8 @@ class JarvisOrchestrator:
 
             if action == "task_planning":
                 plan = self.planner.create_plan(message)
+                if not isinstance(plan, dict):
+                    raise ValueError("Planner returned an invalid result.")
 
                 return {
                     "success": plan.get("success", False),
@@ -85,6 +96,8 @@ class JarvisOrchestrator:
                 messages=messages,
                 system_prompt=system_prompt
             )
+            if not isinstance(reply, str) or not reply.strip():
+                raise ValueError("AI brain returned an empty response.")
 
             return {
                 "success": True,
