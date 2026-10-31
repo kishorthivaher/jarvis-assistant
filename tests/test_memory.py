@@ -13,22 +13,17 @@ from memory.history import JarvisConversationHistory
 def make_db():
     db = MagicMock()
 
-    columns = [
-        {"name": "id"},
-        {"name": "session_id"},
-        {"name": "memory_key"},
-        {"name": "memory_value"},
-        {"name": "updated_at"},
-    ]
-
-    cursor = MagicMock()
-    cursor.fetchall.return_value = columns
-
     def execute(sql, params=None):
         result = MagicMock()
 
         if "PRAGMA table_info(personal_memory)" in sql:
-            result.fetchall.return_value = columns
+            result.fetchall.return_value = [
+                {"name": "id"},
+                {"name": "session_id"},
+                {"name": "memory_key"},
+                {"name": "memory_value"},
+                {"name": "updated_at"},
+            ]
 
         elif "SELECT memory_key, memory_value" in sql:
             result.fetchall.return_value = [
@@ -52,9 +47,10 @@ def make_db():
             ]
 
         elif "SELECT role, content" in sql:
+            # Database returns newest message first.
             result.fetchall.return_value = [
-                {"role": "user", "content": "Hello"},
                 {"role": "assistant", "content": "Hi Boss"},
+                {"role": "user", "content": "Hello"},
             ]
 
         else:
@@ -154,6 +150,7 @@ class ConversationHistoryTests(unittest.TestCase):
 
         self.assertEqual(len(messages), 2)
         self.assertEqual(messages[0]["content"], "Hello")
+        self.assertEqual(messages[1]["content"], "Hi Boss")
 
 
 if __name__ == "__main__":
