@@ -139,21 +139,26 @@ class JarvisAuth:
         if not re.fullmatch(r"[0-9]{6}", new_pin):
             return False
 
-        salt = secrets.token_hex(16)
-        pin_hash = self.hash_pin(new_pin, salt)
+        try:
+            salt = secrets.token_hex(16)
+            pin_hash = self.hash_pin(new_pin, salt)
 
-        result = self.db.execute(
-            """
-            UPDATE jarvis_security
-            SET pin_salt = ?,
-                pin_hash = ?,
-                created_at = ?
-            WHERE id = 1
-            """,
-            [salt, pin_hash, self._current_time()],
-        )
+            self.db.execute(
+                """
+                UPDATE jarvis_security
+                SET pin_salt = ?,
+                    pin_hash = ?,
+                    created_at = ?
+                WHERE id = 1
+                """,
+                [salt, pin_hash, self._current_time()],
+            )
 
-        return True
+            # Confirm that the new PIN is actually stored.
+            return self.verify_pin(new_pin)
+
+        except Exception:
+            return False
 
     # -----------------------------------------------------
     # LOGIN RATE LIMITING
