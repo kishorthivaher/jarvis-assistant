@@ -176,5 +176,31 @@ class ConversationHistoryTests(unittest.TestCase):
         self.assertEqual(messages[1]["content"], "Hi Boss")
 
 
+    def test_save_message_rejects_blank_session_and_content(self):
+        history = JarvisConversationHistory(make_db())
+
+        self.assertFalse(history.save_message("", "user", "Hello"))
+        self.assertFalse(history.save_message("session1", "user", "   "))
+
+    def test_get_history_rejects_blank_session(self):
+        db = make_db()
+        history = JarvisConversationHistory(db)
+
+        self.assertEqual(history.get_history("   "), [])
+        db.execute.assert_not_called()
+
+    def test_get_history_clamps_limit_to_safe_range(self):
+        db = make_db()
+        history = JarvisConversationHistory(db)
+
+        history.get_history("session1", limit=10000)
+
+        query_call = next(
+            call for call in db.execute.call_args_list
+            if "SELECT role," in " ".join(call.args[0].split())
+        )
+        self.assertEqual(query_call.args[1], ["session1", 100])
+
+
 if __name__ == "__main__":
     unittest.main()
