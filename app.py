@@ -988,7 +988,7 @@ def get_today_usage():
 # GROQ AI
 # =========================================================
 
-def ask_groq(user_message, session_id):
+def ask_groq(user_message, session_id, system_prompt_extra=None):
     if not GROQ_API_KEY:
         raise Exception("GROQ_API_KEY is missing")
 
@@ -1011,6 +1011,8 @@ def ask_groq(user_message, session_id):
         "Permanent shared memories:\n"
         f"{memory_context}"
     )
+    if isinstance(system_prompt_extra, str) and system_prompt_extra.strip():
+        system_prompt += "\\n\\n" + system_prompt_extra.strip()
 
     messages = [{"role": "system", "content": system_prompt}]
     for item in history:
@@ -1081,6 +1083,12 @@ class _ExistingGroqBrain:
         )
         if not latest_user_message.strip():
             raise ValueError("A user message is required.")
+        if isinstance(system_prompt, str) and system_prompt.strip():
+            return ask_groq(
+                latest_user_message,
+                self.session_id,
+                system_prompt_extra=system_prompt
+            )
         return ask_groq(latest_user_message, self.session_id)
 
 
@@ -1092,6 +1100,18 @@ class _GeneralChatIntent:
     """
 
     def detect(self, message):
+        normalized = message.casefold()
+        planning_phrases = (
+            "make a plan", "create a plan", "plan this",
+            "plan for", "give me a roadmap", "break this into steps",
+            "step by step plan", "prepare a plan"
+        )
+        if any(phrase in normalized for phrase in planning_phrases):
+            return {
+                "intent": "task_planning",
+                "confidence": 0.9,
+                "entities": {}
+            }
         return {
             "intent": "general_chat",
             "confidence": 1.0,
@@ -1110,6 +1130,21 @@ def run_chat_orchestrator(user_message, session_id):
     result = orchestrator.process(user_message)
     if not result.get("success"):
         raise RuntimeError("Orchestrator could not complete the request.")
+
+    plan = result.get("plan")
+    if result.get("intent") == "task_planning" and isinstance(plan, dict):
+        lines = [f"Boss, here's the plan: {plan.get('goal', user_message)}"]
+        for step in plan.get("steps", []):
+            if isinstance(step, dict):
+                confirmation = (
+                    " (confirmation required)"
+                    if step.get("requires_confirmation", True) else ""
+                )
+                lines.append(
+                    f"{step.get('step', '?')}. {step.get('action', '')}{confirmation}"
+                )
+        lines.append("This is a proposed plan only; no actions have been executed.")
+        return "\\n".join(lines)
     return result["reply"]
 
 
