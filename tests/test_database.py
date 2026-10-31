@@ -165,6 +165,71 @@ class TursoConnectionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Invalid Turso pipeline"):
             connection.execute("SELECT 1")
 
+    def test_rejects_empty_or_non_text_sql(self):
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+        for sql in ("", "   ", None, 123):
+            with self.subTest(sql=sql):
+                with self.assertRaises(ValueError):
+                    connection.execute(sql)
+
+    def test_rejects_non_sequence_parameters(self):
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+        with self.assertRaisesRegex(TypeError, "list or tuple"):
+            connection.execute("SELECT ?", "not-a-parameter-list")
+
+    def test_rejects_non_finite_float_parameters(self):
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    connection.execute("SELECT ?", [value])
+
+    def test_rejects_unsupported_parameter_types(self):
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+        with self.assertRaisesRegex(TypeError, "Unsupported SQL parameter"):
+            connection.execute("SELECT ?", [object()])
+
+    @patch("database.turso.requests.post")
+    def test_rejects_non_list_pipeline_results(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"results": {}}
+        mock_post.return_value = mock_response
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+        with self.assertRaisesRegex(RuntimeError, "Invalid Turso pipeline"):
+            connection.execute("SELECT 1")
+
+    @patch("database.turso.requests.post")
+    def test_rejects_unexpected_pipeline_result_type(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "results": [{
+                "type": "unexpected",
+                "response": {"result": {"cols": [], "rows": []}}
+            }]
+        }
+        mock_post.return_value = mock_response
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+        with self.assertRaisesRegex(RuntimeError, "Unexpected Turso pipeline"):
+            connection.execute("SELECT 1")
+
     @patch("database.turso.requests.post")
     def test_sql_error(self, mock_post):
         mock_response = MagicMock()
