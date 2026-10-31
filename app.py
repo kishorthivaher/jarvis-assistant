@@ -1369,9 +1369,14 @@ def chat():
 # STARTUP
 # =========================================================
 
-init_db()
-initialize_first_pin()
-migrate_legacy_memories()
+# Tests can import the Flask application without touching any database.
+# Production behavior is unchanged unless this explicit test-only flag is set.
+if os.environ.get("JARVIS_SKIP_STARTUP", "").strip().lower() not in {
+    "1", "true", "yes"
+}:
+    init_db()
+    initialize_first_pin()
+    migrate_legacy_memories()
 
 
 if __name__ == "__main__":
