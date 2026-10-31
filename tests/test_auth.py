@@ -198,6 +198,33 @@ class JarvisAuthTests(unittest.TestCase):
         self.assertFalse(success)
         self.assertIn("not configured", message)
 
+    def test_otp_resend_cooldown_is_enforced_atomically(self):
+        self.db.execute.return_value.fetchone.return_value = None
+
+        success, message = self.auth.create_and_send_otp()
+
+        self.assertFalse(success)
+        self.assertIn("wait", message.lower())
+        sql = self.db.execute.call_args.args[0]
+        self.assertIn("ON CONFLICT(id)", sql)
+        self.assertIn("WHERE jarvis_otp.last_sent_at <= ?", sql)
+        self.assertIn("RETURNING id", sql)
+
+    def test_failed_otp_email_removes_only_the_reserved_code(self):
+        self.db.execute.side_effect = [
+            MagicMock(fetchone=MagicMock(return_value={"id": 1})),
+            MagicMock(),
+        ]
+        self.auth.email_sender.side_effect = RuntimeError("mail unavailable")
+
+        success, message = self.auth.create_and_send_otp()
+
+        self.assertFalse(success)
+        self.assertIn("delivery failed", message.lower())
+        cleanup_sql, cleanup_params = self.db.execute.call_args_list[1].args
+        self.assertIn("code_hash = ?", cleanup_sql)
+        self.assertEqual(len(cleanup_params), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
