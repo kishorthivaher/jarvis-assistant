@@ -27,8 +27,10 @@ class SQLiteTestDatabase:
             for attempt in range(100):
                 try:
                     cursor = connection.execute(sql, params or [])
-                    connection.commit()
+                    # Consume RETURNING rows before commit; SQLite keeps a
+                    # write statement active until its result set is read.
                     rows = cursor.fetchall() if cursor.description else []
+                    connection.commit()
                     return SQLiteTestCursor(rows)
                 except sqlite3.OperationalError as error:
                     if "locked" not in str(error).lower() or attempt == 99:
