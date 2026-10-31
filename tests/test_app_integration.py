@@ -67,6 +67,34 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers.get("Location", ""))
 
+    def test_public_health_endpoint_returns_minimal_status_only(self):
+        with patch.object(
+            jarvis_app, "get_db",
+            return_value=MagicMock(
+                execute=MagicMock(
+                    return_value=MagicMock(
+                        fetchone=MagicMock(return_value={"ok": 1})
+                    )
+                )
+            )
+        ):
+            response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "healthy"})
+
+    def test_public_health_endpoint_hides_database_failure_details(self):
+        with patch.object(
+            jarvis_app, "get_db",
+            side_effect=RuntimeError("internal database connection detail")
+        ):
+            response = self.client.get("/health")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json(), {"status": "unhealthy"})
+        self.assertNotIn(
+            "internal database connection detail",
+            response.get_data(as_text=True)
+        )
+
     def test_reset_pin_rejects_missing_or_expired_otp_authorization(self):
         client = jarvis_app.app.test_client()
         with patch.object(jarvis_app, "unix_time", return_value=1000):
