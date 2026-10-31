@@ -71,6 +71,29 @@ class TursoCursorTests(unittest.TestCase):
 
 class TursoConnectionTests(unittest.TestCase):
 
+    def test_accepts_secure_https_and_libsql_urls(self):
+        self.assertEqual(
+            TursoConnection("https://example.turso.io", "token").database_url,
+            "https://example.turso.io",
+        )
+        self.assertEqual(
+            TursoConnection("libsql://example.turso.io/", "token").database_url,
+            "https://example.turso.io",
+        )
+
+    def test_rejects_insecure_or_ambiguous_database_urls(self):
+        invalid_urls = (
+            "http://example.turso.io",
+            "ftp://example.turso.io",
+            "https://user:password@example.turso.io",
+            "https://example.turso.io?token=secret",
+            "https://example.turso.io#fragment",
+        )
+        for url in invalid_urls:
+            with self.subTest(url=url):
+                with self.assertRaisesRegex(ValueError, "must use HTTPS"):
+                    TursoConnection(url, "test-token")
+
     def test_missing_credentials(self):
         connection = TursoConnection(
             database_url="",
