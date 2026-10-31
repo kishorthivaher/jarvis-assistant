@@ -19,6 +19,7 @@ from flask import (
 
 from security.auth import JarvisAuth
 from database.turso import TursoCursor, TursoConnection, get_db
+from memory.manager import JarvisMemoryManager
 
 
 # =========================================================
@@ -651,67 +652,20 @@ def get_memory_columns():
 
 
 def save_memory(key, value):
+    """Compatibility wrapper retaining legacy memory keys and return values."""
     try:
-        columns = get_memory_columns()
-        if "memory_key" not in columns or "memory_value" not in columns:
-            raise Exception("Unexpected personal_memory schema")
-
-        names = []
-        values = []
-        if "session_id" in columns:
-            names.append("session_id")
-            values.append("shared")
-
-        names.extend(["memory_key", "memory_value"])
-        values.extend([key, value])
-
-        if "updated_at" in columns:
-            names.append("updated_at")
-            values.append(current_time().isoformat())
-
-        placeholders = ", ".join(["?"] * len(values))
-        column_sql = ", ".join(names)
-        updates = ["memory_value = excluded.memory_value"]
-
-        if "session_id" in columns:
-            updates.append("session_id = excluded.session_id")
-        if "updated_at" in columns:
-            updates.append("updated_at = excluded.updated_at")
-
-        update_sql = ", ".join(updates)
-        sql = f"""
-            INSERT INTO personal_memory ({column_sql})
-            VALUES ({placeholders})
-            ON CONFLICT DO UPDATE SET {update_sql}
-        """
-        get_db().execute(sql, values)
-        return True
-
+        return JarvisMemoryManager(get_db()).save_memory(key, value)
     except Exception as error:
-        print("Memory save error:", error)
+        print("Memory save error:", type(error).__name__)
         return False
 
 
 def get_memories():
+    """Return the same unprefixed key/value mapping used by legacy callers."""
     try:
-        columns = get_memory_columns()
-        if not columns:
-            raise Exception("personal_memory table not found")
-
-        rows = get_db().execute("""
-            SELECT memory_key, memory_value
-            FROM personal_memory
-            ORDER BY rowid ASC
-        """).fetchall()
-
-        memories = {}
-        for row in rows:
-            if row.get("memory_key"):
-                memories[row["memory_key"]] = row.get("memory_value")
-        return memories
-
+        return JarvisMemoryManager(get_db()).get_memories()
     except Exception as error:
-        print("Memory retrieval error:", error)
+        print("Memory retrieval error:", type(error).__name__)
         return {}
 
 
