@@ -31,7 +31,8 @@ class TursoLiveIntegrationTests(unittest.TestCase):
             """
             CREATE TABLE IF NOT EXISTS jarvis_ci_probe (
                 probe_id TEXT PRIMARY KEY,
-                probe_value TEXT NOT NULL
+                probe_value TEXT NOT NULL,
+                counter INTEGER NOT NULL DEFAULT 0
             )
             """
         )
@@ -65,6 +66,43 @@ class TursoLiveIntegrationTests(unittest.TestCase):
                 [probe_id],
             ).fetchone()
             self.assertIsNone(remaining)
+
+    def test_concurrent_atomic_upserts_preserve_all_increments(self):
+        probe_id = uuid.uuid4().hex
+        workers = 8
+
+        try:
+            self.connection.execute(
+                "INSERT INTO jarvis_ci_probe (probe_id, probe_value, counter) VALUES (?, ?, 0)",
+                [probe_id, "concurrency-probe"],
+            )
+
+            from concurrent.futures import ThreadPoolExecutor
+
+            def increment(_):
+                self.connection.execute(
+                    """
+                    INSERT INTO jarvis_ci_probe (probe_id, probe_value, counter)
+                    VALUES (?, ?, 1)
+                    ON CONFLICT(probe_id)
+                    DO UPDATE SET counter = jarvis_ci_probe.counter + 1
+                    """,
+                    [probe_id, "concurrency-probe"],
+                )
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                list(pool.map(increment, range(workers)))
+
+            row = self.connection.execute(
+                "SELECT counter FROM jarvis_ci_probe WHERE probe_id = ?",
+                [probe_id],
+            ).fetchone()
+            self.assertEqual(row["counter"], workers)
+        finally:
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_probe WHERE probe_id = ?",
+                [probe_id],
+            )
 
 
 if __name__ == "__main__":
