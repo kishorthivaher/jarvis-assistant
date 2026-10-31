@@ -1,0 +1,153 @@
+"""Daily Groq quota enforcement tests using an isolated SQLite database."""
+
+import os
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+with patch.dict(os.environ, {
+    "SECRET_KEY": "jarvis-quota-test-secret",
+    "JARVIS_SKIP_STARTUP": "1",
+}):
+    import app as jarvis_app
+
+
+class DictCursor:
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    def fetchone(self):
+        row = self.cursor.fetchone()
+        return dict(row) if row is not None else None
+
+
+class SQLiteTestConnection:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, params=None):
+        return DictCursor(self.connection.execute(sql, params or []))
+
+
+class DailyQuotaTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("""
+            CREATE TABLE api_usage (
+                usage_date TEXT PRIMARY KEY,
+                requests INTEGER NOT NULL DEFAULT 0,
+                prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                completion_tokens INTEGER NOT NULL DEFAULT 0,
+                total_tokens INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        self.db = SQLiteTestConnection(self.connection)
+        self.patches = [
+            patch.object(jarvis_app, "get_db", return_value=self.db),
+            patch.object(jarvis_app, "today_string", return_value="2026-11-01"),
+            patch.object(jarvis_app, "REQUEST_LIMIT", 2),
+            patch.object(jarvis_app, "TOKEN_LIMIT", 1000),
+        ]
+        for mocked in self.patches:
+            mocked.start()
+
+    def tearDown(self):
+        for mocked in reversed(self.patches):
+            mocked.stop()
+        self.connection.close()
+
+    def insert_usage(self, requests=0, prompt_tokens=0,
+                     completion_tokens=0, total_tokens=0):
+        self.connection.execute("""
+            INSERT INTO api_usage (
+                usage_date, requests, prompt_tokens,
+                completion_tokens, total_tokens
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            "2026-11-01", requests, prompt_tokens,
+            completion_tokens, total_tokens
+        ))
+        self.connection.commit()
+
+    def current_usage(self):
+        row = self.connection.execute(
+            "SELECT * FROM api_usage WHERE usage_date = ?",
+            ("2026-11-01",),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+    def test_first_request_is_reserved_atomically(self):
+        remaining = jarvis_app.reserve_usage_request()
+
+        self.assertEqual(remaining, 1000)
+        self.assertEqual(self.current_usage()["requests"], 1)
+
+    def test_request_limit_blocks_another_reservation(self):
+        self.insert_usage(requests=2)
+
+        with self.assertRaisesRegex(
+            jarvis_app.UsageLimitExceeded, "Daily request limit reached"
+        ):
+            jarvis_app.reserve_usage_request()
+
+        self.assertEqual(self.current_usage()["requests"], 2)
+
+    def test_token_limit_blocks_another_reservation(self):
+        self.insert_usage(requests=1, total_tokens=1000)
+
+        with self.assertRaisesRegex(
+            jarvis_app.UsageLimitExceeded, "Daily token limit reached"
+        ):
+            jarvis_app.reserve_usage_request()
+
+        self.assertEqual(self.current_usage()["requests"], 1)
+
+    def test_record_usage_adds_actual_tokens_without_double_counting_request(self):
+        jarvis_app.reserve_usage_request()
+        jarvis_app.record_usage(11, 7, 18)
+
+        usage = self.current_usage()
+        self.assertEqual(usage["requests"], 1)
+        self.assertEqual(usage["prompt_tokens"], 11)
+        self.assertEqual(usage["completion_tokens"], 7)
+        self.assertEqual(usage["total_tokens"], 18)
+
+    def test_groq_output_limit_is_capped_to_remaining_daily_tokens(self):
+        self.insert_usage(requests=1, total_tokens=995)
+        response = unittest.mock.MagicMock()
+        response.json.return_value = {
+            "choices": [{"message": {"content": "Hello Boss"}}],
+            "usage": {
+                "prompt_tokens": 3,
+                "completion_tokens": 2,
+                "total_tokens": 5,
+            },
+        }
+
+        with patch.object(jarvis_app, "GROQ_API_KEY", "test-key"), \
+             patch.object(jarvis_app, "get_history", return_value=[]), \
+             patch.object(jarvis_app, "build_memory_context", return_value=""), \
+             patch.object(jarvis_app.requests, "post", return_value=response) as post, \
+             patch.object(jarvis_app, "record_usage"):
+            reply = jarvis_app.ask_groq("Hi", "test-session")
+
+        self.assertEqual(reply, "Hello Boss")
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 5)
+
+    def test_groq_call_is_blocked_when_request_limit_is_reached(self):
+        self.insert_usage(requests=2)
+
+        with patch.object(jarvis_app, "GROQ_API_KEY", "test-key"), \
+             patch.object(jarvis_app, "get_history", return_value=[]), \
+             patch.object(jarvis_app, "build_memory_context", return_value=""), \
+             patch.object(jarvis_app.requests, "post") as post:
+            with self.assertRaises(jarvis_app.UsageLimitExceeded):
+                jarvis_app.ask_groq("Hi", "test-session")
+
+        post.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
