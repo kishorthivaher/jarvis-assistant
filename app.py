@@ -1191,9 +1191,22 @@ def reserve_usage_request():
     return max(0, TOKEN_LIMIT - int(row["total_tokens"]))
 
 
+def lock_daily_token_quota():
+    """Fail closed when Groq usage cannot be measured or persisted."""
+    get_db().execute("""
+        UPDATE api_usage
+        SET total_tokens = ?
+        WHERE usage_date = ?
+    """, (TOKEN_LIMIT, today_string()))
+
+
 def record_usage(prompt_tokens, completion_tokens, total_tokens):
     """Record actual token usage for a request already reserved."""
     try:
+        values = (prompt_tokens, completion_tokens, total_tokens)
+        if any(type(value) is not int or value < 0 for value in values):
+            raise ValueError("Invalid Groq token usage values.")
+
         get_db().execute("""
             UPDATE api_usage
             SET prompt_tokens = prompt_tokens + ?,
@@ -1206,6 +1219,13 @@ def record_usage(prompt_tokens, completion_tokens, total_tokens):
         ))
     except Exception as error:
         print("Usage tracking error:", type(error).__name__)
+        try:
+            lock_daily_token_quota()
+        except Exception as lock_error:
+            print("Quota safety lock error:", type(lock_error).__name__)
+        raise RuntimeError(
+            "Usage tracking failed; daily token quota was locked for safety."
+        ) from error
 
 
 def get_today_usage():
@@ -1285,13 +1305,29 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
     response.raise_for_status()
     result = response.json()
     reply = result["choices"][0]["message"]["content"]
-    usage = result.get("usage", {})
+    usage = result.get("usage")
 
-    prompt_tokens = int(usage.get("prompt_tokens", 0))
-    completion_tokens = int(usage.get("completion_tokens", 0))
-    total_tokens = int(usage.get(
-        "total_tokens", prompt_tokens + completion_tokens
-    ))
+    try:
+        if not isinstance(usage, dict):
+            raise ValueError("Groq response omitted token usage.")
+        prompt_tokens = usage["prompt_tokens"]
+        completion_tokens = usage["completion_tokens"]
+        total_tokens = usage["total_tokens"]
+        if any(
+            type(value) is not int or value < 0
+            for value in (prompt_tokens, completion_tokens, total_tokens)
+        ):
+            raise ValueError("Groq returned invalid token usage.")
+        if total_tokens < prompt_tokens + completion_tokens:
+            raise ValueError("Groq token usage totals are inconsistent.")
+    except (KeyError, TypeError, ValueError) as error:
+        try:
+            lock_daily_token_quota()
+        except Exception as lock_error:
+            print("Quota safety lock error:", type(lock_error).__name__)
+        raise RuntimeError(
+            "Groq token usage was unavailable; daily token quota was locked for safety."
+        ) from error
 
     record_usage(prompt_tokens, completion_tokens, total_tokens)
     return reply
