@@ -1,0 +1,185 @@
+"""Flask-level integration tests for the /chat endpoint.
+
+These tests use Flask's real test client but replace external services and
+persistence helpers so no live Turso, Groq, or Brevo service is contacted.
+"""
+
+import os
+import unittest
+from unittest.mock import patch
+
+try:
+    # Keep test-only settings scoped to the import; do not leak SECRET_KEY
+    # into unrelated unit tests in the same test process.
+    with patch.dict(os.environ, {
+        "SECRET_KEY": "jarvis-integration-test-secret",
+        "JARVIS_SKIP_STARTUP": "1",
+    }):
+        import app as jarvis_app
+except ModuleNotFoundError as error:
+    if error.name == "flask":
+        jarvis_app = None
+    else:
+        raise
+
+
+@unittest.skipIf(jarvis_app is None, "Flask is required for /chat integration tests")
+class ChatRouteIntegrationTests(unittest.TestCase):
+
+    def setUp(self):
+        self.client = jarvis_app.app.test_client()
+        self.patches = {
+            "save_message": patch.object(jarvis_app, "save_message"),
+            "log_audit": patch.object(jarvis_app, "log_audit"),
+            "extract_preference": patch.object(
+                jarvis_app, "extract_preference", return_value=None
+            ),
+            "preference_question": patch.object(
+                jarvis_app, "preference_question", return_value=None
+            ),
+            "calculator_command": patch.object(
+                jarvis_app, "calculator_command", return_value=None
+            ),
+            "local_command": patch.object(
+                jarvis_app, "local_command", return_value=None
+            ),
+            "get_memories": patch.object(
+                jarvis_app, "get_memories", return_value={}
+            ),
+            "ask_groq": patch.object(
+                jarvis_app, "ask_groq", return_value="Hello Boss!"
+            ),
+        }
+        self.mocks = {
+            name: mocked.start() for name, mocked in self.patches.items()
+        }
+        with self.client.session_transaction() as session:
+            session["jarvis_authenticated"] = True
+            session["jarvis_session_id"] = "integration-test-session"
+
+    def tearDown(self):
+        for mocked in reversed(list(self.patches.values())):
+            mocked.stop()
+
+    def test_chat_requires_authentication(self):
+        client = jarvis_app.app.test_client()
+        response = client.post("/chat", json={"message": "Hello"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers.get("Location", ""))
+
+    def test_chat_rejects_empty_message_without_calling_ai(self):
+        response = self.client.post("/chat", json={"message": "   "})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {
+            "reply": "Please type a message, Boss."
+        })
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_rejects_message_over_limit(self):
+        response = self.client.post("/chat", json={"message": "x" * 10001})
+        self.assertEqual(response.status_code, 400)
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_accepts_message_at_exact_limit(self):
+        message = "x" * 10000
+        response = self.client.post("/chat", json={"message": message})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
+        self.mocks["ask_groq"].assert_called_once_with(
+            message, "integration-test-session"
+        )
+
+    def test_chat_sends_normal_message_to_groq_and_saves_reply(self):
+        response = self.client.post("/chat", json={"message": "Hello"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
+        self.mocks["ask_groq"].assert_called_once_with(
+            "Hello", "integration-test-session"
+        )
+        self.mocks["save_message"].assert_any_call(
+            "integration-test-session", "user", "Hello"
+        )
+        self.mocks["save_message"].assert_any_call(
+            "integration-test-session", "assistant", "Hello Boss!"
+        )
+
+    def test_chat_saves_preference_without_calling_groq(self):
+        self.mocks["extract_preference"].return_value = ("favorite_food", "Dosa")
+        with patch.object(jarvis_app, "save_memory", return_value=True):
+            response = self.client.post(
+                "/chat", json={"message": "My favourite food is Dosa"}
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Dosa", response.get_json()["reply"])
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_handles_groq_failure_with_safe_reply(self):
+        self.mocks["ask_groq"].side_effect = RuntimeError("provider unavailable")
+        response = self.client.post("/chat", json={"message": "Hello"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("AI connection", response.get_json()["reply"])
+        self.mocks["save_message"].assert_any_call(
+            "integration-test-session", "assistant",
+            response.get_json()["reply"]
+        )
+
+    def test_chat_trims_message_before_saving_and_sending_to_groq(self):
+        response = self.client.post("/chat", json={"message": "  Hello Boss  "})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
+        self.mocks["ask_groq"].assert_called_once_with(
+            "Hello Boss", "integration-test-session"
+        )
+        self.mocks["save_message"].assert_any_call(
+            "integration-test-session", "user", "Hello Boss"
+        )
+
+    def test_chat_returns_server_error_when_preference_save_fails(self):
+        self.mocks["extract_preference"].return_value = (
+            "favorite_food", "Dosa"
+        )
+        with patch.object(jarvis_app, "save_memory", return_value=False):
+            response = self.client.post(
+                "/chat", json={"message": "My favourite food is Dosa"}
+            )
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("couldn't save", response.get_json()["reply"])
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_answers_saved_preference_question_without_groq(self):
+        self.mocks["preference_question"].return_value = "favorite_food"
+        self.mocks["get_memories"].return_value = {"favorite_food": "Dosa"}
+        response = self.client.post(
+            "/chat", json={"message": "What is my favourite food?"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Dosa", response.get_json()["reply"])
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_uses_calculator_without_calling_groq(self):
+        self.mocks["calculator_command"].return_value = "2 + 2 = 4"
+        response = self.client.post("/chat", json={"message": "2 + 2"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "2 + 2 = 4"})
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_uses_local_command_without_calling_groq(self):
+        self.mocks["local_command"].return_value = "Local command handled"
+        response = self.client.post("/chat", json={"message": "open settings"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "Local command handled"})
+        self.mocks["ask_groq"].assert_not_called()
+
+    def test_chat_treats_non_json_request_as_empty_message(self):
+        response = self.client.post(
+            "/chat", data="not-json", content_type="text/plain"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json(), {"reply": "Please type a message, Boss."}
+        )
+        self.mocks["ask_groq"].assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
