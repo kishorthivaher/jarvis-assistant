@@ -149,5 +149,53 @@ class DailyQuotaTests(unittest.TestCase):
         post.assert_not_called()
 
 
+    def test_missing_groq_usage_locks_daily_token_quota(self):
+        response = MagicMock()
+        response.json.return_value = {
+            "choices": [{"message": {"content": "Hello Boss"}}],
+        }
+
+        with patch.object(jarvis_app, "GROQ_API_KEY", "test-key"), \
+             patch.object(jarvis_app, "get_history", return_value=[]), \
+             patch.object(jarvis_app, "build_memory_context", return_value=""), \
+             patch.object(jarvis_app.requests, "post", return_value=response):
+            with self.assertRaisesRegex(
+                RuntimeError, "token usage was unavailable"
+            ):
+                jarvis_app.ask_groq("Hi", "test-session")
+
+        self.assertEqual(self.current_usage()["total_tokens"], 1000)
+        with self.assertRaises(jarvis_app.UsageLimitExceeded):
+            jarvis_app.reserve_usage_request()
+
+    def test_usage_write_failure_locks_daily_token_quota(self):
+        jarvis_app.reserve_usage_request()
+
+        class FailOnceConnection:
+            def __init__(self, wrapped):
+                self.wrapped = wrapped
+                self.failed = False
+
+            def execute(self, sql, params=None):
+                if (
+                    "SET prompt_tokens = prompt_tokens +" in sql
+                    and not self.failed
+                ):
+                    self.failed = True
+                    raise RuntimeError("simulated usage write failure")
+                return self.wrapped.execute(sql, params)
+
+        failing_db = FailOnceConnection(self.db)
+        with patch.object(jarvis_app, "get_db", return_value=failing_db):
+            with self.assertRaisesRegex(
+                RuntimeError, "quota was locked for safety"
+            ):
+                jarvis_app.record_usage(10, 5, 15)
+
+            self.assertEqual(self.current_usage()["total_tokens"], 1000)
+            with self.assertRaises(jarvis_app.UsageLimitExceeded):
+                jarvis_app.reserve_usage_request()
+
+
 if __name__ == "__main__":
     unittest.main()
