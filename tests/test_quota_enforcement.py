@@ -3,7 +3,7 @@
 import os
 import sqlite3
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 with patch.dict(os.environ, {
     "SECRET_KEY": "jarvis-quota-test-secret",
@@ -116,7 +116,7 @@ class DailyQuotaTests(unittest.TestCase):
 
     def test_groq_output_limit_is_capped_to_remaining_daily_tokens(self):
         self.insert_usage(requests=1, total_tokens=995)
-        response = unittest.mock.MagicMock()
+        response = MagicMock()
         response.json.return_value = {
             "choices": [{"message": {"content": "Hello Boss"}}],
             "usage": {
