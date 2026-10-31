@@ -65,19 +65,41 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             mocked.stop()
 
     def test_login_creates_server_side_session_record(self):
+        client = jarvis_app.app.test_client()
         with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
              patch.object(jarvis_app, "verify_pin", return_value=True), \
              patch.object(jarvis_app, "clear_login_attempts"), \
              patch.object(jarvis_app, "create_server_session", return_value="opaque-token") as create:
-            response = jarvis_app.app.test_client().post(
-                "/auth/login", json={"pin": "123456"}
-            )
+            response = client.post("/auth/login", json={"pin": "123456"})
         self.assertEqual(response.status_code, 200)
         create.assert_called_once()
-        with jarvis_app.app.test_client().session_transaction() as login_session:
-            # The login request used a different test client; inspect its own
-            # cookie in the focused route assertion below instead.
+        with client.session_transaction() as login_session:
+            self.assertTrue(login_session["jarvis_authenticated"])
+            self.assertEqual(login_session["jarvis_server_token"], "opaque-token")
+            self.assertEqual(login_session["jarvis_session_id"], create.call_args.args[0])
+
+    def test_logout_revokes_server_session_before_clearing_cookie(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "logout-token"
+        with patch.object(jarvis_app, "revoke_server_session", return_value=True) as revoke:
+            response = client.post("/auth/logout")
+        self.assertEqual(response.status_code, 200)
+        revoke.assert_called_once_with("logout-token")
+        with client.session_transaction() as login_session:
             self.assertNotIn("jarvis_authenticated", login_session)
+
+    def test_logout_preserves_cookie_when_server_revocation_fails(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "logout-token"
+        with patch.object(jarvis_app, "revoke_server_session", return_value=False):
+            response = client.post("/auth/logout")
+        self.assertEqual(response.status_code, 503)
+        with client.session_transaction() as login_session:
+            self.assertTrue(login_session["jarvis_authenticated"])
 
     def test_session_validation_fails_closed_on_database_error(self):
         with patch.object(
