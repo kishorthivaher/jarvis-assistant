@@ -69,3 +69,27 @@ class PlannerSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_sensitive_action_cannot_disable_confirmation(self):
+        planner, _ = self.planner_for({
+            "goal": "Pay a bill",
+            "steps": [{
+                "action": "Make a payment to the provider",
+                "requires_confirmation": False
+            }]
+        })
+        result = planner.create_plan("Pay my bill")
+        self.assertTrue(result["success"])
+        self.assertIs(result["steps"][0]["requires_confirmation"], True)
+
+    def test_non_sensitive_action_can_remain_confirmation_free(self):
+        planner, _ = self.planner_for({
+            "goal": "Research",
+            "steps": [{
+                "action": "Read a public information page",
+                "requires_confirmation": False
+            }]
+        })
+        result = planner.create_plan("Research a topic")
+        self.assertTrue(result["success"])
+        self.assertIs(result["steps"][0]["requires_confirmation"], False)
