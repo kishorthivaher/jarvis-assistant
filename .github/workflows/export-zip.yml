@@ -1,0 +1,30 @@
+name: Export JARVIS project ZIP
+
+on:
+  push:
+    branches:
+      - chatgpt-zip-export-20261031
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          ref: chatgpt-zip-export-20261031
+      - name: Create project ZIP
+        run: |
+          zip -r JARVIS_PROJECT.zip . \
+            -x ".git/*" \
+            -x ".github/workflows/export-zip.yml"
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS_PROJECT
+          path: JARVIS_PROJECT.zip
+          retention-days: 3
