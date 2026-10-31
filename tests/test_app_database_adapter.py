@@ -1,6 +1,7 @@
 """Compatibility tests for the app's centralized Turso adapter."""
 
 import os
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,27 @@ with patch.dict(os.environ, {
     import app as jarvis_app
 
 from database import turso
+
+
+class DictCursor:
+    """Expose SQLite rows with the mapping interface used by TursoCursor."""
+
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    def fetchone(self):
+        row = self.cursor.fetchone()
+        return dict(row) if row is not None else None
+
+
+class SQLiteTestConnection:
+    """Run app startup SQL against an isolated in-memory SQLite database."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, params=None):
+        return DictCursor(self.connection.execute(sql, params or []))
 
 
 class AppDatabaseAdapterTests(unittest.TestCase):
@@ -100,6 +122,85 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             self.assertNotIn("DROP TABLE", statement)
             self.assertNotIn("DELETE FROM", statement)
             self.assertNotIn("TRUNCATE", statement)
+
+    def test_init_db_preserves_conversation_content_and_reuses_shared_id(self):
+        # This test uses only an in-memory SQLite database. It never reads or
+        # writes the configured production Turso database.
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.execute("""
+            CREATE TABLE conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        connection.executemany(
+            """
+            INSERT INTO conversations (session_id, role, message, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                ("device-one", "user", "Hello JARVIS", "2026-10-30T10:00:00"),
+                ("device-one", "assistant", "Hello Boss", "2026-10-30T10:00:01"),
+                ("device-two", "user", "Continue our chat", "2026-10-30T11:00:00"),
+            ],
+        )
+        connection.commit()
+        adapter = SQLiteTestConnection(connection)
+
+        try:
+            with patch.object(jarvis_app, "get_db", return_value=adapter):
+                jarvis_app._shared_conversation_id_cache = None
+                jarvis_app.init_db()
+                first_id = connection.execute(
+                    "SELECT setting_value FROM jarvis_settings WHERE setting_key = ?",
+                    ("owner_conversation_id",),
+                ).fetchone()[0]
+                first_rows = [
+                    dict(row) for row in connection.execute(
+                        "SELECT id, session_id, role, message, created_at "
+                        "FROM conversations ORDER BY id"
+                    ).fetchall()
+                ]
+
+                jarvis_app._shared_conversation_id_cache = None
+                jarvis_app.init_db()
+                second_id = connection.execute(
+                    "SELECT setting_value FROM jarvis_settings WHERE setting_key = ?",
+                    ("owner_conversation_id",),
+                ).fetchone()[0]
+                second_rows = [
+                    dict(row) for row in connection.execute(
+                        "SELECT id, session_id, role, message, created_at "
+                        "FROM conversations ORDER BY id"
+                    ).fetchall()
+                ]
+
+            self.assertTrue(first_id.startswith("owner-"))
+            self.assertEqual(first_id, second_id)
+            self.assertEqual(len(first_rows), 3)
+            self.assertEqual(first_rows, second_rows)
+            self.assertEqual(
+                [row["session_id"] for row in first_rows],
+                [first_id, first_id, first_id],
+            )
+            self.assertEqual(
+                [
+                    (row["role"], row["message"], row["created_at"])
+                    for row in first_rows
+                ],
+                [
+                    ("user", "Hello JARVIS", "2026-10-30T10:00:00"),
+                    ("assistant", "Hello Boss", "2026-10-30T10:00:01"),
+                    ("user", "Continue our chat", "2026-10-30T11:00:00"),
+                ],
+            )
+        finally:
+            jarvis_app._shared_conversation_id_cache = None
+            connection.close()
 
 
 if __name__ == "__main__":
