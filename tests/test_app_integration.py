@@ -180,12 +180,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         )
         self.mocks["ask_groq"].assert_not_called()
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-    def test_ai_fallback_uses_orchestrator_and_preserves_single_groq_call(self):
+def test_ai_fallback_uses_orchestrator_and_preserves_single_groq_call(self):
         with patch.object(
             jarvis_app, "JarvisOrchestrator",
             wraps=jarvis_app.JarvisOrchestrator
@@ -247,3 +242,7 @@ if __name__ == "__main__":
         self.mocks["ask_groq"].assert_called_once_with(
             "Can you explain photosynthesis?", "integration-test-session"
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
