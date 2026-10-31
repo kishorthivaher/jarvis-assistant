@@ -80,14 +80,12 @@ class JarvisAuth:
         ).hex()
 
     def initialize_first_pin(self):
-        existing = self.db.execute(
-            "SELECT id FROM jarvis_security WHERE id = 1"
-        ).fetchone()
-
-        if existing:
-            return True
-
-        if not re.fullmatch(r"[0-9]{6}", self.initial_pin):
+        # Generate a candidate PIN record, then let the database's unique
+        # primary key arbitrate concurrent worker startup. A read-then-insert
+        # sequence can race when multiple Flask workers boot together.
+        if not isinstance(self.initial_pin, str) or not re.fullmatch(
+            r"[0-9]{6}", self.initial_pin
+        ):
             raise RuntimeError(
                 "First PIN setup requires a 6-digit JARVIS_PIN."
             )
@@ -101,11 +99,17 @@ class JarvisAuth:
                 id, pin_salt, pin_hash, created_at
             )
             VALUES (1, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING
             """,
             [salt, pin_hash, self._current_time()],
         )
 
-        return True
+        # Whether this worker inserted the row or another worker won the
+        # race, initialization succeeds only when the singleton row exists.
+        existing = self.db.execute(
+            "SELECT id FROM jarvis_security WHERE id = 1"
+        ).fetchone()
+        return existing is not None
 
     def verify_pin(self, pin):
         if not isinstance(pin, str):
