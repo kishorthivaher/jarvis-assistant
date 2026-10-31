@@ -1,6 +1,7 @@
 
 """JARVIS Turso database connection module."""
 
+import math
 import os
 import requests
 
@@ -78,8 +79,13 @@ class TursoConnection:
         if not self.database_url or not self.auth_token:
             raise RuntimeError("Turso credentials missing.")
 
+        if not isinstance(sql, str) or not sql.strip():
+            raise ValueError("SQL must be a non-empty string.")
+
         if params is None:
             params = []
+        elif not isinstance(params, (list, tuple)):
+            raise TypeError("SQL parameters must be a list or tuple.")
 
         formatted_params = []
 
@@ -97,15 +103,22 @@ class TursoConnection:
                     "value": str(value)
                 })
             elif isinstance(value, float):
+                if not math.isfinite(value):
+                    raise ValueError("SQL float parameters must be finite.")
                 formatted_params.append({
                     "type": "float",
                     "value": str(value)
                 })
-            else:
+            elif isinstance(value, str):
                 formatted_params.append({
                     "type": "text",
-                    "value": str(value)
+                    "value": value
                 })
+            else:
+                raise TypeError(
+                    "Unsupported SQL parameter type: "
+                    f"{type(value).__name__}"
+                )
 
         payload = {
             "requests": [
@@ -134,7 +147,11 @@ class TursoConnection:
 
         try:
             body = response.json()
+            if not isinstance(body, dict):
+                raise TypeError("Pipeline body must be an object.")
             results = body["results"]
+            if not isinstance(results, list) or not results:
+                raise TypeError("Pipeline results must be a non-empty list.")
             result = results[0]
         except (ValueError, KeyError, IndexError, TypeError) as error:
             raise RuntimeError("Invalid Turso pipeline response.") from error
@@ -151,8 +168,14 @@ class TursoConnection:
             )
             raise RuntimeError(message)
 
+        if result.get("type") != "ok":
+            raise RuntimeError("Unexpected Turso pipeline result type.")
+
         try:
-            result_data = result["response"]["result"]
+            response_data = result["response"]
+            if not isinstance(response_data, dict):
+                raise TypeError("Turso response must be an object.")
+            result_data = response_data["result"]
         except (KeyError, TypeError) as error:
             raise RuntimeError("Invalid Turso SQL result response.") from error
 
