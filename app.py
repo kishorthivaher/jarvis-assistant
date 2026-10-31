@@ -40,7 +40,15 @@ app.secret_key = SECRET_KEY
 
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))
+def env_flag(name, default=False):
+    """Parse deployment boolean settings without treating 'false' as true."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+app.config["SESSION_COOKIE_SECURE"] = env_flag("RENDER", default=False)
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
