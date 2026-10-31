@@ -21,6 +21,8 @@ from security.auth import JarvisAuth
 from database.turso import TursoCursor, TursoConnection, get_db
 from memory.manager import JarvisMemoryManager
 from memory.history import JarvisConversationHistory
+from core.orchestrator import JarvisOrchestrator
+from core.planner import JarvisPlanner
 
 
 # =========================================================
@@ -1052,6 +1054,66 @@ def ask_groq(user_message, session_id):
 
 
 # =========================================================
+# ORCHESTRATOR ADAPTER
+# =========================================================
+
+class _ExistingGroqBrain:
+    """Adapt the established Groq flow without making a second API call."""
+
+    def __init__(self, session_id):
+        self.session_id = session_id
+
+    def generate(self, messages, system_prompt=None, **kwargs):
+        # ask_groq remains the single source for memory, history and usage
+        # accounting. The orchestrator coordinates the call; it does not
+        # duplicate the underlying Groq request.
+        latest_user_message = next(
+            (
+                item.get("content")
+                for item in reversed(messages)
+                if (
+                    isinstance(item, dict)
+                    and item.get("role") == "user"
+                    and isinstance(item.get("content"), str)
+                )
+            ),
+            ""
+        )
+        if not latest_user_message.strip():
+            raise ValueError("A user message is required.")
+        return ask_groq(latest_user_message, self.session_id)
+
+
+class _GeneralChatIntent:
+    """Mark requests reaching the AI fallback as general chat.
+
+    Preference, calculator and local commands are handled before this point.
+    This deterministic adapter avoids an extra LLM classification request.
+    """
+
+    def detect(self, message):
+        return {
+            "intent": "general_chat",
+            "confidence": 1.0,
+            "entities": {}
+        }
+
+
+def run_chat_orchestrator(user_message, session_id):
+    brain = _ExistingGroqBrain(session_id)
+    planner = JarvisPlanner(brain)
+    orchestrator = JarvisOrchestrator(
+        brain=brain,
+        planner=planner,
+        intent=_GeneralChatIntent()
+    )
+    result = orchestrator.process(user_message)
+    if not result.get("success"):
+        raise RuntimeError("Orchestrator could not complete the request.")
+    return result["reply"]
+
+
+# =========================================================
 # FLASK ROUTES
 # =========================================================
 
@@ -1178,7 +1240,7 @@ def chat():
 
     # 5. Groq AI.
     try:
-        reply = ask_groq(user_message, session_id)
+        reply = run_chat_orchestrator(user_message, session_id)
         save_message(session_id, "assistant", reply)
         return jsonify({"reply": reply})
     except Exception as error:
