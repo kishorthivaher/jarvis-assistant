@@ -1,8 +1,9 @@
-
 """JARVIS Turso database connection module."""
 
 import math
 import os
+from urllib.parse import urlsplit
+
 import requests
 
 
@@ -67,10 +68,27 @@ class TursoCursor:
 
 class TursoConnection:
     def __init__(self, database_url=None, auth_token=None):
-        self.database_url = (
-            database_url or os.environ.get("TURSO_DATABASE_URL", "")
-        ).replace("libsql://", "https://").rstrip("/")
+        raw_url = database_url or os.environ.get("TURSO_DATABASE_URL", "")
+        if raw_url.startswith("libsql://"):
+            raw_url = "https://" + raw_url[len("libsql://"):]
+        raw_url = raw_url.strip().rstrip("/")
 
+        if raw_url:
+            parsed_url = urlsplit(raw_url)
+            if (
+                parsed_url.scheme != "https"
+                or not parsed_url.hostname
+                or parsed_url.username is not None
+                or parsed_url.password is not None
+                or parsed_url.query
+                or parsed_url.fragment
+            ):
+                raise ValueError(
+                    "Turso database URL must use HTTPS (or libsql://) "
+                    "and must not contain credentials, query, or fragment."
+                )
+
+        self.database_url = raw_url
         self.auth_token = (
             auth_token or os.environ.get("TURSO_AUTH_TOKEN", "")
         )
