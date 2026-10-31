@@ -43,16 +43,20 @@ class JarvisOrchestrator:
             messages = []
 
             if isinstance(history, list):
-                for item in history[-20:]:
+                valid_history = [
+                    {
+                        "role": item["role"],
+                        "content": item["content"]
+                    }
+                    for item in history
                     if (
                         isinstance(item, dict)
                         and item.get("role") in {"user", "assistant"}
                         and isinstance(item.get("content"), str)
-                    ):
-                        messages.append({
-                            "role": item["role"],
-                            "content": item["content"]
-                        })
+                        and item["content"].strip()
+                    )
+                ]
+                messages.extend(valid_history[-20:])
 
             messages.append({
                 "role": "user",
