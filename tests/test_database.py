@@ -46,6 +46,28 @@ class TursoCursorTests(unittest.TestCase):
 
         self.assertIsNone(cursor.fetchone())
 
+    def test_rejects_row_with_wrong_column_count(self):
+        cursor = TursoCursor({
+            "cols": [{"name": "id"}, {"name": "name"}],
+            "rows": [[{"type": "integer", "value": "1"}]]
+        })
+
+        with self.assertRaisesRegex(ValueError, "row does not match"):
+            cursor.fetchall()
+
+    def test_rejects_missing_column_name(self):
+        with self.assertRaisesRegex(ValueError, "column name is missing"):
+            TursoCursor({"cols": [{}], "rows": []})
+
+    def test_rejects_invalid_integer_cell(self):
+        cursor = TursoCursor({
+            "cols": [{"name": "id"}],
+            "rows": [[{"type": "integer", "value": "not-an-integer"}]]
+        })
+
+        with self.assertRaisesRegex(ValueError, "invalid numeric cell"):
+            cursor.fetchall()
+
 
 class TursoConnectionTests(unittest.TestCase):
 
