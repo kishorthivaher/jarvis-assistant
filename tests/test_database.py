@@ -121,6 +121,51 @@ class TursoConnectionTests(unittest.TestCase):
         self.assertEqual(cursor.fetchone()["value"], 123)
 
     @patch("database.turso.requests.post")
+    def test_serializes_supported_parameter_types(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "results": [{
+                "type": "ok",
+                "response": {"result": {"cols": [], "rows": []}}
+            }]
+        }
+        mock_post.return_value = mock_response
+        connection = TursoConnection(
+            database_url="libsql://example.turso.io/",
+            auth_token="test-token"
+        )
+
+        connection.execute(
+            "SELECT ?, ?, ?, ?, ?",
+            [None, True, 7, 2.5, "jarvis"]
+        )
+
+        args, kwargs = mock_post.call_args
+        self.assertEqual(args[0], "https://example.turso.io/v2/pipeline")
+        encoded = kwargs["json"]["requests"][0]["stmt"]["args"]
+        self.assertEqual(encoded, [
+            {"type": "null"},
+            {"type": "integer", "value": "1"},
+            {"type": "integer", "value": "7"},
+            {"type": "float", "value": "2.5"},
+            {"type": "text", "value": "jarvis"},
+        ])
+        self.assertEqual(kwargs["timeout"], 15)
+
+    @patch("database.turso.requests.post")
+    def test_rejects_malformed_pipeline_response(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"unexpected": []}
+        mock_post.return_value = mock_response
+        connection = TursoConnection(
+            database_url="https://example.turso.io",
+            auth_token="test-token"
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "Invalid Turso pipeline"):
+            connection.execute("SELECT 1")
+
+    @patch("database.turso.requests.post")
     def test_sql_error(self, mock_post):
         mock_response = MagicMock()
 
