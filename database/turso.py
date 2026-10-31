@@ -132,16 +132,31 @@ class TursoConnection:
 
         response.raise_for_status()
 
-        result = response.json()["results"][0]
+        try:
+            body = response.json()
+            results = body["results"]
+            result = results[0]
+        except (ValueError, KeyError, IndexError, TypeError) as error:
+            raise RuntimeError("Invalid Turso pipeline response.") from error
+
+        if not isinstance(result, dict):
+            raise RuntimeError("Invalid Turso pipeline result.")
 
         if result.get("type") == "error":
-            raise RuntimeError(
-                result.get("error", {}).get(
-                    "message", "Unknown Turso SQL error"
-                )
+            error_data = result.get("error")
+            message = (
+                error_data.get("message", "Unknown Turso SQL error")
+                if isinstance(error_data, dict)
+                else "Unknown Turso SQL error"
             )
+            raise RuntimeError(message)
 
-        return TursoCursor(result["response"]["result"])
+        try:
+            result_data = result["response"]["result"]
+        except (KeyError, TypeError) as error:
+            raise RuntimeError("Invalid Turso SQL result response.") from error
+
+        return TursoCursor(result_data)
 
 
 def get_db():
