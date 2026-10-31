@@ -23,7 +23,19 @@ class JarvisOrchestrator:
             detected = self.intent.detect(message)
 
             action = detected.get("intent", "general_chat")
-            confidence = detected.get("confidence", 0.0)
+            if action not in self.intent.ALLOWED_INTENTS:
+                action = "general_chat"
+
+            try:
+                confidence = float(detected.get("confidence", 0.0))
+            except (TypeError, ValueError):
+                confidence = 0.0
+            confidence = max(0.0, min(confidence, 1.0))
+
+            # Planning creates structured proposed actions. Require a strong
+            # classifier signal before returning a plan rather than guessing.
+            if action == "task_planning" and confidence < 0.7:
+                action = "general_chat"
 
             if action == "task_planning":
                 plan = self.planner.create_plan(message)
