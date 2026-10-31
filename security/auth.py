@@ -355,10 +355,11 @@ class JarvisAuth:
                 UPDATE jarvis_otp
                 SET attempts = attempts + 1
                 WHERE id = 1
+                  AND code_hash = ?
                   AND expires_at >= ?
                   AND attempts < ?
                 """,
-                [now, self.otp_max_attempts],
+                [row["code_hash"], now, self.otp_max_attempts],
             )
             return False
 
