@@ -126,6 +126,24 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertNotEqual(params[0], "opaque-token")
         self.assertEqual(params[1], 1234)
 
+    def test_session_cleanup_removes_only_expired_or_revoked_rows(self):
+        db = MagicMock()
+        with patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "unix_time", return_value=1234):
+            self.assertTrue(jarvis_app.cleanup_server_sessions())
+        sql, params = db.execute.call_args.args
+        self.assertIn("DELETE FROM jarvis_sessions", sql)
+        self.assertIn("expires_at <= ?", sql)
+        self.assertIn("revoked_at IS NOT NULL", sql)
+        self.assertEqual(params, [1234])
+
+    def test_session_cleanup_failure_does_not_break_future_login(self):
+        with patch.object(
+            jarvis_app, "get_db",
+            side_effect=RuntimeError("database unavailable")
+        ):
+            self.assertFalse(jarvis_app.cleanup_server_sessions())
+
     def test_server_session_revocation_updates_only_active_token_hash(self):
         db = MagicMock()
         with patch.object(jarvis_app, "get_db", return_value=db), \
