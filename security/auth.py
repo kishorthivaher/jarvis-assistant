@@ -198,37 +198,41 @@ class JarvisAuth:
     def record_failed_login(self, ip_address):
         key = self.client_ip_key(ip_address)
 
-        row = self.db.execute(
-            """
-            SELECT attempts
-            FROM jarvis_login_attempts
-            WHERE ip_key = ?
-            """,
-            [key],
-        ).fetchone()
-
-        attempts = (
-            int(row["attempts"]) if row else 0
-        ) + 1
-
-        locked_until = 0
-
-        if attempts >= self.login_max_attempts:
-            locked_until = self._now() + self.login_lock_seconds
-            attempts = 0
-
+        # Keep the read/modify/write operation inside one SQL statement.
+        # SQLite/libSQL serializes this UPSERT, preventing lost increments
+        # when multiple login requests arrive at the same time.
+        now = self._now()
         self.db.execute(
             """
             INSERT INTO jarvis_login_attempts (
                 ip_key, attempts, locked_until
             )
-            VALUES (?, ?, ?)
+            VALUES (?, 1, 0)
             ON CONFLICT(ip_key)
             DO UPDATE SET
-                attempts = excluded.attempts,
-                locked_until = excluded.locked_until
+                attempts = CASE
+                    WHEN jarvis_login_attempts.locked_until > ?
+                        THEN jarvis_login_attempts.attempts
+                    WHEN jarvis_login_attempts.attempts + 1 >= ?
+                        THEN 0
+                    ELSE jarvis_login_attempts.attempts + 1
+                END,
+                locked_until = CASE
+                    WHEN jarvis_login_attempts.locked_until > ?
+                        THEN jarvis_login_attempts.locked_until
+                    WHEN jarvis_login_attempts.attempts + 1 >= ?
+                        THEN ?
+                    ELSE 0
+                END
             """,
-            [key, attempts, locked_until],
+            [
+                key,
+                now,
+                self.login_max_attempts,
+                now,
+                self.login_max_attempts,
+                now + self.login_lock_seconds,
+            ],
         )
 
     def clear_login_attempts(self, ip_address):
@@ -316,49 +320,61 @@ class JarvisAuth:
         if not re.fullmatch(r"[0-9]{6}", code):
             return False
 
+        now = self._now()
+
         row = self.db.execute(
             """
-            SELECT code_hash, expires_at, attempts
+            SELECT code_hash
             FROM jarvis_otp
             WHERE id = 1
-            """
+              AND expires_at >= ?
+              AND attempts < ?
+            """,
+            [now, self.otp_max_attempts],
         ).fetchone()
 
         if not row:
-            return False
-
-        now = self._now()
-
-        if now > int(row["expires_at"]):
+            # Remove expired or exhausted codes without affecting a newer OTP.
             self.db.execute(
-                "DELETE FROM jarvis_otp WHERE id = 1"
-            )
-            return False
-
-        if int(row["attempts"]) >= self.otp_max_attempts:
-            self.db.execute(
-                "DELETE FROM jarvis_otp WHERE id = 1"
+                """
+                DELETE FROM jarvis_otp
+                WHERE id = 1
+                  AND (expires_at < ? OR attempts >= ?)
+                """,
+                [now, self.otp_max_attempts],
             )
             return False
 
         calculated = self.otp_digest(code)
 
-        if not hmac.compare_digest(
-            calculated,
-            row["code_hash"],
-        ):
+        if not hmac.compare_digest(calculated, row["code_hash"]):
+            # Atomic increment: simultaneous wrong guesses cannot overwrite
+            # one another's attempt count.
             self.db.execute(
                 """
                 UPDATE jarvis_otp
                 SET attempts = attempts + 1
                 WHERE id = 1
-                """
+                  AND expires_at >= ?
+                  AND attempts < ?
+                """,
+                [now, self.otp_max_attempts],
             )
             return False
 
-        # OTP can be used only once.
-        self.db.execute(
-            "DELETE FROM jarvis_otp WHERE id = 1"
-        )
+        # Consume only if the same digest is still active. RETURNING makes
+        # success dependent on this request actually deleting the OTP row;
+        # concurrent verifications cannot both succeed.
+        consumed = self.db.execute(
+            """
+            DELETE FROM jarvis_otp
+            WHERE id = 1
+              AND code_hash = ?
+              AND expires_at >= ?
+              AND attempts < ?
+            RETURNING id
+            """,
+            [calculated, now, self.otp_max_attempts],
+        ).fetchone()
 
-        return True
+        return consumed is not None
