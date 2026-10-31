@@ -222,6 +222,8 @@ def init_db():
     # Persist the owner conversation key so SECRET_KEY rotation does not
     # split the shared chat history across devices.
     owner_conversation_id = _get_or_create_shared_conversation_id(conn)
+    global _shared_conversation_id_cache
+    _shared_conversation_id_cache = owner_conversation_id
 
     # Merge legacy per-login history without deleting any conversation rows.
     conn.execute(
