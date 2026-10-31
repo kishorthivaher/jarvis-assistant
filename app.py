@@ -204,6 +204,16 @@ def init_db():
     # Additive migration only: this creates a new table and does not
     # modify or delete rows from any existing table.
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_sessions (
+            token_hash TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            revoked_at INTEGER
+        )
+    """)
+
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_audit_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,
@@ -321,10 +331,79 @@ def clear_login_attempts():
     return auth_manager.clear_login_attempts(request.remote_addr)
 
 
+def _session_token_hash(token):
+    if not isinstance(token, str) or not token:
+        raise ValueError("Session token is missing.")
+    return hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        token.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def create_server_session(session_id):
+    token = secrets.token_urlsafe(32)
+    now = unix_time()
+    expires_at = now + int(app.permanent_session_lifetime.total_seconds())
+    get_db().execute(
+        """
+        INSERT INTO jarvis_sessions (
+            token_hash, session_id, created_at, expires_at, revoked_at
+        )
+        VALUES (?, ?, ?, ?, NULL)
+        """,
+        [_session_token_hash(token), session_id, now, expires_at],
+    )
+    return token
+
+
+def is_server_session_valid(token):
+    try:
+        token_hash = _session_token_hash(token)
+        row = get_db().execute(
+            """
+            SELECT token_hash
+            FROM jarvis_sessions
+            WHERE token_hash = ?
+              AND expires_at > ?
+              AND revoked_at IS NULL
+            """,
+            [token_hash, unix_time()],
+        ).fetchone()
+        return row is not None
+    except Exception as error:
+        # Fail closed: a DB outage must never turn a signed cookie into
+        # an authenticated session without server-side confirmation.
+        print("JARVIS session validation failed:", type(error).__name__)
+        return False
+
+
+def revoke_server_session(token):
+    try:
+        get_db().execute(
+            """
+            UPDATE jarvis_sessions
+            SET revoked_at = ?
+            WHERE token_hash = ?
+              AND revoked_at IS NULL
+            """,
+            [unix_time(), _session_token_hash(token)],
+        )
+        return True
+    except Exception as error:
+        print("JARVIS session revocation failed:", type(error).__name__)
+        return False
+
+
 def login_required(function):
     @wraps(function)
     def wrapper(*args, **kwargs):
-        if not session.get("jarvis_authenticated"):
+        token = session.get("jarvis_server_token")
+        if (
+            not session.get("jarvis_authenticated")
+            or not is_server_session_valid(token)
+        ):
+            session.clear()
             return redirect(url_for("login_page"))
         return function(*args, **kwargs)
     return wrapper
@@ -533,9 +612,12 @@ def auth_login():
         if verify_pin(pin):
             clear_login_attempts()
             session.clear()
+            session_id = secrets.token_urlsafe(32)
+            server_token = create_server_session(session_id)
             session.permanent = True
             session["jarvis_authenticated"] = True
-            session["jarvis_session_id"] = secrets.token_urlsafe(32)
+            session["jarvis_session_id"] = session_id
+            session["jarvis_server_token"] = server_token
             log_audit("login", status="success", details={"method": "pin"})
             return jsonify({"success": True, "message": "Login successful."})
 
@@ -555,6 +637,13 @@ def auth_login():
 @app.route("/auth/logout", methods=["POST"])
 def auth_logout():
     was_authenticated = bool(session.get("jarvis_authenticated"))
+    server_token = session.get("jarvis_server_token")
+    if server_token:
+        if not revoke_server_session(server_token):
+            return jsonify({
+                "success": False,
+                "message": "Logout could not be confirmed. Please retry."
+            }), 503
     session.clear()
     if was_authenticated:
         log_audit("logout", status="success")
