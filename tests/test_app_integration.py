@@ -435,5 +435,29 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         )
 
 
+    def test_chat_returns_rate_limit_response_when_daily_quota_is_exhausted(self):
+        with patch.object(
+            jarvis_app,
+            "run_chat_orchestrator",
+            side_effect=jarvis_app.UsageLimitExceeded(
+                "Daily request limit reached. Please try again tomorrow."
+            ),
+        ):
+            response = self.client.post(
+                "/chat", json={"message": "Explain photosynthesis"}
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Daily request limit reached", response.get_json()["reply"])
+        self.mocks["save_message"].assert_called_with(
+            "integration-test-session",
+            "assistant",
+            response.get_json()["reply"],
+        )
+        self.mocks["log_audit"].assert_called_with(
+            "usage_limit", target="groq", status="blocked"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
