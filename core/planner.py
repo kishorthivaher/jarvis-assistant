@@ -83,9 +83,18 @@ Rules:
                 step["step"] = index
                 step["action"] = action.strip()[:500]
                 confirmation = step.get("requires_confirmation", True)
-                step["requires_confirmation"] = (
+                confirmation = (
                     confirmation if isinstance(confirmation, bool) else True
                 )
+                action_lower = step["action"].casefold()
+                sensitive_actions = (
+                    "pay", "payment", "purchase", "buy ", "delete",
+                    "remove", "send ", "share ", "publish", "upload",
+                    "modify", "edit ", "overwrite", "transfer"
+                )
+                if any(term in action_lower for term in sensitive_actions):
+                    confirmation = True
+                step["requires_confirmation"] = confirmation
 
             goal = plan.get("goal", request.strip())
             if not isinstance(goal, str) or not goal.strip():
