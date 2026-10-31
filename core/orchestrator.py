@@ -1,19 +1,82 @@
-"""JARVIS main orchestration module."""
+
+"""JARVIS central AI orchestrator."""
 
 
 class JarvisOrchestrator:
+    """Coordinate intent detection, planning and AI responses."""
 
     def __init__(self, brain, planner, intent):
         self.brain = brain
         self.planner = planner
         self.intent = intent
 
-    def get_status(self):
-        return {
-            "ready": False,
-            "modules": {
-                "brain": self.brain is not None,
-                "planner": self.planner is not None,
-                "intent": self.intent is not None
+    def process(self, message, history=None, system_prompt=None):
+        if not isinstance(message, str) or not message.strip():
+            return {
+                "success": False,
+                "intent": "general_chat",
+                "reply": "Please tell me what you need, Boss.",
+                "plan": None
             }
-        }
+
+        try:
+            detected = self.intent.detect(message)
+
+            action = detected.get("intent", "general_chat")
+            confidence = detected.get("confidence", 0.0)
+
+            if action == "task_planning":
+                plan = self.planner.create_plan(message)
+
+                return {
+                    "success": plan.get("success", False),
+                    "intent": action,
+                    "confidence": confidence,
+                    "reply": (
+                        "I've prepared a task plan."
+                        if plan.get("success")
+                        else "I couldn't prepare the task plan."
+                    ),
+                    "plan": plan
+                }
+
+            messages = []
+
+            if isinstance(history, list):
+                for item in history[-20:]:
+                    if (
+                        isinstance(item, dict)
+                        and item.get("role") in {"user", "assistant"}
+                        and isinstance(item.get("content"), str)
+                    ):
+                        messages.append({
+                            "role": item["role"],
+                            "content": item["content"]
+                        })
+
+            messages.append({
+                "role": "user",
+                "content": message.strip()
+            })
+
+            reply = self.brain.generate(
+                messages=messages,
+                system_prompt=system_prompt
+            )
+
+            return {
+                "success": True,
+                "intent": action,
+                "confidence": confidence,
+                "reply": reply,
+                "plan": None
+            }
+
+        except Exception as error:
+            return {
+                "success": False,
+                "intent": "general_chat",
+                "reply": "I'm having trouble processing that request right now.",
+                "error": type(error).__name__,
+                "plan": None
+            }
