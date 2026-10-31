@@ -19,9 +19,11 @@ jobs:
           ref: chatgpt-zip-export-20261031
       - name: Create project ZIP
         run: |
+          rm -f JARVIS_PROJECT.zip
           zip -r JARVIS_PROJECT.zip . \
             -x ".git/*" \
-            -x ".github/workflows/export-zip.yml"
+            -x ".github/workflows/export-zip.yml" \
+            -x "JARVIS_PROJECT.zip"
       - name: Upload ZIP artifact
         uses: actions/upload-artifact@v4
         with:
