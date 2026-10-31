@@ -7,32 +7,53 @@ import requests
 
 class TursoCursor:
     def __init__(self, data):
-        self.cols = [
-            col["name"] for col in data.get("cols", [])
-        ]
-        self.rows = data.get("rows", [])
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Turso result: expected an object.")
+
+        columns = data.get("cols", [])
+        rows = data.get("rows", [])
+
+        if not isinstance(columns, list) or not isinstance(rows, list):
+            raise ValueError("Invalid Turso result: cols and rows must be lists.")
+
+        try:
+            self.cols = [column["name"] for column in columns]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Invalid Turso result: column name is missing.") from error
+
+        if any(not isinstance(name, str) for name in self.cols):
+            raise ValueError("Invalid Turso result: column names must be text.")
+
+        self.rows = rows
 
     def fetchall(self):
         output = []
 
         for row in self.rows:
-            item = {}
+            if not isinstance(row, list) or len(row) != len(self.cols):
+                raise ValueError("Invalid Turso result: row does not match columns.")
 
+            item = {}
             for index, value in enumerate(row):
-                name = self.cols[index]
+                if not isinstance(value, dict):
+                    raise ValueError("Invalid Turso result: cell must be an object.")
+
                 value_type = value.get("type")
                 raw_value = value.get("value")
 
-                if raw_value is None:
-                    parsed_value = None
-                elif value_type == "integer":
-                    parsed_value = int(raw_value)
-                elif value_type == "float":
-                    parsed_value = float(raw_value)
-                else:
-                    parsed_value = raw_value
+                try:
+                    if raw_value is None or value_type == "null":
+                        parsed_value = None
+                    elif value_type == "integer":
+                        parsed_value = int(raw_value)
+                    elif value_type == "float":
+                        parsed_value = float(raw_value)
+                    else:
+                        parsed_value = raw_value
+                except (TypeError, ValueError) as error:
+                    raise ValueError("Invalid Turso result: invalid numeric cell.") from error
 
-                item[name] = parsed_value
+                item[self.cols[index]] = parsed_value
 
             output.append(item)
 
