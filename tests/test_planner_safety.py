@@ -67,9 +67,6 @@ class PlannerSafetyTests(unittest.TestCase):
         self.assertEqual(len(result["steps"][0]["action"]), 500)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_sensitive_action_cannot_disable_confirmation(self):
         planner, _ = self.planner_for({
             "goal": "Pay a bill",
@@ -93,3 +90,7 @@ if __name__ == "__main__":
         result = planner.create_plan("Research a topic")
         self.assertTrue(result["success"])
         self.assertIs(result["steps"][0]["requires_confirmation"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()
