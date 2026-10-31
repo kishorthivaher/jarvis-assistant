@@ -49,13 +49,20 @@ class AppDatabaseAdapterTests(unittest.TestCase):
         with patch.object(jarvis_app, "get_db", return_value=RecordingConnection()):
             jarvis_app.init_db()
 
-        self.assertGreaterEqual(len(statements), 7)
-        self.assertTrue(all(
-            statement.startswith("CREATE TABLE IF NOT EXISTS")
-            for statement in statements
-        ))
-        self.assertTrue(any("JARVIS_AUDIT_LOG" in statement for statement in statements))
-        self.assertTrue(any("JARVIS_SESSIONS" in statement for statement in statements))
+        schema_statements = [
+            statement for statement in statements
+            if statement.startswith("CREATE TABLE IF NOT EXISTS")
+        ]
+        migration_statements = [
+            statement for statement in statements
+            if statement.startswith("UPDATE CONVERSATIONS SET SESSION_ID =")
+        ]
+
+        self.assertGreaterEqual(len(schema_statements), 7)
+        self.assertEqual(len(schema_statements) + len(migration_statements), len(statements))
+        self.assertEqual(len(migration_statements), 1)
+        self.assertTrue(any("JARVIS_AUDIT_LOG" in statement for statement in schema_statements))
+        self.assertTrue(any("JARVIS_SESSIONS" in statement for statement in schema_statements))
         for statement in statements:
             self.assertNotIn("DROP TABLE", statement)
             self.assertNotIn("DELETE FROM", statement)
