@@ -10,13 +10,16 @@ from memory.preferences import JarvisPreferences
 from memory.history import JarvisConversationHistory
 
 
-def make_db():
+def make_db(conversation_column="content"):
     db = MagicMock()
 
     def execute(sql, params=None):
         result = MagicMock()
 
-        if "PRAGMA table_info(personal_memory)" in sql:
+        # Normalize SQL so multiline queries are handled reliably.
+        normalized_sql = " ".join(sql.split())
+
+        if "PRAGMA table_info(personal_memory)" in normalized_sql:
             result.fetchall.return_value = [
                 {"name": "id"},
                 {"name": "session_id"},
@@ -25,7 +28,7 @@ def make_db():
                 {"name": "updated_at"},
             ]
 
-        elif "SELECT memory_key, memory_value" in sql:
+        elif "SELECT memory_key, memory_value" in normalized_sql:
             result.fetchall.return_value = [
                 {
                     "memory_key": "name",
@@ -37,20 +40,29 @@ def make_db():
                 },
             ]
 
-        elif "PRAGMA table_info(conversations)" in sql:
+        elif "PRAGMA table_info(conversations)" in normalized_sql:
             result.fetchall.return_value = [
                 {"name": "id"},
                 {"name": "session_id"},
                 {"name": "role"},
-                {"name": "content"},
+                {"name": conversation_column},
                 {"name": "created_at"},
             ]
 
-        elif "SELECT role, content" in sql:
+        elif (
+            normalized_sql.startswith("SELECT role,")
+            and "FROM conversations" in normalized_sql
+        ):
             # Database returns newest message first.
             result.fetchall.return_value = [
-                {"role": "assistant", "content": "Hi Boss"},
-                {"role": "user", "content": "Hello"},
+                {
+                    "role": "assistant",
+                    "content": "Hi Boss"
+                },
+                {
+                    "role": "user",
+                    "content": "Hello"
+                },
             ]
 
         else:
@@ -145,6 +157,17 @@ class ConversationHistoryTests(unittest.TestCase):
 
     def test_get_history(self):
         history = JarvisConversationHistory(make_db())
+
+        messages = history.get_history("session1")
+
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0]["content"], "Hello")
+        self.assertEqual(messages[1]["content"], "Hi Boss")
+
+    def test_get_history_with_message_column(self):
+        history = JarvisConversationHistory(
+            make_db(conversation_column="message")
+        )
 
         messages = history.get_history("session1")
 
