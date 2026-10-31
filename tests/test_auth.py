@@ -89,12 +89,12 @@ class JarvisAuthTests(unittest.TestCase):
         self.assertFalse(self.auth.verify_pin("123456"))
 
     def test_update_pin_verification_failure(self):
-        self.db.execute.side_effect = [
+        responses = [
             MagicMock(),
             MagicMock(),
         ]
-
-        self.db.execute.side_effect[1].fetchone.return_value = None
+        responses[1].fetchone.return_value = None
+        self.db.execute.side_effect = responses
 
         self.assertFalse(self.auth.update_pin("654321"))
 
