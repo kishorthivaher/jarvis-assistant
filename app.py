@@ -1012,7 +1012,7 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
         f"{memory_context}"
     )
     if isinstance(system_prompt_extra, str) and system_prompt_extra.strip():
-        system_prompt += "\\n\\n" + system_prompt_extra.strip()
+        system_prompt += "\n\n" + system_prompt_extra.strip()
 
     messages = [{"role": "system", "content": system_prompt}]
     for item in history:
