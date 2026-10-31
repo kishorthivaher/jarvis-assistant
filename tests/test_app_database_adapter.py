@@ -84,6 +84,18 @@ class AppDatabaseAdapterTests(unittest.TestCase):
         self.assertTrue(any("JARVIS_SESSIONS" in statement for statement in schema_statements))
         self.assertTrue(any("JARVIS_SETTINGS" in statement for statement in schema_statements))
         self.assertTrue(any("INSERT OR IGNORE INTO JARVIS_SETTINGS" in s for s in statements))
+        self.assertTrue(any("SELECT SETTING_VALUE FROM JARVIS_SETTINGS" in s for s in statements))
+        allowed_prefixes = (
+            "CREATE TABLE IF NOT EXISTS",
+            "SELECT SETTING_VALUE FROM JARVIS_SETTINGS",
+            "INSERT OR IGNORE INTO JARVIS_SETTINGS",
+            "UPDATE CONVERSATIONS SET SESSION_ID =",
+        )
+        self.assertTrue(all(s.startswith(allowed_prefixes) for s in statements))
+        self.assertFalse(any(
+            any(keyword in s for keyword in ("DROP TABLE", "DELETE FROM", "TRUNCATE"))
+            for s in statements
+        ))
         for statement in statements:
             self.assertNotIn("DROP TABLE", statement)
             self.assertNotIn("DELETE FROM", statement)
