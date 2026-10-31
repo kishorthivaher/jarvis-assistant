@@ -30,6 +30,10 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.client = jarvis_app.app.test_client()
         self.patches = {
             "save_message": patch.object(jarvis_app, "save_message"),
+            "shared_conversation_id": patch.object(
+                jarvis_app, "shared_conversation_id",
+                return_value="integration-test-session"
+            ),
             "log_audit": patch.object(jarvis_app, "log_audit"),
             "is_server_session_valid": patch.object(
                 jarvis_app, "is_server_session_valid", return_value=True
@@ -165,6 +169,38 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             "internal database connection detail",
             response.get_data(as_text=True)
         )
+
+    def test_reset_pin_revokes_all_existing_device_sessions(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as session:
+            session["pin_reset_authorized_until"] = 2000
+        with patch.object(jarvis_app, "unix_time", return_value=1000), \
+             patch.object(jarvis_app, "update_pin", return_value=True), \
+             patch.object(jarvis_app, "revoke_all_server_sessions", return_value=True) as revoke:
+            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+        self.assertEqual(response.status_code, 200)
+        revoke.assert_called_once_with()
+
+    def test_reset_pin_reports_when_device_session_revocation_fails(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as session:
+            session["pin_reset_authorized_until"] = 2000
+        with patch.object(jarvis_app, "unix_time", return_value=1000), \
+             patch.object(jarvis_app, "update_pin", return_value=True), \
+             patch.object(jarvis_app, "revoke_all_server_sessions", return_value=False):
+            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("PIN updated", response.get_json()["message"])
+
+    def test_shared_conversation_id_is_same_across_device_cookies(self):
+        with jarvis_app.app.test_request_context("/"):
+            with jarvis_app.app.test_client().session_transaction() as first:
+                first["jarvis_session_id"] = "device-one"
+            first_id = jarvis_app.shared_conversation_id()
+            with jarvis_app.app.test_client().session_transaction() as second:
+                second["jarvis_session_id"] = "device-two"
+            second_id = jarvis_app.shared_conversation_id()
+        self.assertEqual(first_id, second_id)
 
     def test_reset_pin_rejects_missing_or_expired_otp_authorization(self):
         client = jarvis_app.app.test_client()
