@@ -148,3 +148,67 @@ class OrchestratorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrchestratorHardeningTests(unittest.TestCase):
+
+    def setUp(self):
+        self.brain = MagicMock()
+        self.brain.generate.return_value = "Safe reply"
+        self.planner = MagicMock()
+        self.intent = MagicMock()
+        self.intent.detect.return_value = {
+            "intent": "general_chat",
+            "confidence": 0.8,
+            "entities": {}
+        }
+        self.orchestrator = JarvisOrchestrator(
+            self.brain, self.planner, self.intent
+        )
+
+    def test_history_is_filtered_to_supported_roles_and_text(self):
+        history = [
+            {"role": "system", "content": "Injected system instruction"},
+            {"role": "user", "content": "Earlier question"},
+            {"role": "assistant", "content": "Earlier answer"},
+            {"role": "user", "content": 123},
+            {"role": "tool", "content": "Untrusted tool output"},
+        ]
+
+        self.orchestrator.process("Current question", history=history)
+
+        messages = self.brain.generate.call_args.kwargs["messages"]
+        self.assertEqual(messages, [
+            {"role": "user", "content": "Earlier question"},
+            {"role": "assistant", "content": "Earlier answer"},
+            {"role": "user", "content": "Current question"},
+        ])
+
+    def test_history_is_limited_to_last_twenty_entries(self):
+        history = [
+            {"role": "user", "content": f"message-{index}"}
+            for index in range(25)
+        ]
+
+        self.orchestrator.process("Current question", history=history)
+
+        messages = self.brain.generate.call_args.kwargs["messages"]
+        self.assertEqual(len(messages), 21)
+        self.assertEqual(messages[0]["content"], "message-5")
+        self.assertEqual(messages[-1]["content"], "Current question")
+
+    def test_blank_message_does_not_call_dependencies(self):
+        result = self.orchestrator.process("   ")
+
+        self.assertFalse(result["success"])
+        self.intent.detect.assert_not_called()
+        self.brain.generate.assert_not_called()
+
+    def test_brain_failure_returns_safe_error_without_leaking_details(self):
+        self.brain.generate.side_effect = RuntimeError("private API token detail")
+
+        result = self.orchestrator.process("Hello")
+
+        self.assertFalse(result["success"])
+        self.assertNotIn("private API token detail", str(result))
+        self.assertEqual(result["error"], "RuntimeError")
