@@ -4,6 +4,7 @@ These tests exercise atomic SQL semantics with independent SQLite connections.
 They do not replace a live, non-production Turso/libSQL integration test.
 """
 import sqlite3
+import time
 import tempfile
 import threading
 import unittest
@@ -20,10 +21,19 @@ class SQLiteTestDatabase:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         try:
-            cursor = connection.execute(sql, params or [])
-            connection.commit()
-            rows = cursor.fetchall() if cursor.description else []
-            return SQLiteTestCursor(rows)
+            # SQLite may briefly return SQLITE_BUSY while independent writers
+            # contend. Retry only that transient lock condition in this test
+            # adapter; the production SQL remains atomic and unchanged.
+            for attempt in range(100):
+                try:
+                    cursor = connection.execute(sql, params or [])
+                    connection.commit()
+                    rows = cursor.fetchall() if cursor.description else []
+                    return SQLiteTestCursor(rows)
+                except sqlite3.OperationalError as error:
+                    if "locked" not in str(error).lower() or attempt == 99:
+                        raise
+                    time.sleep(0.02)
         finally:
             connection.close()
 
