@@ -2,6 +2,8 @@
 
 import os
 import sqlite3
+import tempfile
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -195,6 +197,67 @@ class DailyQuotaTests(unittest.TestCase):
             self.assertEqual(self.current_usage()["total_tokens"], 1000)
             with self.assertRaises(jarvis_app.UsageLimitExceeded):
                 jarvis_app.reserve_usage_request()
+
+
+    def test_concurrent_reservations_never_exceed_daily_request_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = os.path.join(directory, "quota.sqlite3")
+            setup = sqlite3.connect(database_path)
+            setup.execute("""
+                CREATE TABLE api_usage (
+                    usage_date TEXT PRIMARY KEY,
+                    requests INTEGER NOT NULL DEFAULT 0,
+                    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                    completion_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_tokens INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            setup.commit()
+            setup.close()
+
+            local = threading.local()
+
+            class ThreadLocalDatabase:
+                def execute(self, sql, params=None):
+                    connection = getattr(local, "connection", None)
+                    if connection is None:
+                        connection = sqlite3.connect(
+                            database_path, timeout=15, isolation_level=None
+                        )
+                        connection.row_factory = sqlite3.Row
+                        local.connection = connection
+                    return DictCursor(connection.execute(sql, params or []))
+
+            def reserve_one(_):
+                try:
+                    jarvis_app.reserve_usage_request()
+                    return "reserved"
+                except jarvis_app.UsageLimitExceeded:
+                    return "blocked"
+                finally:
+                    connection = getattr(local, "connection", None)
+                    if connection is not None:
+                        connection.close()
+                        del local.connection
+
+            with patch.object(
+                jarvis_app, "get_db", return_value=ThreadLocalDatabase()
+            ), patch.object(jarvis_app, "today_string", return_value="2026-11-01"), \
+                 patch.object(jarvis_app, "REQUEST_LIMIT", 5), \
+                 patch.object(jarvis_app, "TOKEN_LIMIT", 1000):
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=12) as pool:
+                    outcomes = list(pool.map(reserve_one, range(20)))
+
+            self.assertEqual(outcomes.count("reserved"), 5)
+            self.assertEqual(outcomes.count("blocked"), 15)
+            verify = sqlite3.connect(database_path)
+            requests_used = verify.execute(
+                "SELECT requests FROM api_usage WHERE usage_date = ?",
+                ("2026-11-01",),
+            ).fetchone()[0]
+            verify.close()
+            self.assertEqual(requests_used, 5)
 
 
 if __name__ == "__main__":
