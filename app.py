@@ -1,3 +1,4 @@
+
 import os
 import re
 import ast
@@ -6,10 +7,8 @@ import secrets
 import requests
 import hashlib
 import hmac
-import smtplib
 
 from functools import wraps
-from email.message import EmailMessage
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -49,12 +48,27 @@ TURSO_DATABASE_URL = os.environ.get(
 
 TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "")
 
-GMAIL_ADDRESS = os.environ.get("GMAIL_ADDRESS", "")
-GMAIL_APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "")
+# BREVO EMAIL CONFIGURATION
+
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
+
+BREVO_SENDER_EMAIL = os.environ.get(
+    "BREVO_SENDER_EMAIL", ""
+)
+
+BREVO_SENDER_NAME = os.environ.get(
+    "BREVO_SENDER_NAME", "JARVIS"
+)
+
+# If recovery email is not separately configured,
+# send OTP to the verified sender email.
+
 JARVIS_RECOVERY_EMAIL = os.environ.get(
     "JARVIS_RECOVERY_EMAIL",
-    GMAIL_ADDRESS
+    BREVO_SENDER_EMAIL
 )
+
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
 INITIAL_PIN = os.environ.get("JARVIS_PIN", "")
 
@@ -273,8 +287,6 @@ def init_db():
         )
     """)
 
-    # New security table.
-
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_security (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -283,8 +295,6 @@ def init_db():
             created_at TEXT NOT NULL
         )
     """)
-
-    # New OTP table.
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_otp (
@@ -295,8 +305,6 @@ def init_db():
             last_sent_at INTEGER NOT NULL
         )
     """)
-
-    # Login attempt protection.
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_login_attempts (
@@ -481,7 +489,7 @@ def login_required(function):
 
 
 # =========================================================
-# GMAIL OTP SECURITY
+# BREVO OTP SECURITY
 # =========================================================
 
 def otp_digest(code):
@@ -495,36 +503,61 @@ def otp_digest(code):
 
 def send_recovery_email(code):
 
-    if not GMAIL_ADDRESS or not GMAIL_APP_PASSWORD:
-        raise Exception("Gmail sender configuration missing")
+    if not BREVO_API_KEY:
+        raise Exception("BREVO_API_KEY is missing")
+
+    if not BREVO_SENDER_EMAIL:
+        raise Exception("BREVO_SENDER_EMAIL is missing")
+
+    if not BREVO_SENDER_NAME:
+        raise Exception("BREVO_SENDER_NAME is missing")
 
     if not JARVIS_RECOVERY_EMAIL:
-        raise Exception("Recovery email missing")
+        raise Exception("Recovery email is missing")
 
-    message = EmailMessage()
+    headers = {
+        "accept": "application/json",
+        "api-key": BREVO_API_KEY,
+        "content-type": "application/json"
+    }
 
-    message["Subject"] = "JARVIS PIN Reset OTP"
-    message["From"] = GMAIL_ADDRESS
-    message["To"] = JARVIS_RECOVERY_EMAIL
+    payload = {
+        "sender": {
+            "name": BREVO_SENDER_NAME,
+            "email": BREVO_SENDER_EMAIL
+        },
+        "to": [
+            {
+                "email": JARVIS_RECOVERY_EMAIL
+            }
+        ],
+        "subject": "JARVIS PIN Reset OTP",
+        "textContent": (
+            "Your JARVIS PIN reset verification code is:\n\n"
+            f"{code}\n\n"
+            "This code expires in 5 minutes and can only be used once.\n"
+            "If you did not request this, ignore this email."
+        )
+    }
 
-    message.set_content(
-        "Your JARVIS PIN reset verification code is:\n\n"
-        f"{code}\n\n"
-        "This code expires in 5 minutes and can only be used once.\n"
-        "If you did not request this, ignore this email."
+    response = requests.post(
+        BREVO_API_URL,
+        headers=headers,
+        json=payload,
+        timeout=20
     )
 
-    with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
+    if not response.ok:
 
-        server.starttls()
-
-        server.login(
-            GMAIL_ADDRESS,
-            GMAIL_APP_PASSWORD.replace(" ", "")
+        print(
+            "JARVIS Brevo API Error:",
+            response.status_code,
+            response.text[:500]
         )
 
-        server.send_message(message)
+        response.raise_for_status()
 
+    print("JARVIS recovery email accepted by Brevo.")
 
 
 def create_and_send_otp():
@@ -567,22 +600,20 @@ def create_and_send_otp():
 
         send_recovery_email(code)
 
-        return True, "If recovery email is configured, an OTP will be sent."
+        return True, "OTP email accepted by Brevo. Check your inbox."
 
     except Exception as error:
 
-        get_db().execute("""
-            DELETE FROM jarvis_otp WHERE id = 1
-        """)
+        # Keep the OTP row so the resend cooldown is preserved.
+        # The OTP will expire automatically after five minutes.
 
         print(
-            "JARVIS Gmail SMTP Error:",
+            "JARVIS Brevo Email Error:",
             type(error).__name__,
             str(error)
         )
 
-        return False, "Email delivery failed. Check Gmail settings in Render."
-
+        return False, "Email delivery failed. Check Brevo settings."
 
 
 def verify_otp_code(code):
@@ -602,15 +633,19 @@ def verify_otp_code(code):
     now = unix_time()
 
     if now > int(row["expires_at"]):
+
         get_db().execute("""
             DELETE FROM jarvis_otp WHERE id = 1
         """)
+
         return False
 
     if int(row["attempts"]) >= OTP_MAX_ATTEMPTS:
+
         get_db().execute("""
             DELETE FROM jarvis_otp WHERE id = 1
         """)
+
         return False
 
     calculated = otp_digest(code)
@@ -780,10 +815,10 @@ button:hover {
         <h3 style="text-align:center">Reset PIN</h3>
 
         <p style="color:#9bb4c8;text-align:center">
-            Request a recovery OTP through your Gmail.
+            Request a recovery OTP through your recovery email.
         </p>
 
-        <button onclick="sendOtp()">SEND OTP TO GMAIL</button>
+        <button onclick="sendOtp()">SEND OTP TO EMAIL</button>
 
         <input
             id="otp"
@@ -1011,8 +1046,9 @@ def auth_status():
             session.get("jarvis_authenticated")
         ),
         "recovery_enabled": bool(
-            GMAIL_ADDRESS
-            and GMAIL_APP_PASSWORD
+            BREVO_API_KEY
+            and BREVO_SENDER_EMAIL
+            and BREVO_SENDER_NAME
             and JARVIS_RECOVERY_EMAIL
         )
     })
@@ -1095,7 +1131,7 @@ def auth_forgot():
         if success:
             return jsonify({
                 "success": True,
-                "message": "If recovery is configured, an OTP has been sent. Check your Gmail."
+                "message": message
             })
 
         return jsonify({
@@ -1175,7 +1211,12 @@ def auth_reset_pin():
 
     try:
 
-        update_pin(new_pin)
+        if not update_pin(new_pin):
+
+            return jsonify({
+                "success": False,
+                "message": "PIN update failed."
+            }), 500
 
         session.clear()
 
@@ -1878,7 +1919,16 @@ def health():
             ),
             "memory": "Global shared memory enabled",
             "history": "Enabled",
-            "authentication": "Enabled"
+            "authentication": "Enabled",
+            "email": (
+                "Brevo configured"
+                if (
+                    BREVO_API_KEY
+                    and BREVO_SENDER_EMAIL
+                    and JARVIS_RECOVERY_EMAIL
+                )
+                else "Brevo not configured"
+            )
         })
 
     except Exception:
