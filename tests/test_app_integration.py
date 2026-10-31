@@ -183,3 +183,20 @@ class ChatRouteIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_ai_fallback_uses_orchestrator_and_preserves_single_groq_call(self):
+        with patch.object(
+            jarvis_app, "JarvisOrchestrator",
+            wraps=jarvis_app.JarvisOrchestrator
+        ) as orchestrator_class:
+            response = self.client.post(
+                "/chat", json={"message": "Explain photosynthesis"}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
+        orchestrator_class.assert_called_once()
+        self.mocks["ask_groq"].assert_called_once_with(
+            "Explain photosynthesis", "integration-test-session"
+        )
