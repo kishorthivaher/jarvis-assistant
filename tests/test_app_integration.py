@@ -31,6 +31,9 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.patches = {
             "save_message": patch.object(jarvis_app, "save_message"),
             "log_audit": patch.object(jarvis_app, "log_audit"),
+            "is_server_session_valid": patch.object(
+                jarvis_app, "is_server_session_valid", return_value=True
+            ),
             "extract_preference": patch.object(
                 jarvis_app, "extract_preference", return_value=None
             ),
@@ -60,6 +63,50 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def tearDown(self):
         for mocked in reversed(list(self.patches.values())):
             mocked.stop()
+
+    def test_login_creates_server_side_session_record(self):
+        with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
+             patch.object(jarvis_app, "verify_pin", return_value=True), \
+             patch.object(jarvis_app, "clear_login_attempts"), \
+             patch.object(jarvis_app, "create_server_session", return_value="opaque-token") as create:
+            response = jarvis_app.app.test_client().post(
+                "/auth/login", json={"pin": "123456"}
+            )
+        self.assertEqual(response.status_code, 200)
+        create.assert_called_once()
+        with jarvis_app.app.test_client().session_transaction() as login_session:
+            # The login request used a different test client; inspect its own
+            # cookie in the focused route assertion below instead.
+            self.assertNotIn("jarvis_authenticated", login_session)
+
+    def test_session_validation_fails_closed_on_database_error(self):
+        with patch.object(
+            jarvis_app, "get_db",
+            side_effect=RuntimeError("database unavailable")
+        ):
+            self.assertFalse(jarvis_app.is_server_session_valid("some-token"))
+
+    def test_server_session_validation_queries_hash_and_expiry(self):
+        db = MagicMock()
+        db.execute.return_value.fetchone.return_value = {"token_hash": "digest"}
+        with patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "unix_time", return_value=1234):
+            self.assertTrue(jarvis_app.is_server_session_valid("opaque-token"))
+        sql, params = db.execute.call_args.args
+        self.assertIn("expires_at > ?", sql)
+        self.assertIn("revoked_at IS NULL", sql)
+        self.assertNotEqual(params[0], "opaque-token")
+        self.assertEqual(params[1], 1234)
+
+    def test_server_session_revocation_updates_only_active_token_hash(self):
+        db = MagicMock()
+        with patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "unix_time", return_value=1234):
+            self.assertTrue(jarvis_app.revoke_server_session("opaque-token"))
+        sql, params = db.execute.call_args.args
+        self.assertIn("revoked_at IS NULL", sql)
+        self.assertEqual(params[0], 1234)
+        self.assertNotEqual(params[1], "opaque-token")
 
     def test_chat_requires_authentication(self):
         client = jarvis_app.app.test_client()
