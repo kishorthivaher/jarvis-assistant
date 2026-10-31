@@ -14,6 +14,17 @@ from database import turso
 
 
 class AppDatabaseAdapterTests(unittest.TestCase):
+    def test_env_flag_parses_true_and_false_values_explicitly(self):
+        for value in ("1", "true", "YES", "on"):
+            with patch.dict(os.environ, {"JARVIS_TEST_FLAG": value}):
+                self.assertTrue(jarvis_app.env_flag("JARVIS_TEST_FLAG"))
+        for value in ("0", "false", "NO", "off", ""):
+            with patch.dict(os.environ, {"JARVIS_TEST_FLAG": value}):
+                self.assertFalse(jarvis_app.env_flag("JARVIS_TEST_FLAG"))
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(jarvis_app.env_flag("JARVIS_TEST_FLAG"))
+            self.assertTrue(jarvis_app.env_flag("JARVIS_TEST_FLAG", default=True))
+
     def test_app_uses_canonical_turso_connection_factory(self):
         self.assertIs(jarvis_app.get_db, turso.get_db)
 
