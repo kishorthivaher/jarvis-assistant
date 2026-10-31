@@ -20,6 +20,7 @@ from flask import (
 from security.auth import JarvisAuth
 from database.turso import TursoCursor, TursoConnection, get_db
 from memory.manager import JarvisMemoryManager
+from memory.history import JarvisConversationHistory
 
 
 # =========================================================
@@ -778,20 +779,14 @@ def get_session_id():
 
 
 def save_message(session_id, role, message):
+    """Compatibility wrapper preserving the legacy 20-message session cap."""
     try:
-        get_db().execute("""
-            INSERT INTO conversations (
-                session_id, role, message, created_at
-            )
-            VALUES (?, ?, ?, ?)
-        """, (
-            session_id,
-            role,
-            message,
-            current_time().isoformat()
-        ))
+        db = get_db()
+        history = JarvisConversationHistory(db)
+        if not history.save_message(session_id, role, message):
+            return
 
-        get_db().execute("""
+        db.execute("""
             DELETE FROM conversations
             WHERE session_id = ?
             AND id NOT IN (
@@ -804,25 +799,27 @@ def save_message(session_id, role, message):
         """, (session_id, session_id))
 
     except Exception as error:
-        print("Conversation save error:", error)
+        print("Conversation save error:", type(error).__name__)
 
 
 def get_history(session_id):
+    """Return legacy OpenAI-style role/content dictionaries."""
     try:
-        rows = get_db().execute("""
-            SELECT role, message
-            FROM conversations
-            WHERE session_id = ?
-            ORDER BY id DESC
-            LIMIT 20
-        """, (session_id,)).fetchall()
-        rows.reverse()
+        rows = JarvisConversationHistory(get_db()).get_history(
+            session_id,
+            limit=20
+        )
         return [
-            {"role": row["role"], "content": row["message"]}
+            {
+                "role": row["role"],
+                "content": row["content"]
+            }
             for row in rows
+            if row.get("role") in {"user", "assistant"}
+            and isinstance(row.get("content"), str)
         ]
     except Exception as error:
-        print("History error:", error)
+        print("History error:", type(error).__name__)
         return []
 
 
