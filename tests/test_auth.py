@@ -2,7 +2,7 @@
 """Tests for JARVIS authentication module."""
 
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from security.auth import JarvisAuth
 
@@ -64,13 +64,50 @@ class JarvisAuthTests(unittest.TestCase):
         self.assertFalse(self.auth.verify_pin("12345"))
         self.assertFalse(self.auth.verify_pin("abcdef"))
 
-    def test_update_pin(self):
+    def test_update_pin_success(self):
+        stored_pin = {}
+
+        def mock_execute(query, params=None):
+            if "UPDATE jarvis_security" in query:
+                stored_pin["pin_salt"] = params[0]
+                stored_pin["pin_hash"] = params[1]
+                return MagicMock()
+
+            if "SELECT pin_salt, pin_hash" in query:
+                result = MagicMock()
+                result.fetchone.return_value = stored_pin.copy()
+                return result
+
+            return MagicMock()
+
+        self.db.execute.side_effect = mock_execute
+
         self.assertTrue(self.auth.update_pin("654321"))
 
-        self.db.execute.assert_called_once()
+        self.assertEqual(self.db.execute.call_count, 2)
+        self.assertTrue(self.auth.verify_pin("654321"))
+        self.assertFalse(self.auth.verify_pin("123456"))
+
+    def test_update_pin_verification_failure(self):
+        self.db.execute.side_effect = [
+            MagicMock(),
+            MagicMock(),
+        ]
+
+        self.db.execute.side_effect[1].fetchone.return_value = None
+
+        self.assertFalse(self.auth.update_pin("654321"))
+
+    def test_update_pin_database_error(self):
+        self.db.execute.side_effect = RuntimeError(
+            "Database update failed"
+        )
+
+        self.assertFalse(self.auth.update_pin("654321"))
 
     def test_update_pin_rejects_invalid_format(self):
         self.assertFalse(self.auth.update_pin("123"))
+        self.assertFalse(self.auth.update_pin("abcdef"))
 
         self.db.execute.assert_not_called()
 
