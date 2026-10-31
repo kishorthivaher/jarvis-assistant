@@ -55,6 +55,7 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             for statement in statements
         ))
         self.assertTrue(any("JARVIS_AUDIT_LOG" in statement for statement in statements))
+        self.assertTrue(any("JARVIS_SESSIONS" in statement for statement in statements))
         for statement in statements:
             self.assertNotIn("DROP TABLE", statement)
             self.assertNotIn("DELETE FROM", statement)
