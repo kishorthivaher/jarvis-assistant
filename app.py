@@ -213,6 +213,13 @@ def init_db():
         )
     """)
 
+    # Single-owner installation: merge legacy per-login history into the
+    # owner-wide conversation without deleting any conversation records.
+    conn.execute(
+        "UPDATE conversations SET session_id = ? WHERE session_id != ?",
+        (shared_conversation_id(), shared_conversation_id())
+    )
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_audit_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -341,6 +348,16 @@ def _session_token_hash(token):
     ).hexdigest()
 
 
+def shared_conversation_id():
+    """Stable owner-wide history key shared by every authenticated device."""
+    digest = hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        b"jarvis-primary-owner-conversation-v1",
+        hashlib.sha256,
+    ).hexdigest()
+    return "owner-" + digest
+
+
 def create_server_session(session_id):
     token = secrets.token_urlsafe(32)
     now = unix_time()
@@ -375,6 +392,23 @@ def is_server_session_valid(token):
         # Fail closed: a DB outage must never turn a signed cookie into
         # an authenticated session without server-side confirmation.
         print("JARVIS session validation failed:", type(error).__name__)
+        return False
+
+
+def revoke_all_server_sessions():
+    """Invalidate every active device session after a successful PIN reset."""
+    try:
+        get_db().execute(
+            """
+            UPDATE jarvis_sessions
+            SET revoked_at = ?
+            WHERE revoked_at IS NULL
+            """,
+            [unix_time()],
+        )
+        return True
+    except Exception as error:
+        print("JARVIS all-session revocation failed:", type(error).__name__)
         return False
 
 
@@ -612,7 +646,7 @@ def auth_login():
         if verify_pin(pin):
             clear_login_attempts()
             session.clear()
-            session_id = secrets.token_urlsafe(32)
+            session_id = shared_conversation_id()
             server_token = create_server_session(session_id)
             session.permanent = True
             session["jarvis_authenticated"] = True
@@ -732,6 +766,22 @@ def auth_reset_pin():
         if not update_pin(new_pin):
             log_audit("pin_reset", status="failed", details={"reason": "update_failed"})
             return jsonify({"success": False, "message": "PIN update failed."}), 500
+
+        # PIN is changed; explicitly report if existing sessions cannot be revoked.
+        if not revoke_all_server_sessions():
+            log_audit(
+                "pin_reset",
+                status="failed",
+                details={"reason": "sessions_not_revoked_after_pin_update"}
+            )
+            session.clear()
+            return jsonify({
+                "success": False,
+                "message": (
+                    "PIN updated, but existing device sessions could not be "
+                    "revoked. Please contact support before continuing."
+                )
+            }), 503
 
         session.clear()
         log_audit("pin_reset", status="success")
@@ -874,9 +924,9 @@ def build_memory_context():
 # =========================================================
 
 def get_session_id():
+    """Return the same persistent conversation identity on every device."""
     session.permanent = True
-    if "jarvis_session_id" not in session:
-        session["jarvis_session_id"] = secrets.token_urlsafe(32)
+    session["jarvis_session_id"] = shared_conversation_id()
     return session["jarvis_session_id"]
 
 
