@@ -18,6 +18,7 @@ from flask import (
 )
 
 from security.auth import JarvisAuth
+from database.turso import TursoCursor, TursoConnection, get_db
 
 
 # =========================================================
@@ -43,12 +44,6 @@ GROQ_MODEL = os.environ.get(
     "GROQ_MODEL",
     "llama-3.3-70b-versatile"
 )
-
-TURSO_DATABASE_URL = os.environ.get(
-    "TURSO_DATABASE_URL", ""
-).replace("libsql://", "https://").rstrip("/")
-
-TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "")
 
 # BREVO EMAIL CONFIGURATION
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
@@ -92,128 +87,8 @@ def unix_time():
     return int(datetime.now().timestamp())
 
 
-# =========================================================
-# TURSO HTTP PIPELINE
-# =========================================================
-
-def execute_turso_sql(statement, params=None):
-    if not TURSO_DATABASE_URL or not TURSO_AUTH_TOKEN:
-        raise Exception("Turso credentials missing")
-
-    if params is None:
-        params = []
-
-    url = f"{TURSO_DATABASE_URL}/v2/pipeline"
-    headers = {
-        "Authorization": f"Bearer {TURSO_AUTH_TOKEN}",
-        "Content-Type": "application/json"
-    }
-
-    formatted_params = []
-
-    for value in params:
-        if value is None:
-            formatted_params.append({"type": "null"})
-        elif isinstance(value, bool):
-            formatted_params.append({
-                "type": "integer",
-                "value": "1" if value else "0"
-            })
-        elif isinstance(value, int):
-            formatted_params.append({
-                "type": "integer",
-                "value": str(value)
-            })
-        elif isinstance(value, float):
-            formatted_params.append({
-                "type": "float",
-                "value": str(value)
-            })
-        else:
-            formatted_params.append({
-                "type": "text",
-                "value": str(value)
-            })
-
-    payload = {
-        "requests": [
-            {
-                "type": "execute",
-                "stmt": {
-                    "sql": statement,
-                    "args": formatted_params
-                }
-            },
-            {"type": "close"}
-        ]
-    }
-
-    response = requests.post(
-        url,
-        json=payload,
-        headers=headers,
-        timeout=15
-    )
-    response.raise_for_status()
-
-    result_json = response.json()
-    result = result_json["results"][0]
-
-    if result.get("type") == "error":
-        raise Exception(
-            result.get("error", {}).get(
-                "message", "Unknown Turso SQL error"
-            )
-        )
-
-    return result["response"]["result"]
-
-
-class TursoCursor:
-    def __init__(self, data):
-        self.cols = [
-            col["name"]
-            for col in data.get("cols", [])
-        ]
-        self.rows = data.get("rows", [])
-
-    def fetchall(self):
-        output = []
-
-        for row in self.rows:
-            item = {}
-            for index, value in enumerate(row):
-                name = self.cols[index]
-                value_type = value.get("type")
-                raw_value = value.get("value")
-
-                if raw_value is None:
-                    parsed_value = None
-                elif value_type == "integer":
-                    parsed_value = int(raw_value)
-                elif value_type == "float":
-                    parsed_value = float(raw_value)
-                else:
-                    parsed_value = raw_value
-
-                item[name] = parsed_value
-            output.append(item)
-
-        return output
-
-    def fetchone(self):
-        rows = self.fetchall()
-        return rows[0] if rows else None
-
-
-class TursoConnection:
-    def execute(self, sql, params=None):
-        result = execute_turso_sql(sql, params)
-        return TursoCursor(result)
-
-
-def get_db():
-    return TursoConnection()
+# Database connection/cursor implementation is centralized in database.turso.
+# Imported names above preserve the app module's existing public interfaces.
 
 
 # =========================================================
