@@ -201,8 +201,7 @@ def init_db():
         )
     """)
 
-    # Additive migration only: this creates a new table and does not
-    # modify or delete rows from any existing table.
+    # Additive session and owner-identity tables; existing rows are preserved.
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_sessions (
             token_hash TEXT PRIMARY KEY,
@@ -213,11 +212,21 @@ def init_db():
         )
     """)
 
-    # Single-owner installation: merge legacy per-login history into the
-    # owner-wide conversation without deleting any conversation records.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL
+        )
+    """)
+
+    # Persist the owner conversation key so SECRET_KEY rotation does not
+    # split the shared chat history across devices.
+    owner_conversation_id = _get_or_create_shared_conversation_id(conn)
+
+    # Merge legacy per-login history without deleting any conversation rows.
     conn.execute(
         "UPDATE conversations SET session_id = ? WHERE session_id != ?",
-        (shared_conversation_id(), shared_conversation_id())
+        (owner_conversation_id, owner_conversation_id)
     )
 
     conn.execute("""
@@ -348,14 +357,41 @@ def _session_token_hash(token):
     ).hexdigest()
 
 
+_shared_conversation_id_cache = None
+
+
+def _get_or_create_shared_conversation_id(db):
+    """Read or atomically create the installation-wide conversation ID."""
+    result = db.execute(
+        "SELECT setting_value FROM jarvis_settings WHERE setting_key = ?",
+        ["owner_conversation_id"],
+    ).fetchone()
+    if result and isinstance(result.get("setting_value"), str) and result["setting_value"]:
+        return result["setting_value"]
+
+    candidate = "owner-" + secrets.token_urlsafe(24)
+    db.execute(
+        """
+        INSERT OR IGNORE INTO jarvis_settings (setting_key, setting_value)
+        VALUES (?, ?)
+        """,
+        ["owner_conversation_id", candidate],
+    )
+    result = db.execute(
+        "SELECT setting_value FROM jarvis_settings WHERE setting_key = ?",
+        ["owner_conversation_id"],
+    ).fetchone()
+    if not result or not isinstance(result.get("setting_value"), str) or not result["setting_value"]:
+        raise RuntimeError("Could not establish the shared JARVIS conversation ID.")
+    return result["setting_value"]
+
+
 def shared_conversation_id():
-    """Stable owner-wide history key shared by every authenticated device."""
-    digest = hmac.new(
-        SECRET_KEY.encode("utf-8"),
-        b"jarvis-primary-owner-conversation-v1",
-        hashlib.sha256,
-    ).hexdigest()
-    return "owner-" + digest
+    """Return the persisted owner-wide conversation ID shared by all devices."""
+    global _shared_conversation_id_cache
+    if _shared_conversation_id_cache is None:
+        _shared_conversation_id_cache = _get_or_create_shared_conversation_id(get_db())
+    return _shared_conversation_id_cache
 
 
 def cleanup_server_sessions():
