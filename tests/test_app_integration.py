@@ -67,6 +67,28 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers.get("Location", ""))
 
+    def test_reset_pin_rejects_missing_or_expired_otp_authorization(self):
+        client = jarvis_app.app.test_client()
+        with patch.object(jarvis_app, "unix_time", return_value=1000):
+            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_reset_pin_rejects_malformed_session_expiry_without_server_error(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as session:
+            session["pin_reset_authorized_until"] = "not-a-timestamp"
+        with patch.object(jarvis_app, "unix_time", return_value=1000):
+            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_reset_pin_authorization_expires_at_exact_boundary(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as session:
+            session["pin_reset_authorized_until"] = 1000
+        with patch.object(jarvis_app, "unix_time", return_value=1000):
+            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+        self.assertEqual(response.status_code, 401)
+
     def test_chat_rejects_empty_message_without_calling_ai(self):
         response = self.client.post("/chat", json={"message": "   "})
         self.assertEqual(response.status_code, 200)
