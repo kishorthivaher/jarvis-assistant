@@ -1152,26 +1152,60 @@ def local_command(message):
 # API USAGE TRACKING
 # =========================================================
 
+class UsageLimitExceeded(RuntimeError):
+    """Raised when the daily Groq request or token allowance is exhausted."""
+
+
+def reserve_usage_request():
+    """Atomically reserve one daily Groq request before contacting the API."""
+    if REQUEST_LIMIT <= 0:
+        raise UsageLimitExceeded("Daily request limit reached. Please try again tomorrow.")
+    if TOKEN_LIMIT <= 0:
+        raise UsageLimitExceeded("Daily token limit reached. Please try again tomorrow.")
+
+    row = get_db().execute("""
+        INSERT INTO api_usage (
+            usage_date, requests, prompt_tokens,
+            completion_tokens, total_tokens
+        )
+        VALUES (?, 1, 0, 0, 0)
+        ON CONFLICT(usage_date)
+        DO UPDATE SET requests = api_usage.requests + 1
+        WHERE api_usage.requests < ?
+          AND api_usage.total_tokens < ?
+        RETURNING total_tokens
+    """, (today_string(), REQUEST_LIMIT, TOKEN_LIMIT)).fetchone()
+
+    if row is None:
+        usage = get_today_usage()
+        if usage["requests"] >= REQUEST_LIMIT:
+            raise UsageLimitExceeded(
+                "Daily request limit reached. Please try again tomorrow."
+            )
+        if usage["total_tokens"] >= TOKEN_LIMIT:
+            raise UsageLimitExceeded(
+                "Daily token limit reached. Please try again tomorrow."
+            )
+        raise RuntimeError("Could not reserve daily Groq usage.")
+
+    return max(0, TOKEN_LIMIT - int(row["total_tokens"]))
+
+
 def record_usage(prompt_tokens, completion_tokens, total_tokens):
+    """Record actual token usage for a request already reserved."""
     try:
         get_db().execute("""
-            INSERT INTO api_usage (
-                usage_date, requests, prompt_tokens,
-                completion_tokens, total_tokens
-            )
-            VALUES (?, 1, ?, ?, ?)
-            ON CONFLICT(usage_date)
-            DO UPDATE SET
-                requests = requests + 1,
-                prompt_tokens = prompt_tokens + excluded.prompt_tokens,
-                completion_tokens = completion_tokens + excluded.completion_tokens,
-                total_tokens = total_tokens + excluded.total_tokens
+            UPDATE api_usage
+            SET prompt_tokens = prompt_tokens + ?,
+                completion_tokens = completion_tokens + ?,
+                total_tokens = total_tokens + ?
+            WHERE usage_date = ?
         """, (
-            today_string(), prompt_tokens,
-            completion_tokens, total_tokens
+            prompt_tokens, completion_tokens,
+            total_tokens, today_string()
         ))
     except Exception as error:
-        print("Usage tracking error:", error)
+        print("Usage tracking error:", type(error).__name__)
 
 
 def get_today_usage():
@@ -1234,11 +1268,12 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
     }
+    remaining_tokens = reserve_usage_request()
     payload = {
         "model": GROQ_MODEL,
         "messages": messages,
         "temperature": 0.7,
-        "max_tokens": 700
+        "max_tokens": min(700, remaining_tokens)
     }
 
     response = requests.post(
@@ -1472,6 +1507,11 @@ def chat():
         reply = run_chat_orchestrator(user_message, session_id)
         save_message(session_id, "assistant", reply)
         return jsonify({"reply": reply})
+    except UsageLimitExceeded as error:
+        reply = f"Boss, {error}"
+        save_message(session_id, "assistant", reply)
+        log_audit("usage_limit", target="groq", status="blocked")
+        return jsonify({"reply": reply}), 429
     except Exception as error:
         print("Groq request failed:", type(error).__name__)
         reply = (
