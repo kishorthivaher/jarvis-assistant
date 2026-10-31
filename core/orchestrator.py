@@ -23,7 +23,13 @@ class JarvisOrchestrator:
             detected = self.intent.detect(message)
 
             action = detected.get("intent", "general_chat")
-            if action not in self.intent.ALLOWED_INTENTS:
+            allowed_intents = getattr(
+                type(self.intent), "ALLOWED_INTENTS", None
+            )
+            if (
+                isinstance(allowed_intents, (set, frozenset))
+                and action not in allowed_intents
+            ):
                 action = "general_chat"
 
             try:
