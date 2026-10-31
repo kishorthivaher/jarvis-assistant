@@ -1,14 +1,22 @@
-
 import os
 import re
 import ast
 import operator
 import secrets
 import requests
+import hashlib
+import hmac
+import smtplib
 
-from datetime import datetime
+from functools import wraps
+from email.message import EmailMessage
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from flask import Flask, render_template, request, jsonify, session
+
+from flask import (
+    Flask, render_template, request, jsonify,
+    session, redirect, url_for, render_template_string
+)
 
 
 # =========================================================
@@ -17,12 +25,17 @@ from flask import Flask, render_template, request, jsonify, session
 
 app = Flask(__name__)
 
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    "change-this-secret-key-in-render"
-)
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
-app.config["PERMANENT_SESSION_LIFETIME"] = 60 * 60 * 24 * 365
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY is missing in Render Environment.")
+
+app.secret_key = SECRET_KEY
+
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get(
@@ -36,12 +49,28 @@ TURSO_DATABASE_URL = os.environ.get(
 
 TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "")
 
+GMAIL_ADDRESS = os.environ.get("GMAIL_ADDRESS", "")
+GMAIL_APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "")
+JARVIS_RECOVERY_EMAIL = os.environ.get(
+    "JARVIS_RECOVERY_EMAIL",
+    GMAIL_ADDRESS
+)
+
+INITIAL_PIN = os.environ.get("JARVIS_PIN", "")
+
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 REQUEST_LIMIT = int(os.environ.get("REQUEST_LIMIT", "1000"))
 TOKEN_LIMIT = int(os.environ.get("TOKEN_LIMIT", "200000"))
 
 IST = ZoneInfo("Asia/Kolkata")
+
+PIN_ITERATIONS = 310000
+OTP_EXPIRY_SECONDS = 300
+OTP_RESEND_SECONDS = 60
+OTP_MAX_ATTEMPTS = 5
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_LOCK_SECONDS = 300
 
 
 # =========================================================
@@ -54,6 +83,10 @@ def current_time():
 
 def today_string():
     return current_time().strftime("%Y-%m-%d")
+
+
+def unix_time():
+    return int(datetime.now().timestamp())
 
 
 # =========================================================
@@ -163,7 +196,6 @@ class TursoCursor:
             for index, value in enumerate(row):
 
                 name = self.cols[index]
-
                 value_type = value.get("type")
                 raw_value = value.get("value")
 
@@ -211,7 +243,8 @@ def init_db():
 
     conn = get_db()
 
-    # Existing personal_memory table is never dropped.
+    # Existing tables: preserve all existing data.
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS personal_memory (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -240,8 +273,926 @@ def init_db():
         )
     """)
 
-    print("JARVIS Turso database initialized.")
+    # New security table.
 
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_security (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            pin_salt TEXT NOT NULL,
+            pin_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # New OTP table.
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_otp (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_sent_at INTEGER NOT NULL
+        )
+    """)
+
+    # Login attempt protection.
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_login_attempts (
+            ip_key TEXT PRIMARY KEY,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            locked_until INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
+    print("JARVIS database initialized.")
+
+
+# =========================================================
+# PIN SECURITY
+# =========================================================
+
+def hash_pin(pin, salt):
+
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        pin.encode("utf-8"),
+        bytes.fromhex(salt),
+        PIN_ITERATIONS
+    ).hex()
+
+
+def initialize_first_pin():
+
+    existing = get_db().execute("""
+        SELECT id FROM jarvis_security WHERE id = 1
+    """).fetchone()
+
+    if existing:
+        print("JARVIS PIN already initialized.")
+        return
+
+    if not re.fullmatch(r"[0-9]{6}", INITIAL_PIN):
+        raise RuntimeError(
+            "First PIN setup required. Add JARVIS_PIN as a 6-digit "
+            "Environment Variable in Render."
+        )
+
+    salt = secrets.token_hex(16)
+    pin_hash = hash_pin(INITIAL_PIN, salt)
+
+    get_db().execute("""
+        INSERT INTO jarvis_security (
+            id, pin_salt, pin_hash, created_at
+        )
+        VALUES (1, ?, ?, ?)
+    """, (
+        salt,
+        pin_hash,
+        current_time().isoformat()
+    ))
+
+    print("Initial JARVIS PIN securely initialized.")
+
+
+def verify_pin(pin):
+
+    row = get_db().execute("""
+        SELECT pin_salt, pin_hash
+        FROM jarvis_security
+        WHERE id = 1
+    """).fetchone()
+
+    if not row:
+        return False
+
+    calculated = hash_pin(pin, row["pin_salt"])
+
+    return hmac.compare_digest(
+        calculated,
+        row["pin_hash"]
+    )
+
+
+def update_pin(new_pin):
+
+    if not re.fullmatch(r"[0-9]{6}", new_pin):
+        return False
+
+    salt = secrets.token_hex(16)
+    pin_hash = hash_pin(new_pin, salt)
+
+    get_db().execute("""
+        UPDATE jarvis_security
+        SET pin_salt = ?,
+            pin_hash = ?,
+            created_at = ?
+        WHERE id = 1
+    """, (
+        salt,
+        pin_hash,
+        current_time().isoformat()
+    ))
+
+    return True
+
+
+# =========================================================
+# LOGIN SECURITY
+# =========================================================
+
+def client_ip_key():
+
+    ip = request.remote_addr or "unknown"
+
+    return hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        ip.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+
+def login_lock_status():
+
+    row = get_db().execute("""
+        SELECT attempts, locked_until
+        FROM jarvis_login_attempts
+        WHERE ip_key = ?
+    """, (client_ip_key(),)).fetchone()
+
+    if not row:
+        return False, 0
+
+    remaining = int(row["locked_until"]) - unix_time()
+
+    return remaining > 0, max(0, remaining)
+
+
+def record_failed_login():
+
+    key = client_ip_key()
+
+    row = get_db().execute("""
+        SELECT attempts
+        FROM jarvis_login_attempts
+        WHERE ip_key = ?
+    """, (key,)).fetchone()
+
+    attempts = (int(row["attempts"]) if row else 0) + 1
+
+    locked_until = 0
+
+    if attempts >= LOGIN_MAX_ATTEMPTS:
+        locked_until = unix_time() + LOGIN_LOCK_SECONDS
+        attempts = 0
+
+    get_db().execute("""
+        INSERT INTO jarvis_login_attempts (
+            ip_key, attempts, locked_until
+        )
+        VALUES (?, ?, ?)
+        ON CONFLICT(ip_key)
+        DO UPDATE SET
+            attempts = excluded.attempts,
+            locked_until = excluded.locked_until
+    """, (key, attempts, locked_until))
+
+
+def clear_login_attempts():
+
+    get_db().execute("""
+        DELETE FROM jarvis_login_attempts
+        WHERE ip_key = ?
+    """, (client_ip_key(),))
+
+
+def login_required(function):
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+
+        if not session.get("jarvis_authenticated"):
+            return redirect(url_for("login_page"))
+
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+# =========================================================
+# GMAIL OTP SECURITY
+# =========================================================
+
+def otp_digest(code):
+
+    return hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        code.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+
+def send_recovery_email(code):
+
+    if not GMAIL_ADDRESS or not GMAIL_APP_PASSWORD:
+        raise Exception("Gmail sender configuration missing")
+
+    if not JARVIS_RECOVERY_EMAIL:
+        raise Exception("Recovery email missing")
+
+    message = EmailMessage()
+
+    message["Subject"] = "JARVIS PIN Reset OTP"
+    message["From"] = GMAIL_ADDRESS
+    message["To"] = JARVIS_RECOVERY_EMAIL
+
+    message.set_content(
+        "Your JARVIS PIN reset verification code is:\n\n"
+        f"{code}\n\n"
+        "This code expires in 5 minutes and can only be used once.\n"
+        "If you did not request this, ignore this email."
+    )
+
+    with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
+
+        server.starttls()
+
+        server.login(
+            GMAIL_ADDRESS,
+            GMAIL_APP_PASSWORD.replace(" ", "")
+        )
+
+        server.send_message(message)
+
+
+def create_and_send_otp():
+
+    now = unix_time()
+
+    existing = get_db().execute("""
+        SELECT last_sent_at
+        FROM jarvis_otp
+        WHERE id = 1
+    """).fetchone()
+
+    if existing:
+
+        elapsed = now - int(existing["last_sent_at"])
+
+        if elapsed < OTP_RESEND_SECONDS:
+            return False, "Please wait before requesting another OTP."
+
+    code = f"{secrets.randbelow(1000000):06d}"
+
+    # Store the OTP digest before sending the email.
+
+    get_db().execute("""
+        INSERT INTO jarvis_otp (
+            id, code_hash, expires_at, attempts, last_sent_at
+        )
+        VALUES (1, ?, ?, 0, ?)
+        ON CONFLICT(id)
+        DO UPDATE SET
+            code_hash = excluded.code_hash,
+            expires_at = excluded.expires_at,
+            attempts = 0,
+            last_sent_at = excluded.last_sent_at
+    """, (
+        otp_digest(code),
+        now + OTP_EXPIRY_SECONDS,
+        now
+    ))
+
+    try:
+
+        send_recovery_email(code)
+
+        return True, "If recovery email is configured, an OTP will be sent."
+
+    except Exception:
+
+        get_db().execute("""
+            DELETE FROM jarvis_otp WHERE id = 1
+        """)
+
+        print("JARVIS recovery email could not be sent.")
+
+        return False, "Email delivery failed. Check Gmail settings in Render."
+
+
+def verify_otp_code(code):
+
+    if not re.fullmatch(r"[0-9]{6}", code):
+        return False
+
+    row = get_db().execute("""
+        SELECT code_hash, expires_at, attempts
+        FROM jarvis_otp
+        WHERE id = 1
+    """).fetchone()
+
+    if not row:
+        return False
+
+    now = unix_time()
+
+    if now > int(row["expires_at"]):
+        get_db().execute("""
+            DELETE FROM jarvis_otp WHERE id = 1
+        """)
+        return False
+
+    if int(row["attempts"]) >= OTP_MAX_ATTEMPTS:
+        get_db().execute("""
+            DELETE FROM jarvis_otp WHERE id = 1
+        """)
+        return False
+
+    calculated = otp_digest(code)
+
+    if not hmac.compare_digest(
+        calculated,
+        row["code_hash"]
+    ):
+
+        get_db().execute("""
+            UPDATE jarvis_otp
+            SET attempts = attempts + 1
+            WHERE id = 1
+        """)
+
+        return False
+
+    # One-time use.
+
+    get_db().execute("""
+        DELETE FROM jarvis_otp WHERE id = 1
+    """)
+
+    return True
+
+
+# =========================================================
+# LOGIN PAGE
+# =========================================================
+
+LOGIN_PAGE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS Secure Login</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #070b16;
+    color: #eaf5ff;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    width: 92%;
+    max-width: 390px;
+    padding: 30px;
+    border: 1px solid #174b68;
+    border-radius: 18px;
+    background: #101a2b;
+    box-shadow: 0 0 35px #006b9c35;
+}
+
+h1 {
+    text-align: center;
+    color: #36caff;
+    letter-spacing: 5px;
+}
+
+.subtitle {
+    text-align: center;
+    color: #9bb4c8;
+    margin-bottom: 28px;
+}
+
+input {
+    width: 100%;
+    padding: 14px;
+    margin: 9px 0;
+    border: 1px solid #31516a;
+    border-radius: 9px;
+    outline: none;
+    background: #07111f;
+    color: white;
+    font-size: 17px;
+    text-align: center;
+    letter-spacing: 5px;
+}
+
+button {
+    width: 100%;
+    padding: 13px;
+    margin-top: 12px;
+    border: none;
+    border-radius: 9px;
+    background: #08a9e8;
+    color: white;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #008ac5;
+}
+
+.secondary {
+    background: #253b52;
+}
+
+.link {
+    display: block;
+    text-align: center;
+    color: #42caff;
+    margin-top: 18px;
+    cursor: pointer;
+}
+
+.hidden {
+    display: none;
+}
+
+#status {
+    min-height: 24px;
+    text-align: center;
+    color: #ffc66d;
+    margin-top: 15px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>JARVIS</h1>
+    <p class="subtitle">SECURE ACCESS SYSTEM</p>
+
+    <div id="loginBox">
+
+        <h3 style="text-align:center">Enter Your PIN</h3>
+
+        <input
+            id="loginPin"
+            type="password"
+            inputmode="numeric"
+            maxlength="6"
+            placeholder="6-Digit PIN"
+            autocomplete="current-password"
+        >
+
+        <button onclick="login()">UNLOCK JARVIS</button>
+
+        <span class="link" onclick="showForgot()">
+            Forgot PIN?
+        </span>
+
+    </div>
+
+
+    <div id="forgotBox" class="hidden">
+
+        <h3 style="text-align:center">Reset PIN</h3>
+
+        <p style="color:#9bb4c8;text-align:center">
+            Request a recovery OTP through your Gmail.
+        </p>
+
+        <button onclick="sendOtp()">SEND OTP TO GMAIL</button>
+
+        <input
+            id="otp"
+            inputmode="numeric"
+            maxlength="6"
+            placeholder="Enter OTP"
+        >
+
+        <button onclick="verifyOtp()">VERIFY OTP</button>
+
+        <div id="resetBox" class="hidden">
+
+            <input
+                id="newPin"
+                type="password"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="New 6-Digit PIN"
+                autocomplete="new-password"
+            >
+
+            <input
+                id="confirmPin"
+                type="password"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="Confirm New PIN"
+                autocomplete="new-password"
+            >
+
+            <button onclick="resetPin()">SAVE NEW PIN</button>
+
+        </div>
+
+        <span class="link" onclick="showLogin()">
+            Back to Login
+        </span>
+
+    </div>
+
+    <div id="status"></div>
+
+</div>
+
+
+<script>
+
+const statusBox = document.getElementById("status");
+
+function showMessage(message) {
+    statusBox.textContent = message;
+}
+
+function showForgot() {
+    document.getElementById("loginBox").classList.add("hidden");
+    document.getElementById("forgotBox").classList.remove("hidden");
+    showMessage("");
+}
+
+function showLogin() {
+    document.getElementById("forgotBox").classList.add("hidden");
+    document.getElementById("loginBox").classList.remove("hidden");
+    document.getElementById("resetBox").classList.add("hidden");
+    showMessage("");
+}
+
+async function postData(url, data = {}) {
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify(data)
+    });
+
+    return await response.json();
+}
+
+async function login() {
+
+    const pin = document.getElementById("loginPin").value;
+
+    if (!/^[0-9]{6}$/.test(pin)) {
+        showMessage("Enter a valid 6-digit PIN.");
+        return;
+    }
+
+    try {
+
+        const result = await postData("/auth/login", {pin});
+
+        if (result.success) {
+            window.location.href = "/";
+            return;
+        }
+
+        showMessage(result.message || "Incorrect PIN.");
+
+    } catch (error) {
+
+        showMessage("Connection problem. Please try again.");
+
+    }
+}
+
+async function sendOtp() {
+
+    try {
+
+        const result = await postData("/auth/forgot");
+
+        showMessage(result.message || "Request processed.");
+
+    } catch (error) {
+
+        showMessage("Could not send OTP. Please try again.");
+
+    }
+}
+
+async function verifyOtp() {
+
+    const otp = document.getElementById("otp").value;
+
+    if (!/^[0-9]{6}$/.test(otp)) {
+        showMessage("Enter the 6-digit OTP.");
+        return;
+    }
+
+    try {
+
+        const result = await postData("/auth/verify-otp", {otp});
+
+        if (result.success) {
+
+            document.getElementById("resetBox").classList.remove("hidden");
+
+            showMessage("OTP verified. Enter your new PIN.");
+
+        } else {
+
+            showMessage(result.message || "Invalid or expired OTP.");
+
+        }
+
+    } catch (error) {
+
+        showMessage("Verification failed. Try again.");
+
+    }
+}
+
+async function resetPin() {
+
+    const pin = document.getElementById("newPin").value;
+    const confirm = document.getElementById("confirmPin").value;
+
+    if (!/^[0-9]{6}$/.test(pin)) {
+        showMessage("New PIN must contain exactly 6 digits.");
+        return;
+    }
+
+    if (pin !== confirm) {
+        showMessage("PINs do not match.");
+        return;
+    }
+
+    try {
+
+        const result = await postData("/auth/reset-pin", {pin});
+
+        if (result.success) {
+
+            document.getElementById("loginPin").value = "";
+            document.getElementById("newPin").value = "";
+            document.getElementById("confirmPin").value = "";
+
+            showLogin();
+
+            showMessage("PIN updated successfully. Please log in.");
+
+        } else {
+
+            showMessage(result.message || "PIN reset failed.");
+
+        }
+
+    } catch (error) {
+
+        showMessage("Could not reset PIN. Try again.");
+
+    }
+}
+
+document.getElementById("loginPin").addEventListener("keydown", function(event) {
+    if (event.key === "Enter") login();
+});
+
+</script>
+
+</body>
+</html>
+"""
+
+
+@app.route("/login")
+def login_page():
+
+    if session.get("jarvis_authenticated"):
+        return redirect(url_for("index"))
+
+    return render_template_string(LOGIN_PAGE)
+
+
+# =========================================================
+# AUTHENTICATION ROUTES
+# =========================================================
+
+@app.route("/auth/status")
+def auth_status():
+
+    return jsonify({
+        "authenticated": bool(
+            session.get("jarvis_authenticated")
+        ),
+        "recovery_enabled": bool(
+            GMAIL_ADDRESS
+            and GMAIL_APP_PASSWORD
+            and JARVIS_RECOVERY_EMAIL
+        )
+    })
+
+
+@app.route("/auth/login", methods=["POST"])
+def auth_login():
+
+    data = request.get_json(silent=True) or {}
+    pin = str(data.get("pin", "")).strip()
+
+    if not re.fullmatch(r"[0-9]{6}", pin):
+
+        return jsonify({
+            "success": False,
+            "message": "Enter a valid 6-digit PIN."
+        }), 400
+
+    try:
+
+        locked, remaining = login_lock_status()
+
+        if locked:
+
+            return jsonify({
+                "success": False,
+                "message": (
+                    f"Too many attempts. Try again in {remaining} seconds."
+                )
+            }), 429
+
+        if verify_pin(pin):
+
+            clear_login_attempts()
+
+            session.clear()
+            session.permanent = True
+            session["jarvis_authenticated"] = True
+            session["jarvis_session_id"] = secrets.token_urlsafe(32)
+
+            return jsonify({
+                "success": True,
+                "message": "Login successful."
+            })
+
+        record_failed_login()
+
+        return jsonify({
+            "success": False,
+            "message": "Incorrect PIN."
+        }), 401
+
+    except Exception:
+
+        print("Login verification failed.")
+
+        return jsonify({
+            "success": False,
+            "message": "Login service temporarily unavailable."
+        }), 500
+
+
+@app.route("/auth/logout", methods=["POST"])
+def auth_logout():
+
+    session.clear()
+
+    return jsonify({
+        "success": True
+    })
+
+
+@app.route("/auth/forgot", methods=["POST"])
+def auth_forgot():
+
+    try:
+
+        success, message = create_and_send_otp()
+
+        if success:
+            return jsonify({
+                "success": True,
+                "message": "If recovery is configured, an OTP has been sent. Check your Gmail."
+            })
+
+        return jsonify({
+            "success": False,
+            "message": message
+        }), 429 if "wait" in message.lower() else 503
+
+    except Exception:
+
+        print("Forgot PIN request failed.")
+
+        return jsonify({
+            "success": False,
+            "message": "Recovery service temporarily unavailable."
+        }), 500
+
+
+@app.route("/auth/verify-otp", methods=["POST"])
+def auth_verify_otp():
+
+    data = request.get_json(silent=True) or {}
+    otp = str(data.get("otp", "")).strip()
+
+    try:
+
+        if verify_otp_code(otp):
+
+            session["pin_reset_authorized_until"] = (
+                unix_time() + 300
+            )
+
+            return jsonify({
+                "success": True,
+                "message": "OTP verified."
+            })
+
+        return jsonify({
+            "success": False,
+            "message": "Invalid or expired OTP."
+        }), 400
+
+    except Exception:
+
+        print("OTP verification failed.")
+
+        return jsonify({
+            "success": False,
+            "message": "OTP verification service unavailable."
+        }), 500
+
+
+@app.route("/auth/reset-pin", methods=["POST"])
+def auth_reset_pin():
+
+    data = request.get_json(silent=True) or {}
+    new_pin = str(data.get("pin", "")).strip()
+
+    allowed_until = int(
+        session.get("pin_reset_authorized_until", 0)
+    )
+
+    if unix_time() > allowed_until:
+
+        session.pop("pin_reset_authorized_until", None)
+
+        return jsonify({
+            "success": False,
+            "message": "OTP verification expired. Request a new OTP."
+        }), 401
+
+    if not re.fullmatch(r"[0-9]{6}", new_pin):
+
+        return jsonify({
+            "success": False,
+            "message": "PIN must contain exactly 6 digits."
+        }), 400
+
+    try:
+
+        update_pin(new_pin)
+
+        session.clear()
+
+        return jsonify({
+            "success": True,
+            "message": "PIN updated successfully."
+        })
+
+    except Exception:
+
+        print("PIN update failed.")
+
+        return jsonify({
+            "success": False,
+            "message": "Could not update PIN."
+        }), 500
+
+
+# =========================================================
+# GLOBAL MEMORY SYSTEM
+# =========================================================
 
 def get_memory_columns():
 
@@ -254,10 +1205,6 @@ def get_memory_columns():
         for row in rows
     }
 
-
-# =========================================================
-# GLOBAL MEMORY SYSTEM
-# =========================================================
 
 def save_memory(key, value):
 
@@ -274,7 +1221,6 @@ def save_memory(key, value):
         names = []
         values = []
 
-        # Supports old tables with or without session_id.
         if "session_id" in columns:
             names.append("session_id")
             values.append("shared")
@@ -289,19 +1235,13 @@ def save_memory(key, value):
         placeholders = ", ".join(["?"] * len(values))
         column_sql = ", ".join(names)
 
-        updates = [
-            "memory_value = excluded.memory_value"
-        ]
+        updates = ["memory_value = excluded.memory_value"]
 
         if "session_id" in columns:
-            updates.append(
-                "session_id = excluded.session_id"
-            )
+            updates.append("session_id = excluded.session_id")
 
         if "updated_at" in columns:
-            updates.append(
-                "updated_at = excluded.updated_at"
-            )
+            updates.append("updated_at = excluded.updated_at")
 
         update_sql = ", ".join(updates)
 
@@ -381,23 +1321,16 @@ def extract_preference(message):
         r"\s*(?:is|=|:)\s*(.+?)\s*[.!?]*$"
     )
 
-    match = re.search(
-        pattern,
-        message,
-        re.IGNORECASE
-    )
+    match = re.search(pattern, message, re.IGNORECASE)
 
     if match:
 
         category = match.group(1).lower()
         value = match.group(2).strip()
-
         key = PREFERENCE_CATEGORIES.get(category)
 
         if key and value:
             return key, value
-
-    # Example: my favourite movie Singam
 
     pattern_without_is = (
         r"\bmy\s+"
@@ -416,13 +1349,10 @@ def extract_preference(message):
 
         category = match.group(1).lower()
         value = match.group(2).strip()
-
         key = PREFERENCE_CATEGORIES.get(category)
 
         if key and value:
             return key, value
-
-    # Example: my name is Kishor
 
     name_match = re.search(
         r"\bmy name is\s+(.+?)\s*[.!?]*$",
@@ -451,9 +1381,7 @@ def migrate_legacy_memories():
 
         if old_key.startswith(("pref_", "memory_")):
 
-            extracted = extract_preference(
-                str(old_value)
-            )
+            extracted = extract_preference(str(old_value))
 
             if extracted:
 
@@ -463,8 +1391,6 @@ def migrate_legacy_memories():
 
 def preference_question(message):
 
-    # Handles what's, whats, what is and spelling mistakes.
-
     pattern = (
         r"\b(?:what(?:'s|s)?|what\s+is|tell me)\s+"
         r"(?:my\s+)?"
@@ -472,11 +1398,7 @@ def preference_question(message):
         r"(movie|actor|bike|car|colour|color|food|phone|game|sport|team)\b"
     )
 
-    match = re.search(
-        pattern,
-        message,
-        re.IGNORECASE
-    )
+    match = re.search(pattern, message, re.IGNORECASE)
 
     if match:
 
@@ -532,8 +1454,6 @@ def save_message(session_id, role, message):
             message,
             current_time().isoformat()
         ))
-
-        # Keep latest 20 messages per browser session.
 
         get_db().execute("""
             DELETE FROM conversations
@@ -832,7 +1752,6 @@ def ask_groq(user_message, session_id):
 
     history = get_history(session_id)
 
-    # Avoid sending the latest user message twice.
     if (
         history
         and history[-1]["role"] == "user"
@@ -925,9 +1844,11 @@ def ask_groq(user_message, session_id):
 # =========================================================
 
 @app.route("/")
+@login_required
 def index():
 
     get_session_id()
+
     return render_template("index.html")
 
 
@@ -952,19 +1873,20 @@ def health():
                 else "Groq API key missing"
             ),
             "memory": "Global shared memory enabled",
-            "history": "Enabled"
+            "history": "Enabled",
+            "authentication": "Enabled"
         })
 
-    except Exception as error:
+    except Exception:
 
         return jsonify({
             "status": "unhealthy",
-            "database": "Connection failed",
-            "error": str(error)
+            "database": "Connection failed"
         }), 500
 
 
 @app.route("/usage")
+@login_required
 def usage():
 
     try:
@@ -996,14 +1918,15 @@ def usage():
             "token_percentage": percentage
         })
 
-    except Exception as error:
+    except Exception:
 
         return jsonify({
-            "error": str(error)
+            "error": "Usage information unavailable."
         }), 500
 
 
 @app.route("/chat", methods=["POST"])
+@login_required
 def chat():
 
     data = request.get_json(silent=True) or {}
@@ -1018,9 +1941,14 @@ def chat():
             "reply": "Please type a message, Boss."
         })
 
+    if len(user_message) > 10000:
+
+        return jsonify({
+            "reply": "Message is too long, Boss."
+        }), 400
+
     session_id = get_session_id()
 
-    # Save user message.
     save_message(
         session_id,
         "user",
@@ -1131,7 +2059,7 @@ def chat():
 
     except Exception as error:
 
-        print("Groq error:", error)
+        print("Groq request failed:", type(error).__name__)
 
         reply = (
             "Sorry Boss, AI connection-la problem irukku. "
@@ -1151,14 +2079,9 @@ def chat():
 # STARTUP
 # =========================================================
 
-try:
-
-    init_db()
-    migrate_legacy_memories()
-
-except Exception as error:
-
-    print("Database startup warning:", error)
+init_db()
+initialize_first_pin()
+migrate_legacy_memories()
 
 
 if __name__ == "__main__":
