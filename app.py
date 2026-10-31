@@ -358,10 +358,29 @@ def shared_conversation_id():
     return "owner-" + digest
 
 
+def cleanup_server_sessions():
+    """Best-effort removal of expired/revoked session records only."""
+    try:
+        get_db().execute(
+            """
+            DELETE FROM jarvis_sessions
+            WHERE expires_at <= ?
+               OR revoked_at IS NOT NULL
+            """,
+            [unix_time()],
+        )
+        return True
+    except Exception as error:
+        # Cleanup must never prevent a valid user from signing in.
+        print("JARVIS session cleanup failed:", type(error).__name__)
+        return False
+
+
 def create_server_session(session_id):
     token = secrets.token_urlsafe(32)
     now = unix_time()
     expires_at = now + int(app.permanent_session_lifetime.total_seconds())
+    cleanup_server_sessions()
     get_db().execute(
         """
         INSERT INTO jarvis_sessions (
