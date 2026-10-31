@@ -1,3 +1,4 @@
+
 import os
 import re
 import ast
@@ -114,9 +115,7 @@ def execute_turso_sql(statement, params=None):
                     "args": formatted_params
                 }
             },
-            {
-                "type": "close"
-            }
+            {"type": "close"}
         ]
     }
 
@@ -130,13 +129,14 @@ def execute_turso_sql(statement, params=None):
     response.raise_for_status()
 
     result_json = response.json()
-
     result = result_json["results"][0]
 
     if result.get("type") == "error":
-        raise Exception(result.get("error", {}).get(
-            "message", "Unknown Turso SQL error"
-        ))
+        raise Exception(
+            result.get("error", {}).get(
+                "message", "Unknown Turso SQL error"
+            )
+        )
 
     return result["response"]["result"]
 
@@ -188,7 +188,6 @@ class TursoCursor:
     def fetchone(self):
 
         rows = self.fetchall()
-
         return rows[0] if rows else None
 
 
@@ -197,7 +196,6 @@ class TursoConnection:
     def execute(self, sql, params=None):
 
         result = execute_turso_sql(sql, params)
-
         return TursoCursor(result)
 
 
@@ -213,7 +211,7 @@ def init_db():
 
     conn = get_db()
 
-    # Existing personal_memory table is NOT dropped or replaced.
+    # Existing personal_memory table is never dropped.
     conn.execute("""
         CREATE TABLE IF NOT EXISTS personal_memory (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -222,7 +220,6 @@ def init_db():
         )
     """)
 
-    # Conversation history remains separate for each browser session.
     conn.execute("""
         CREATE TABLE IF NOT EXISTS conversations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -233,7 +230,6 @@ def init_db():
         )
     """)
 
-    # Daily Groq API usage.
     conn.execute("""
         CREATE TABLE IF NOT EXISTS api_usage (
             usage_date TEXT PRIMARY KEY,
@@ -269,16 +265,16 @@ def save_memory(key, value):
 
         columns = get_memory_columns()
 
-        if "memory_key" not in columns or "memory_value" not in columns:
+        if (
+            "memory_key" not in columns
+            or "memory_value" not in columns
+        ):
             raise Exception("Unexpected personal_memory schema")
 
         names = []
         values = []
 
-        # Support both old schemas:
-        # 1. memory_key + memory_value
-        # 2. session_id + memory_key + memory_value
-
+        # Supports old tables with or without session_id.
         if "session_id" in columns:
             names.append("session_id")
             values.append("shared")
@@ -293,13 +289,19 @@ def save_memory(key, value):
         placeholders = ", ".join(["?"] * len(values))
         column_sql = ", ".join(names)
 
-        updates = ["memory_value = excluded.memory_value"]
+        updates = [
+            "memory_value = excluded.memory_value"
+        ]
 
         if "session_id" in columns:
-            updates.append("session_id = excluded.session_id")
+            updates.append(
+                "session_id = excluded.session_id"
+            )
 
         if "updated_at" in columns:
-            updates.append("updated_at = excluded.updated_at")
+            updates.append(
+                "updated_at = excluded.updated_at"
+            )
 
         update_sql = ", ".join(updates)
 
@@ -316,7 +318,6 @@ def save_memory(key, value):
     except Exception as error:
 
         print("Memory save error:", error)
-
         return False
 
 
@@ -326,35 +327,29 @@ def get_memories():
 
         columns = get_memory_columns()
 
-        if "session_id" in columns:
+        if not columns:
+            raise Exception("personal_memory table not found")
 
-            rows = get_db().execute("""
-                SELECT memory_key, memory_value
-                FROM personal_memory
-                ORDER BY id ASC
-            """).fetchall()
-
-        else:
-
-            rows = get_db().execute("""
-                SELECT memory_key, memory_value
-                FROM personal_memory
-                ORDER BY id ASC
-            """).fetchall()
+        rows = get_db().execute("""
+            SELECT memory_key, memory_value
+            FROM personal_memory
+            ORDER BY rowid ASC
+        """).fetchall()
 
         memories = {}
 
         for row in rows:
 
             if row.get("memory_key"):
-                memories[row["memory_key"]] = row.get("memory_value")
+                memories[row["memory_key"]] = row.get(
+                    "memory_value"
+                )
 
         return memories
 
     except Exception as error:
 
         print("Memory retrieval error:", error)
-
         return {}
 
 
@@ -402,10 +397,11 @@ def extract_preference(message):
         if key and value:
             return key, value
 
-    # Example: "my favourite movie Singam"
+    # Example: my favourite movie Singam
+
     pattern_without_is = (
         r"\bmy\s+"
-        r"(?:favorite|favourite|fav|favoutre)\s+"
+        r"(?:favorite|favourite|fav|favoutre|favourtie)\s+"
         r"(movie|actor|bike|car|colour|color|food|phone|game|sport|team)"
         r"\s+([a-zA-Z0-9][a-zA-Z0-9\s'-]*)$"
     )
@@ -426,7 +422,8 @@ def extract_preference(message):
         if key and value:
             return key, value
 
-    # Example: "my name is Kishor"
+    # Example: my name is Kishor
+
     name_match = re.search(
         r"\bmy name is\s+(.+?)\s*[.!?]*$",
         message,
@@ -445,9 +442,6 @@ def extract_preference(message):
 
 def migrate_legacy_memories():
 
-    # Convert old timestamp-based memory records into stable keys.
-    # Original records are retained.
-
     old_memories = get_memories()
 
     for old_key, old_value in old_memories.items():
@@ -457,19 +451,24 @@ def migrate_legacy_memories():
 
         if old_key.startswith(("pref_", "memory_")):
 
-            extracted = extract_preference(str(old_value))
+            extracted = extract_preference(
+                str(old_value)
+            )
 
             if extracted:
+
                 key, value = extracted
                 save_memory(key, value)
 
 
 def preference_question(message):
 
+    # Handles what's, whats, what is and spelling mistakes.
+
     pattern = (
-        r"\b(?:what(?:'s|s)?|what is|tell me)\s+"
+        r"\b(?:what(?:'s|s)?|what\s+is|tell me)\s+"
         r"(?:my\s+)?"
-        r"(?:favorite|favourite|fav|favoutre)\s+"
+        r"(?:favorite|favourite|fav|favoutre|favourtie)\s+"
         r"(movie|actor|bike|car|colour|color|food|phone|game|sport|team)\b"
     )
 
@@ -510,7 +509,6 @@ def get_session_id():
     session.permanent = True
 
     if "jarvis_session_id" not in session:
-
         session["jarvis_session_id"] = secrets.token_urlsafe(32)
 
     return session["jarvis_session_id"]
@@ -535,7 +533,8 @@ def save_message(session_id, role, message):
             current_time().isoformat()
         ))
 
-        # Keep latest 20 messages for this browser session.
+        # Keep latest 20 messages per browser session.
+
         get_db().execute("""
             DELETE FROM conversations
             WHERE session_id = ?
@@ -578,7 +577,6 @@ def get_history(session_id):
     except Exception as error:
 
         print("History error:", error)
-
         return []
 
 
@@ -620,7 +618,7 @@ def safe_calculate(expression):
 
         if isinstance(node, ast.Constant):
 
-            if isinstance(node.value, (int, float)):
+            if type(node.value) in (int, float):
                 return node.value
 
             raise ValueError("Invalid number")
@@ -638,7 +636,9 @@ def safe_calculate(expression):
             if operator_type is ast.Pow and abs(right) > 100:
                 raise ValueError("Power too large")
 
-            result = BINARY_OPERATORS[operator_type](left, right)
+            result = BINARY_OPERATORS[operator_type](
+                left, right
+            )
 
             if abs(result) > 1e100:
                 raise ValueError("Result too large")
@@ -683,16 +683,19 @@ def calculator_command(message):
     if not re.search(r"\d", text):
         return None
 
-    if not re.fullmatch(r"[0-9+\-*/().%×÷,\s]+", text):
+    if not re.fullmatch(
+        r"[0-9+\-*/().%×÷,\s]+",
+        text
+    ):
         return None
 
     try:
 
         result = safe_calculate(text)
-
         return f"Answer: {result}"
 
     except Exception:
+
         return None
 
 
@@ -720,7 +723,6 @@ def local_command(message):
     ]):
 
         memories = get_memories()
-
         name = memories.get("user_name")
 
         if name:
@@ -759,7 +761,11 @@ def local_command(message):
 # API USAGE TRACKING
 # =========================================================
 
-def record_usage(prompt_tokens, completion_tokens, total_tokens):
+def record_usage(
+    prompt_tokens,
+    completion_tokens,
+    total_tokens
+):
 
     try:
 
@@ -794,7 +800,11 @@ def record_usage(prompt_tokens, completion_tokens, total_tokens):
 def get_today_usage():
 
     row = get_db().execute("""
-        SELECT requests, prompt_tokens, completion_tokens, total_tokens
+        SELECT
+            requests,
+            prompt_tokens,
+            completion_tokens,
+            total_tokens
         FROM api_usage
         WHERE usage_date = ?
     """, (today_string(),)).fetchone()
@@ -822,6 +832,14 @@ def ask_groq(user_message, session_id):
 
     history = get_history(session_id)
 
+    # Avoid sending the latest user message twice.
+    if (
+        history
+        and history[-1]["role"] == "user"
+        and history[-1]["content"] == user_message
+    ):
+        history.pop()
+
     memory_context = build_memory_context()
 
     system_prompt = (
@@ -829,7 +847,7 @@ def ask_groq(user_message, session_id):
         "Address the user as Boss.\n"
         "Speak in a natural mix of English, Tamil and Tanglish.\n"
         "You have access to the user's permanent shared memory.\n"
-        "Use the stored facts accurately. Never invent personal facts.\n"
+        "Use stored facts accurately. Never invent personal facts.\n"
         "If a fact is not stored, honestly say you do not know.\n\n"
         "Permanent shared memories:\n"
         f"{memory_context}"
@@ -885,6 +903,7 @@ def ask_groq(user_message, session_id):
 
     prompt_tokens = int(usage.get("prompt_tokens", 0))
     completion_tokens = int(usage.get("completion_tokens", 0))
+
     total_tokens = int(
         usage.get(
             "total_tokens",
@@ -909,7 +928,6 @@ def ask_groq(user_message, session_id):
 def index():
 
     get_session_id()
-
     return render_template("index.html")
 
 
@@ -928,7 +946,11 @@ def health():
         return jsonify({
             "status": "healthy",
             "database": "Turso connected",
-            "ai": "Groq configured" if GROQ_API_KEY else "Groq API key missing",
+            "ai": (
+                "Groq configured"
+                if GROQ_API_KEY
+                else "Groq API key missing"
+            ),
             "memory": "Global shared memory enabled",
             "history": "Enabled"
         })
@@ -998,17 +1020,15 @@ def chat():
 
     session_id = get_session_id()
 
-    # Save user message in conversation history.
+    # Save user message.
     save_message(
         session_id,
         "user",
         user_message
     )
 
-    # Migrate older timestamp-based memories.
-    migrate_legacy_memories()
-
     # 1. Save a specific preference.
+
     extracted = extract_preference(user_message)
 
     if extracted:
@@ -1017,8 +1037,12 @@ def chat():
 
         if save_memory(key, value):
 
+            category = key.replace(
+                "favorite_", ""
+            ).replace("_", " ")
+
             reply = (
-                f"Got it Boss! I saved your {key.replace('favorite_', '').replace('_', ' ')} "
+                f"Got it Boss! I saved your {category} "
                 f"as {value}. I'll remember it across your devices."
             )
 
@@ -1026,30 +1050,34 @@ def chat():
 
             return jsonify({"reply": reply})
 
+        return jsonify({
+            "reply": "Boss, I couldn't save that memory. Please try again."
+        }), 500
+
     # 2. Answer favourite questions directly from Turso.
+
     requested_key = preference_question(user_message)
 
     if requested_key:
 
         memories = get_memories()
-
         value = memories.get(requested_key)
+
+        category = requested_key.replace(
+            "favorite_", ""
+        ).replace("_", " ")
 
         if value:
 
             reply = (
-                f"Your favourite {requested_key.replace('favorite_', '').replace('_', ' ')} "
-                f"is {value}, Boss."
+                f"Your favourite {category} is {value}, Boss."
             )
 
         else:
 
-            category = requested_key.replace(
-                "favorite_", ""
-            ).replace("_", " ")
-
             reply = (
-                f"Boss, you haven't told me your favourite {category} yet."
+                f"Boss, you haven't told me your favourite "
+                f"{category} yet."
             )
 
         save_message(session_id, "assistant", reply)
@@ -1057,6 +1085,7 @@ def chat():
         return jsonify({"reply": reply})
 
     # 3. Safe calculator.
+
     calculation = calculator_command(user_message)
 
     if calculation:
@@ -1070,6 +1099,7 @@ def chat():
         return jsonify({"reply": calculation})
 
     # 4. Local commands.
+
     local_reply = local_command(user_message)
 
     if local_reply:
@@ -1083,6 +1113,7 @@ def chat():
         return jsonify({"reply": local_reply})
 
     # 5. Groq AI.
+
     try:
 
         reply = ask_groq(
