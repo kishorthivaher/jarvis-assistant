@@ -102,6 +102,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertTrue(login_session["jarvis_authenticated"])
 
     def test_session_validation_fails_closed_on_database_error(self):
+        self.patches["is_server_session_valid"].stop()
         with patch.object(
             jarvis_app, "get_db",
             side_effect=RuntimeError("database unavailable")
@@ -109,6 +110,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertFalse(jarvis_app.is_server_session_valid("some-token"))
 
     def test_server_session_validation_queries_hash_and_expiry(self):
+        self.patches["is_server_session_valid"].stop()
         db = MagicMock()
         db.execute.return_value.fetchone.return_value = {"token_hash": "digest"}
         with patch.object(jarvis_app, "get_db", return_value=db), \
