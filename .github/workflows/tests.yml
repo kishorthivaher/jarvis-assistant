@@ -30,3 +30,11 @@ jobs:
       - name: Run module tests
         run: |
           python -m unittest discover -s tests -v
+
+      - name: Run isolated Turso integration tests
+        if: ${{ secrets.TURSO_TEST_DATABASE_URL != '' && secrets.TURSO_TEST_AUTH_TOKEN != '' }}
+        env:
+          TURSO_TEST_DATABASE_URL: ${{ secrets.TURSO_TEST_DATABASE_URL }}
+          TURSO_TEST_AUTH_TOKEN: ${{ secrets.TURSO_TEST_AUTH_TOKEN }}
+        run: |
+          python -m unittest tests.test_turso_live_integration -v
