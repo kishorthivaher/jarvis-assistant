@@ -526,6 +526,7 @@ def send_recovery_email(code):
         server.send_message(message)
 
 
+
 def create_and_send_otp():
 
     now = unix_time()
@@ -544,8 +545,6 @@ def create_and_send_otp():
             return False, "Please wait before requesting another OTP."
 
     code = f"{secrets.randbelow(1000000):06d}"
-
-    # Store the OTP digest before sending the email.
 
     get_db().execute("""
         INSERT INTO jarvis_otp (
@@ -570,15 +569,20 @@ def create_and_send_otp():
 
         return True, "If recovery email is configured, an OTP will be sent."
 
-    except Exception:
+    except Exception as error:
 
         get_db().execute("""
             DELETE FROM jarvis_otp WHERE id = 1
         """)
 
-        print("JARVIS recovery email could not be sent.")
+        print(
+            "JARVIS Gmail SMTP Error:",
+            type(error).__name__,
+            str(error)
+        )
 
         return False, "Email delivery failed. Check Gmail settings in Render."
+
 
 
 def verify_otp_code(code):
