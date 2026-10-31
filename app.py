@@ -1146,7 +1146,7 @@ def run_chat_orchestrator(user_message, session_id):
                     f"{step.get('step', '?')}. {step.get('action', '')}{confirmation}"
                 )
         lines.append("This is a proposed plan only; no actions have been executed.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     return result["reply"]
 
 
