@@ -269,24 +269,12 @@ class JarvisAuth:
             return False, "Recovery email is not configured."
 
         now = self._now()
-
-        existing = self.db.execute(
-            """
-            SELECT last_sent_at
-            FROM jarvis_otp
-            WHERE id = 1
-            """
-        ).fetchone()
-
-        if existing:
-            elapsed = now - int(existing["last_sent_at"])
-
-            if elapsed < self.otp_resend_seconds:
-                return False, "Please wait before requesting another OTP."
-
         code = f"{secrets.randbelow(1000000):06d}"
+        code_hash = self.otp_digest(code)
 
-        self.db.execute(
+        # Enforce resend cooldown in the same statement that stores the new
+        # OTP. A read-then-write check lets simultaneous requests bypass it.
+        reserved = self.db.execute(
             """
             INSERT INTO jarvis_otp (
                 id, code_hash, expires_at, attempts, last_sent_at
@@ -298,13 +286,19 @@ class JarvisAuth:
                 expires_at = excluded.expires_at,
                 attempts = 0,
                 last_sent_at = excluded.last_sent_at
+            WHERE jarvis_otp.last_sent_at <= ?
+            RETURNING id
             """,
             [
-                self.otp_digest(code),
+                code_hash,
                 now + self.otp_expiry_seconds,
                 now,
+                now - self.otp_resend_seconds,
             ],
-        )
+        ).fetchone()
+
+        if reserved is None:
+            return False, "Please wait before requesting another OTP."
 
         try:
             self.email_sender(code)
@@ -314,6 +308,12 @@ class JarvisAuth:
             print(
                 "JARVIS recovery email error:",
                 type(error).__name__,
+            )
+            # Do not leave a code usable when delivery failed. The digest
+            # guard prevents this cleanup from deleting a newer OTP.
+            self.db.execute(
+                "DELETE FROM jarvis_otp WHERE id = 1 AND code_hash = ?",
+                [code_hash],
             )
             return False, "Email delivery failed. Check email settings."
 
