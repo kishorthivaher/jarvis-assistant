@@ -163,6 +163,20 @@ class JarvisAuthTests(unittest.TestCase):
 
         self.assertTrue(self.auth.initialize_first_pin())
 
+    def test_initialize_pin_uses_conflict_safe_insert(self):
+        self.db.execute.return_value.fetchone.return_value = {"id": 1}
+
+        self.assertTrue(self.auth.initialize_first_pin())
+
+        insert_sql = self.db.execute.call_args_list[0].args[0]
+        self.assertIn("ON CONFLICT(id) DO NOTHING", insert_sql)
+        self.assertEqual(self.db.execute.call_count, 2)
+
+    def test_initialize_pin_fails_when_row_is_not_created(self):
+        self.db.execute.return_value.fetchone.return_value = None
+
+        self.assertFalse(self.auth.initialize_first_pin())
+
     def test_missing_secret_key_status(self):
         auth = JarvisAuth(
             db=self.db,
