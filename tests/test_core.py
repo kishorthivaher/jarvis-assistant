@@ -243,3 +243,46 @@ class OrchestratorHistoryFilteringTests(unittest.TestCase):
         self.assertEqual(len(messages), 21)
         self.assertEqual(messages[0]["content"], "valid-0")
         self.assertEqual(messages[-1]["content"], "current")
+
+
+class OrchestratorIntentSafetyTests(unittest.TestCase):
+
+    def test_low_confidence_task_planning_falls_back_to_general_chat(self):
+        brain = MagicMock()
+        brain.generate.return_value = "I'll help you think it through."
+        planner = MagicMock()
+        intent = MagicMock()
+        intent.detect.return_value = {
+            "intent": "task_planning",
+            "confidence": 0.45,
+            "entities": {}
+        }
+
+        result = JarvisOrchestrator(
+            brain, planner, intent
+        ).process("Can you help me with this?")
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["intent"], "general_chat")
+        planner.create_plan.assert_not_called()
+        brain.generate.assert_called_once()
+
+    def test_invalid_confidence_is_normalized_without_crashing(self):
+        brain = MagicMock()
+        brain.generate.return_value = "Safe reply"
+        planner = MagicMock()
+        intent = MagicMock()
+        intent.detect.return_value = {
+            "intent": "task_planning",
+            "confidence": "not-a-number",
+            "entities": {}
+        }
+
+        result = JarvisOrchestrator(
+            brain, planner, intent
+        ).process("Please help plan this")
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["intent"], "general_chat")
+        self.assertEqual(result["confidence"], 0.0)
+        planner.create_plan.assert_not_called()
