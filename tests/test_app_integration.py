@@ -200,3 +200,50 @@ if __name__ == "__main__":
         self.mocks["ask_groq"].assert_called_once_with(
             "Explain photosynthesis", "integration-test-session"
         )
+
+
+    def test_explicit_task_plan_uses_one_groq_call_and_returns_proposed_steps(self):
+        import json
+
+        self.mocks["ask_groq"].return_value = json.dumps({
+            "goal": "Organize a study schedule",
+            "steps": [
+                {
+                    "step": 1,
+                    "action": "List the subjects",
+                    "requires_confirmation": True
+                },
+                {
+                    "step": 2,
+                    "action": "Allocate study sessions",
+                    "requires_confirmation": False
+                }
+            ]
+        })
+
+        response = self.client.post(
+            "/chat", json={"message": "Make a plan for my study schedule"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        reply = response.get_json()["reply"]
+        self.assertIn("Organize a study schedule", reply)
+        self.assertIn("List the subjects", reply)
+        self.assertIn("confirmation required", reply)
+        self.assertIn("no actions have been executed", reply)
+        self.mocks["ask_groq"].assert_called_once()
+        self.assertIn(
+            "system_prompt_extra",
+            self.mocks["ask_groq"].call_args.kwargs
+        )
+
+    def test_ordinary_chat_does_not_activate_task_planner(self):
+        response = self.client.post(
+            "/chat", json={"message": "Can you explain photosynthesis?"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
+        self.mocks["ask_groq"].assert_called_once_with(
+            "Can you explain photosynthesis?", "integration-test-session"
+        )
