@@ -41,12 +41,32 @@ class AppDatabaseAdapterTests(unittest.TestCase):
     def test_init_db_uses_centralized_connection_and_only_additive_schema(self):
         statements = []
 
-        class RecordingConnection:
-            def execute(self, sql, params=None):
-                statements.append(" ".join(sql.split()).upper())
-                return None
+        class RecordingCursor:
+            def __init__(self, row=None):
+                self.row = row
 
-        with patch.object(jarvis_app, "get_db", return_value=RecordingConnection()):
+            def fetchone(self):
+                return self.row
+
+        class RecordingConnection:
+            def __init__(self):
+                self.settings = {}
+
+            def execute(self, sql, params=None):
+                normalized = " ".join(sql.split()).upper()
+                statements.append(normalized)
+                if normalized.startswith("SELECT SETTING_VALUE FROM JARVIS_SETTINGS"):
+                    return RecordingCursor(
+                        {"setting_value": self.settings.get(params[0])}
+                        if params[0] in self.settings else None
+                    )
+                if normalized.startswith("INSERT OR IGNORE INTO JARVIS_SETTINGS"):
+                    self.settings.setdefault(params[0], params[1])
+                return RecordingCursor()
+
+        connection = RecordingConnection()
+        with patch.object(jarvis_app, "get_db", return_value=connection):
+            jarvis_app._shared_conversation_id_cache = None
             jarvis_app.init_db()
 
         schema_statements = [
@@ -58,11 +78,12 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             if statement.startswith("UPDATE CONVERSATIONS SET SESSION_ID =")
         ]
 
-        self.assertGreaterEqual(len(schema_statements), 7)
-        self.assertEqual(len(schema_statements) + len(migration_statements), len(statements))
+        self.assertGreaterEqual(len(schema_statements), 8)
         self.assertEqual(len(migration_statements), 1)
         self.assertTrue(any("JARVIS_AUDIT_LOG" in statement for statement in schema_statements))
         self.assertTrue(any("JARVIS_SESSIONS" in statement for statement in schema_statements))
+        self.assertTrue(any("JARVIS_SETTINGS" in statement for statement in schema_statements))
+        self.assertTrue(any("INSERT OR IGNORE INTO JARVIS_SETTINGS" in s for s in statements))
         for statement in statements:
             self.assertNotIn("DROP TABLE", statement)
             self.assertNotIn("DELETE FROM", statement)
