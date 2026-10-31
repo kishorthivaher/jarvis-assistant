@@ -27,6 +27,28 @@ class AppDatabaseAdapterTests(unittest.TestCase):
         connection = jarvis_app.get_db()
         self.assertIsInstance(connection, turso.TursoConnection)
 
+    def test_init_db_uses_centralized_connection_and_only_additive_schema(self):
+        statements = []
+
+        class RecordingConnection:
+            def execute(self, sql, params=None):
+                statements.append(" ".join(sql.split()).upper())
+                return None
+
+        with patch.object(jarvis_app, "get_db", return_value=RecordingConnection()):
+            jarvis_app.init_db()
+
+        self.assertGreaterEqual(len(statements), 7)
+        self.assertTrue(all(
+            statement.startswith("CREATE TABLE IF NOT EXISTS")
+            for statement in statements
+        ))
+        self.assertTrue(any("JARVIS_AUDIT_LOG" in statement for statement in statements))
+        for statement in statements:
+            self.assertNotIn("DROP TABLE", statement)
+            self.assertNotIn("DELETE FROM", statement)
+            self.assertNotIn("TRUNCATE", statement)
+
 
 if __name__ == "__main__":
     unittest.main()
