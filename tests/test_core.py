@@ -212,3 +212,34 @@ class OrchestratorHardeningTests(unittest.TestCase):
         self.assertFalse(result["success"])
         self.assertNotIn("private API token detail", str(result))
         self.assertEqual(result["error"], "RuntimeError")
+
+
+class OrchestratorHistoryFilteringTests(unittest.TestCase):
+
+    def test_invalid_history_entries_do_not_reduce_valid_context_window(self):
+        brain = MagicMock()
+        brain.generate.return_value = "Safe reply"
+        intent = MagicMock()
+        intent.detect.return_value = {
+            "intent": "general_chat",
+            "confidence": 0.8,
+            "entities": {}
+        }
+        orchestrator = JarvisOrchestrator(brain, MagicMock(), intent)
+        history = [
+            {"role": "user", "content": f"valid-{index}"}
+            for index in range(20)
+        ]
+        history.extend([
+            {"role": "system", "content": "untrusted"},
+            {"role": "tool", "content": "untrusted"},
+            {"role": "user", "content": None},
+            None,
+        ])
+
+        orchestrator.process("current", history=history)
+
+        messages = brain.generate.call_args.kwargs["messages"]
+        self.assertEqual(len(messages), 21)
+        self.assertEqual(messages[0]["content"], "valid-0")
+        self.assertEqual(messages[-1]["content"], "current")
