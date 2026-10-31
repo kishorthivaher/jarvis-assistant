@@ -1,10 +1,359 @@
-"""JARVIS authentication module foundation."""
+
+"""JARVIS authentication and PIN security module."""
+
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import time
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 class JarvisAuth:
+    """Manage JARVIS PIN authentication and OTP recovery."""
+
+    def __init__(
+        self,
+        db,
+        secret_key=None,
+        initial_pin=None,
+        email_sender=None,
+        pin_iterations=310000,
+        otp_expiry_seconds=300,
+        otp_resend_seconds=60,
+        otp_max_attempts=5,
+        login_max_attempts=5,
+        login_lock_seconds=300,
+    ):
+        self.db = db
+        self.secret_key = (
+            secret_key or os.environ.get("SECRET_KEY", "")
+        )
+        self.initial_pin = (
+            initial_pin
+            if initial_pin is not None
+            else os.environ.get("JARVIS_PIN", "")
+        )
+        self.email_sender = email_sender
+
+        self.pin_iterations = pin_iterations
+        self.otp_expiry_seconds = otp_expiry_seconds
+        self.otp_resend_seconds = otp_resend_seconds
+        self.otp_max_attempts = otp_max_attempts
+        self.login_max_attempts = login_max_attempts
+        self.login_lock_seconds = login_lock_seconds
+
+        self.timezone = ZoneInfo("Asia/Kolkata")
 
     def get_status(self):
         return {
-            "ready": False,
-            "message": "Authentication module is not connected yet."
+            "ready": bool(self.secret_key),
+            "pin_configured": bool(self.initial_pin),
+            "recovery_configured": self.email_sender is not None,
         }
+
+    def _now(self):
+        return int(time.time())
+
+    def _current_time(self):
+        return datetime.now(self.timezone).isoformat()
+
+    # -----------------------------------------------------
+    # PIN SECURITY
+    # -----------------------------------------------------
+
+    def hash_pin(self, pin, salt):
+        if not isinstance(pin, str):
+            raise ValueError("PIN must be a string.")
+
+        if not re.fullmatch(r"[0-9]{6}", pin):
+            raise ValueError("PIN must contain exactly 6 digits.")
+
+        return hashlib.pbkdf2_hmac(
+            "sha256",
+            pin.encode("utf-8"),
+            bytes.fromhex(salt),
+            self.pin_iterations,
+        ).hex()
+
+    def initialize_first_pin(self):
+        existing = self.db.execute(
+            "SELECT id FROM jarvis_security WHERE id = 1"
+        ).fetchone()
+
+        if existing:
+            return True
+
+        if not re.fullmatch(r"[0-9]{6}", self.initial_pin):
+            raise RuntimeError(
+                "First PIN setup requires a 6-digit JARVIS_PIN."
+            )
+
+        salt = secrets.token_hex(16)
+        pin_hash = self.hash_pin(self.initial_pin, salt)
+
+        self.db.execute(
+            """
+            INSERT INTO jarvis_security (
+                id, pin_salt, pin_hash, created_at
+            )
+            VALUES (1, ?, ?, ?)
+            """,
+            [salt, pin_hash, self._current_time()],
+        )
+
+        return True
+
+    def verify_pin(self, pin):
+        if not isinstance(pin, str):
+            return False
+
+        if not re.fullmatch(r"[0-9]{6}", pin):
+            return False
+
+        row = self.db.execute(
+            """
+            SELECT pin_salt, pin_hash
+            FROM jarvis_security
+            WHERE id = 1
+            """
+        ).fetchone()
+
+        if not row:
+            return False
+
+        calculated = self.hash_pin(pin, row["pin_salt"])
+
+        return hmac.compare_digest(
+            calculated,
+            row["pin_hash"],
+        )
+
+    def update_pin(self, new_pin):
+        if not isinstance(new_pin, str):
+            return False
+
+        if not re.fullmatch(r"[0-9]{6}", new_pin):
+            return False
+
+        salt = secrets.token_hex(16)
+        pin_hash = self.hash_pin(new_pin, salt)
+
+        result = self.db.execute(
+            """
+            UPDATE jarvis_security
+            SET pin_salt = ?,
+                pin_hash = ?,
+                created_at = ?
+            WHERE id = 1
+            """,
+            [salt, pin_hash, self._current_time()],
+        )
+
+        return True
+
+    # -----------------------------------------------------
+    # LOGIN RATE LIMITING
+    # -----------------------------------------------------
+
+    def client_ip_key(self, ip_address):
+        if not self.secret_key:
+            raise RuntimeError("SECRET_KEY is missing.")
+
+        ip = str(ip_address or "unknown")
+
+        return hmac.new(
+            self.secret_key.encode("utf-8"),
+            ip.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def login_lock_status(self, ip_address):
+        key = self.client_ip_key(ip_address)
+
+        row = self.db.execute(
+            """
+            SELECT attempts, locked_until
+            FROM jarvis_login_attempts
+            WHERE ip_key = ?
+            """,
+            [key],
+        ).fetchone()
+
+        if not row:
+            return False, 0
+
+        remaining = int(row["locked_until"]) - self._now()
+
+        return remaining > 0, max(0, remaining)
+
+    def record_failed_login(self, ip_address):
+        key = self.client_ip_key(ip_address)
+
+        row = self.db.execute(
+            """
+            SELECT attempts
+            FROM jarvis_login_attempts
+            WHERE ip_key = ?
+            """,
+            [key],
+        ).fetchone()
+
+        attempts = (
+            int(row["attempts"]) if row else 0
+        ) + 1
+
+        locked_until = 0
+
+        if attempts >= self.login_max_attempts:
+            locked_until = self._now() + self.login_lock_seconds
+            attempts = 0
+
+        self.db.execute(
+            """
+            INSERT INTO jarvis_login_attempts (
+                ip_key, attempts, locked_until
+            )
+            VALUES (?, ?, ?)
+            ON CONFLICT(ip_key)
+            DO UPDATE SET
+                attempts = excluded.attempts,
+                locked_until = excluded.locked_until
+            """,
+            [key, attempts, locked_until],
+        )
+
+    def clear_login_attempts(self, ip_address):
+        key = self.client_ip_key(ip_address)
+
+        self.db.execute(
+            """
+            DELETE FROM jarvis_login_attempts
+            WHERE ip_key = ?
+            """,
+            [key],
+        )
+
+    # -----------------------------------------------------
+    # OTP SECURITY
+    # -----------------------------------------------------
+
+    def otp_digest(self, code):
+        if not self.secret_key:
+            raise RuntimeError("SECRET_KEY is missing.")
+
+        return hmac.new(
+            self.secret_key.encode("utf-8"),
+            code.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def create_and_send_otp(self):
+        if self.email_sender is None:
+            return False, "Recovery email is not configured."
+
+        now = self._now()
+
+        existing = self.db.execute(
+            """
+            SELECT last_sent_at
+            FROM jarvis_otp
+            WHERE id = 1
+            """
+        ).fetchone()
+
+        if existing:
+            elapsed = now - int(existing["last_sent_at"])
+
+            if elapsed < self.otp_resend_seconds:
+                return False, "Please wait before requesting another OTP."
+
+        code = f"{secrets.randbelow(1000000):06d}"
+
+        self.db.execute(
+            """
+            INSERT INTO jarvis_otp (
+                id, code_hash, expires_at, attempts, last_sent_at
+            )
+            VALUES (1, ?, ?, 0, ?)
+            ON CONFLICT(id)
+            DO UPDATE SET
+                code_hash = excluded.code_hash,
+                expires_at = excluded.expires_at,
+                attempts = 0,
+                last_sent_at = excluded.last_sent_at
+            """,
+            [
+                self.otp_digest(code),
+                now + self.otp_expiry_seconds,
+                now,
+            ],
+        )
+
+        try:
+            self.email_sender(code)
+            return True, "OTP email accepted. Check your inbox."
+
+        except Exception as error:
+            print(
+                "JARVIS recovery email error:",
+                type(error).__name__,
+            )
+            return False, "Email delivery failed. Check email settings."
+
+    def verify_otp_code(self, code):
+        if not isinstance(code, str):
+            return False
+
+        if not re.fullmatch(r"[0-9]{6}", code):
+            return False
+
+        row = self.db.execute(
+            """
+            SELECT code_hash, expires_at, attempts
+            FROM jarvis_otp
+            WHERE id = 1
+            """
+        ).fetchone()
+
+        if not row:
+            return False
+
+        now = self._now()
+
+        if now > int(row["expires_at"]):
+            self.db.execute(
+                "DELETE FROM jarvis_otp WHERE id = 1"
+            )
+            return False
+
+        if int(row["attempts"]) >= self.otp_max_attempts:
+            self.db.execute(
+                "DELETE FROM jarvis_otp WHERE id = 1"
+            )
+            return False
+
+        calculated = self.otp_digest(code)
+
+        if not hmac.compare_digest(
+            calculated,
+            row["code_hash"],
+        ):
+            self.db.execute(
+                """
+                UPDATE jarvis_otp
+                SET attempts = attempts + 1
+                WHERE id = 1
+                """
+            )
+            return False
+
+        # OTP can be used only once.
+        self.db.execute(
+            "DELETE FROM jarvis_otp WHERE id = 1"
+        )
+
+        return True
