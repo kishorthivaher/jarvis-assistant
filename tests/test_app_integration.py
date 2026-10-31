@@ -211,18 +211,29 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertIn("PIN updated", response.get_json()["message"])
 
     def test_shared_conversation_id_is_persisted_and_independent_of_secret_key(self):
+        # This test must exercise the real shared_conversation_id function,
+        # not the per-test session-ID stub installed by setUp().
+        self.patches["shared_conversation_id"].stop()
         jarvis_app._shared_conversation_id_cache = None
-        with patch.object(
-            jarvis_app, "_get_or_create_shared_conversation_id",
-            return_value="owner-stable-test-id"
-        ) as load_id, patch.object(jarvis_app, "SECRET_KEY", "rotated-test-secret"):
-            first_id = jarvis_app.shared_conversation_id()
-            jarvis_app._shared_conversation_id_cache = None
-            second_id = jarvis_app.shared_conversation_id()
+        try:
+            with patch.object(
+                jarvis_app, "_get_or_create_shared_conversation_id",
+                return_value="owner-stable-test-id"
+            ) as load_id, patch.object(
+                jarvis_app, "SECRET_KEY", "rotated-test-secret"
+            ):
+                first_id = jarvis_app.shared_conversation_id()
+                jarvis_app._shared_conversation_id_cache = None
+                second_id = jarvis_app.shared_conversation_id()
 
-        self.assertEqual(first_id, "owner-stable-test-id")
-        self.assertEqual(first_id, second_id)
-        self.assertEqual(load_id.call_count, 2)
+            self.assertEqual(first_id, "owner-stable-test-id")
+            self.assertEqual(first_id, second_id)
+            self.assertEqual(load_id.call_count, 2)
+        finally:
+            # Restore the common test fixture for tearDown and any later checks.
+            self.mocks["shared_conversation_id"] = (
+                self.patches["shared_conversation_id"].start()
+            )
 
     def test_reset_pin_rejects_missing_or_expired_otp_authorization(self):
         client = jarvis_app.app.test_client()
