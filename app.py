@@ -611,9 +611,12 @@ def auth_verify_otp():
 def auth_reset_pin():
     data = request.get_json(silent=True) or {}
     new_pin = str(data.get("pin", "")).strip()
-    allowed_until = int(session.get("pin_reset_authorized_until", 0))
+    try:
+        allowed_until = int(session.get("pin_reset_authorized_until", 0))
+    except (TypeError, ValueError, OverflowError):
+        allowed_until = 0
 
-    if unix_time() > allowed_until:
+    if unix_time() >= allowed_until:
         session.pop("pin_reset_authorized_until", None)
         log_audit("pin_reset", status="blocked", details={"reason": "otp_authorization_expired"})
         return jsonify({
