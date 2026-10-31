@@ -1103,8 +1103,10 @@ class _GeneralChatIntent:
         normalized = message.casefold()
         planning_phrases = (
             "make a plan", "create a plan", "plan this",
-            "plan for", "give me a roadmap", "break this into steps",
-            "step by step plan", "prepare a plan"
+            "plan for", "plan a ", "plan an ", "plan my ",
+            "plan the ", "help me plan", "give me a roadmap",
+            "break this into steps", "step by step plan",
+            "prepare a plan"
         )
         if any(phrase in normalized for phrase in planning_phrases):
             return {
