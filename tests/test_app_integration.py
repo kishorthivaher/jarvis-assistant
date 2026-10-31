@@ -223,6 +223,8 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         reply = response.get_json()["reply"]
         self.assertIn("Organize a study schedule", reply)
         self.assertIn("List the subjects", reply)
+        self.assertIn("\n1.", reply)
+        self.assertNotIn("\\n1.", reply)
         self.assertIn("confirmation required", reply)
         self.assertIn("no actions have been executed", reply)
         self.mocks["ask_groq"].assert_called_once()
