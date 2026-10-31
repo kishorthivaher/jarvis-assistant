@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -55,6 +56,12 @@
       font-weight:900;
       font-size:22px;
       box-shadow:0 0 28px #62d5c733;
+      flex-shrink:0;
+    }
+
+    .header-info {
+      flex:1;
+      min-width:0;
     }
 
     h1 {
@@ -66,6 +73,22 @@
     .sub {
       color:var(--muted);
       font-size:.9rem;
+    }
+
+    .logout {
+      background:#38202d;
+      color:#ff9eae;
+      border:1px solid #71394c;
+      border-radius:12px;
+      padding:9px 13px;
+      font-size:.85rem;
+      font-weight:700;
+      cursor:pointer;
+      white-space:nowrap;
+    }
+
+    .logout:hover {
+      background:#55283a;
     }
 
     .dashboard {
@@ -254,6 +277,8 @@
       h1 { font-size:1.1rem; }
       button#send { padding:0 13px; }
       .stat-value { font-size:1.05rem; }
+      .logout { padding:8px 10px; font-size:.78rem; }
+      .sub { font-size:.78rem; }
     }
   </style>
 </head>
@@ -264,10 +289,15 @@
 
   <header>
     <div class="orb">J</div>
-    <div>
+
+    <div class="header-info">
       <h1>JARVIS CLOUD</h1>
       <div class="sub">Your assistant, from your phone or laptop</div>
     </div>
+
+    <button type="button" id="logout" class="logout">
+      Logout ↗
+    </button>
   </header>
 
   <section class="dashboard">
@@ -386,9 +416,69 @@ const send = document.getElementById('send');
 
 const voiceButton = document.getElementById('voice');
 const stopVoiceButton = document.getElementById('stopVoice');
+const logoutButton = document.getElementById('logout');
 
 let recognition = null;
 let isListening = false;
+
+
+// SESSION EXPIRED HANDLER
+
+function goToLogin() {
+
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+
+  window.location.replace('/login');
+
+}
+
+
+// LOGOUT
+
+logoutButton.addEventListener('click', async () => {
+
+  if (!confirm('Boss, JARVIS-la irundhu logout pannalama?')) {
+    return;
+  }
+
+  logoutButton.disabled = true;
+  logoutButton.textContent = 'Logging out...';
+
+  try {
+
+    const response = await fetch('/auth/logout', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      cache: 'no-store'
+    });
+
+    if (response.status === 401) {
+      goToLogin();
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error('Logout failed');
+    }
+
+    goToLogin();
+
+  } catch (error) {
+
+    console.error('Logout error:', error);
+
+    logoutButton.disabled = false;
+    logoutButton.textContent = 'Logout ↗';
+
+    alert('Logout failed. Please try again.');
+
+  }
+
+});
 
 
 // NUMBER FORMAT
@@ -448,6 +538,11 @@ async function loadUsage() {
     const response = await fetch('/usage', {
       cache: 'no-store'
     });
+
+    if (response.status === 401 || response.redirected) {
+      goToLogin();
+      return;
+    }
 
     if (!response.ok) return;
 
@@ -563,6 +658,11 @@ async function sendMessage(text) {
       })
 
     });
+
+    if (response.status === 401 || response.redirected) {
+      goToLogin();
+      return;
+    }
 
     const data = await response.json();
 
@@ -742,7 +842,6 @@ stopVoiceButton.addEventListener('click', () => {
 
 
 // INITIAL DASHBOARD LOAD
-// No repeated 30-second polling
 
 loadUsage();
 
