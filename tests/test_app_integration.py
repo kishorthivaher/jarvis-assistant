@@ -6,7 +6,7 @@ persistence helpers so no live Turso, Groq, or Brevo service is contacted.
 
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 try:
     # Keep test-only settings scoped to the import; do not leak SECRET_KEY
