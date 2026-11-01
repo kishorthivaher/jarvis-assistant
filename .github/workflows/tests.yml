@@ -39,6 +39,14 @@ jobs:
         run: |
           node --check static/js/device-control.js
 
+      - name: Check voice-mode JavaScript syntax
+        run: |
+          node --check static/js/voice-mode.js
+
+      - name: Run voice-mode smoke tests
+        run: |
+          node --test tests/voice_mode_smoke_test.cjs
+
       - name: Run frontend runtime smoke tests
         run: |
           node --test tests/frontend_smoke_test.cjs
