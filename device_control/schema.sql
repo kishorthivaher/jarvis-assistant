@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS jarvis_device_commands (
     expires_at INTEGER NOT NULL,
     approved_at INTEGER,
     claimed_at INTEGER,
+    claim_lease_expires_at INTEGER,
     completed_at INTEGER,
     result_code TEXT,
     result_summary TEXT,
