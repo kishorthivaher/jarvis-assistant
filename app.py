@@ -440,6 +440,13 @@ def init_db():
             attempts INTEGER NOT NULL DEFAULT 0
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_heartbeat_limits (
+            device_id TEXT PRIMARY KEY,
+            last_request_at INTEGER NOT NULL,
+            FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+        )
+    """)
 
     print("JARVIS database initialized.")
 
@@ -2336,18 +2343,47 @@ def device_agent_heartbeat():
     if not supplied_token or len(supplied_token) > 200:
         return jsonify({"success": False, "error": "Invalid device token."}), 401
     token_hash = _device_secret_hash("device-token", supplied_token)
-    result = get_db().execute(
+    db = get_db()
+    device = db.execute(
+        "SELECT device_id FROM jarvis_devices WHERE token_hash = ? AND revoked_at IS NULL",
+        [token_hash],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    now = unix_time()
+    # Atomic per-device throttle. The Windows agent sends a heartbeat every
+    # 60 seconds; a 10-second floor limits abusive clients without rejecting it.
+    accepted = db.execute(
+        """
+        INSERT INTO jarvis_device_heartbeat_limits (device_id, last_request_at)
+        VALUES (?, ?)
+        ON CONFLICT(device_id) DO UPDATE SET
+            last_request_at = excluded.last_request_at
+        WHERE jarvis_device_heartbeat_limits.last_request_at <= excluded.last_request_at - 10
+        RETURNING device_id
+        """,
+        [device["device_id"], now],
+    ).fetchone()
+    if not accepted:
+        return jsonify({
+            "success": False,
+            "error": "Heartbeat rate limit exceeded. Retry shortly.",
+            "retry_after_seconds": 10,
+        }), 429
+
+    updated = db.execute(
         """
         UPDATE jarvis_devices
         SET last_seen_at = ?
-        WHERE token_hash = ? AND revoked_at IS NULL
+        WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
         RETURNING device_id
         """,
-        [unix_time(), token_hash],
+        [now, device["device_id"], token_hash],
     ).fetchone()
-    if not result:
+    if not updated:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
-    return jsonify({"success": True, "device_id": result["device_id"]})
+    return jsonify({"success": True, "device_id": updated["device_id"]})
 
 
 @app.route("/")
