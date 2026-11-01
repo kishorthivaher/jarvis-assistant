@@ -193,6 +193,69 @@ test('message rendering treats user content as text, not executable markup', () 
   assert.equal(rendered.children.length, 0);
 });
 
+
+test('successful chat replies render, speak, and update dashboard usage', async () => {
+  const harness = createHarness(async url => {
+    if (url === '/chat') {
+      return makeResponse(200, {
+        reply: 'Vanakkam Boss!',
+        usage: { requests: 2, request_limit: 100, token_percentage: 12.5 }
+      });
+    }
+    return makeResponse(200, {});
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  await harness.context.__jarvisTest.sendMessage('Hi');
+
+  const botMessages = harness.elements.chat.children.filter(
+    item => item.className === 'msg bot'
+  );
+  assert.equal(botMessages.at(-1).textContent, 'Vanakkam Boss!');
+  assert.equal(harness.speech.spoken.length, 1);
+  assert.equal(harness.speech.spoken[0].text, 'Vanakkam Boss!');
+  assert.equal(harness.elements.requests.textContent, '2 / 100');
+  assert.equal(harness.elements.percentage.textContent, '12.50%');
+});
+
+test('network failures show a friendly message and restore the send controls', async () => {
+  const harness = createHarness(async url => {
+    if (url === '/chat') {
+      throw new Error('network unavailable');
+    }
+    return makeResponse(200, {});
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  await harness.context.__jarvisTest.sendMessage('Can you hear me?');
+
+  const botMessages = harness.elements.chat.children.filter(
+    item => item.className === 'msg bot'
+  );
+  assert.match(botMessages.at(-1).textContent, /connection issue/i);
+  assert.equal(harness.elements.send.disabled, false);
+  assert.equal(harness.elements.message.focused, true);
+});
+
+test('expired chat sessions redirect to login without rendering a reply', async () => {
+  const harness = createHarness(async url => {
+    if (url === '/chat') {
+      return makeResponse(401, { error: 'Unauthorized' });
+    }
+    return makeResponse(200, {});
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  await harness.context.__jarvisTest.sendMessage('Hello');
+
+  assert.deepEqual(harness.window.location.replacements, ['/login']);
+  assert.equal(
+    harness.elements.chat.children.filter(item => item.className === 'msg bot').length,
+    0
+  );
+  assert.equal(harness.elements.send.disabled, false);
+});
+
 test('history restores only valid user and assistant messages', async () => {
   const harness = createHarness(async url => {
     if (url === '/history') {
