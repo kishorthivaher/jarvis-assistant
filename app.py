@@ -493,7 +493,20 @@ def cleanup_server_sessions():
         return False
 
 
-def create_server_session(session_id):
+class AuthenticationStateChanged(RuntimeError):
+    """Raised when the PIN changes while a login is being completed."""
+
+
+def current_auth_epoch():
+    row = get_db().execute(
+        "SELECT auth_epoch FROM jarvis_security WHERE id = 1"
+    ).fetchone()
+    if not row:
+        raise RuntimeError("JARVIS security state is not initialized.")
+    return int(row["auth_epoch"])
+
+
+def create_server_session(session_id, expected_auth_epoch=None):
     token = secrets.token_urlsafe(32)
     now = unix_time()
     expires_at = now + int(app.permanent_session_lifetime.total_seconds())
@@ -505,6 +518,15 @@ def create_server_session(session_id):
     if not security:
         raise RuntimeError("JARVIS security state is not initialized.")
     auth_epoch = int(security["auth_epoch"])
+    if (
+        expected_auth_epoch is not None
+        and auth_epoch != expected_auth_epoch
+    ):
+        raise AuthenticationStateChanged(
+            "PIN changed while login was being completed."
+        )
+
+    token_hash = _session_token_hash(token)
     db.execute(
         """
         INSERT INTO jarvis_sessions (
@@ -513,8 +535,20 @@ def create_server_session(session_id):
         )
         VALUES (?, ?, ?, ?, NULL, ?)
         """,
-        [_session_token_hash(token), session_id, now, expires_at, auth_epoch],
+        [token_hash, session_id, now, expires_at, auth_epoch],
     )
+
+    # Close the race where a PIN reset occurs between the epoch read and
+    # session insertion. If reset happens after this check, the epoch join
+    # in is_server_session_valid invalidates this session automatically.
+    if current_auth_epoch() != auth_epoch:
+        db.execute(
+            "DELETE FROM jarvis_sessions WHERE token_hash = ?",
+            [token_hash],
+        )
+        raise AuthenticationStateChanged(
+            "PIN changed while login was being completed."
+        )
     return token
 
 
@@ -839,11 +873,25 @@ def auth_login():
                 "message": f"Too many attempts. Try again in {remaining} seconds."
             }), 429
 
+        auth_epoch_before = current_auth_epoch()
         if verify_pin(pin):
+            auth_epoch_after = current_auth_epoch()
+            if auth_epoch_before != auth_epoch_after:
+                log_audit(
+                    "login", status="blocked",
+                    details={"reason": "pin_changed_during_verification"}
+                )
+                return jsonify({
+                    "success": False,
+                    "message": "PIN changed during login. Please try again."
+                }), 409
+
             clear_login_attempts()
             session.clear()
             session_id = shared_conversation_id()
-            server_token = create_server_session(session_id)
+            server_token = create_server_session(
+                session_id, expected_auth_epoch=auth_epoch_after
+            )
             session.permanent = True
             session["jarvis_authenticated"] = True
             session["jarvis_session_id"] = session_id
@@ -854,6 +902,16 @@ def auth_login():
         record_failed_login()
         log_audit("login", status="failed", details={"reason": "incorrect_pin"})
         return jsonify({"success": False, "message": "Incorrect PIN."}), 401
+
+    except AuthenticationStateChanged:
+        log_audit(
+            "login", status="blocked",
+            details={"reason": "pin_changed_during_session_creation"}
+        )
+        return jsonify({
+            "success": False,
+            "message": "PIN changed during login. Please try again."
+        }), 409
 
     except Exception:
         print("Login verification failed.")
