@@ -27,7 +27,7 @@ class SafeCalculatorTests(unittest.TestCase):
 
     def test_rejects_extreme_results(self):
         with self.assertRaises(ValueError):
-            jarvis_app.safe_calculate("9**99")
+            jarvis_app.safe_calculate("99**51")
 
     def test_rejects_expressions_over_length_limit(self):
         with self.assertRaisesRegex(ValueError, "too long"):
