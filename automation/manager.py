@@ -90,7 +90,7 @@ class AutomationManager:
         ).fetchone()
         return row is not None
 
-    def claim_due_tasks(self, now=None):
+    def claim_due_tasks(self, now=None, enqueue_push=False):
         """Claim due tasks once; recurring tasks advance to their next date.
 
         This is intentionally invoked by an authenticated active client. On
@@ -112,6 +112,23 @@ class AutomationManager:
         claimed = []
         for row in rows:
             recurrence = row["recurrence"]
+            if enqueue_push:
+                import hashlib
+                delivery_id = hashlib.sha256(
+                    f'{row["task_id"]}:{int(row["due_at"])}'.encode("utf-8")
+                ).hexdigest()
+                self.db.execute(
+                    """
+                    INSERT OR IGNORE INTO jarvis_automation_deliveries
+                        (delivery_id, task_id, title, due_at, status,
+                         attempts, lease_until, created_at, sent_at, last_error)
+                    VALUES (?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, NULL)
+                    """,
+                    (
+                        delivery_id, row["task_id"], row["title"],
+                        int(row["due_at"]), now,
+                    ),
+                )
             if recurrence in {"daily", "weekly"}:
                 interval = 86400 if recurrence == "daily" else 604800
                 next_due = int(row["due_at"]) + interval
