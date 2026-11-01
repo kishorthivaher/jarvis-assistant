@@ -52,7 +52,7 @@ class EmailSafetyTests(unittest.TestCase):
     @patch("tools.email.requests.post")
     def test_subject_header_injection_is_rejected(self, mock_post):
         result = send_email(
-            "test@example.com", "Hello\\nBcc: victim@example.com",
+            "test@example.com", "Hello\nBcc: victim@example.com",
             "Hello Boss", approved=True
         )
         self.assertFalse(result["success"])
