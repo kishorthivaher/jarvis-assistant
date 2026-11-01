@@ -54,6 +54,60 @@
       const state = document.createElement('span');
       state.className = 'device-state ' + (online ? 'online' : 'offline');
       state.textContent = online ? 'ONLINE' : 'OFFLINE';
+      const permissionsButton = document.createElement('button');
+      permissionsButton.type = 'button';
+      permissionsButton.className = 'device-permissions-toggle';
+      permissionsButton.textContent = 'Permissions';
+      const permissionPanel = document.createElement('div');
+      permissionPanel.className = 'device-permissions';
+      permissionPanel.hidden = true;
+      let permissionsLoaded = false;
+      permissionsButton.addEventListener('click', async () => {
+        permissionPanel.hidden = !permissionPanel.hidden;
+        if (permissionPanel.hidden || permissionsLoaded) return;
+        permissionsButton.disabled = true;
+        permissionPanel.textContent = 'Loading permission settings…';
+        try {
+          const data = await api('/api/devices/' + encodeURIComponent(device.device_id) + '/permissions');
+          permissionPanel.replaceChildren();
+          const heading = document.createElement('strong');
+          heading.textContent = 'Allowed capabilities — ' + String(data.platform).toUpperCase();
+          permissionPanel.appendChild(heading);
+          (data.available_actions || []).forEach(action => {
+            const label = document.createElement('label');
+            label.className = 'device-permission-row';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = Boolean(data.permissions && data.permissions[action]);
+            checkbox.addEventListener('change', async () => {
+              checkbox.disabled = true;
+              try {
+                await api('/api/devices/' + encodeURIComponent(device.device_id) + '/permissions', {
+                  method: 'PUT',
+                  body: JSON.stringify({permissions: {[action]: checkbox.checked}})
+                });
+                setStatus('Saved permission: ' + action);
+              } catch (error) {
+                checkbox.checked = !checkbox.checked;
+                setStatus(error.message, true);
+              } finally { checkbox.disabled = false; }
+            });
+            const name = document.createElement('span');
+            name.textContent = action;
+            label.append(checkbox, name);
+            permissionPanel.appendChild(label);
+          });
+          const note = document.createElement('p');
+          note.className = 'device-permission-note';
+          note.textContent = 'These are capability grants only. Remote execution stays disabled until the secure agent relay is completed.';
+          permissionPanel.appendChild(note);
+          permissionsLoaded = true;
+        } catch (error) {
+          permissionPanel.textContent = error.message;
+          setStatus(error.message, true);
+        } finally { permissionsButton.disabled = false; }
+      });
+
       const revoke = document.createElement('button');
       revoke.type = 'button'; revoke.className = 'device-revoke'; revoke.textContent = 'Revoke';
       revoke.addEventListener('click', async () => {
@@ -64,7 +118,9 @@
           setStatus('Device access revoked.'); await loadDevices();
         } catch (error) { setStatus(error.message, true); revoke.disabled = false; }
       });
-      actions.append(state, revoke); card.append(main, actions); list.appendChild(card);
+      actions.append(state, permissionsButton, revoke);
+      card.append(main, actions, permissionPanel);
+      list.appendChild(card);
     });
   }
   async function loadDevices() {
