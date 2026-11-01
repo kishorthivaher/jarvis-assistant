@@ -26,7 +26,8 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |
 | GET | `/api/devices/{device_id}/commands` | Owner views recent operation requests and their approval/execution status |
 | POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
-| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |\n| POST | `/api/devices/{device_id}/commands/{command_id}/cancel` | Owner cancels an unclaimed pending/queued request; claimed operations cannot be forcibly stopped |
+| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked 
+| POST | `/api/devices/{device_id}/commands/{command_id}/cancel` | Owner cancels an unclaimed pending/queued request; claimed operations cannot be forcibly stopped |
 | POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |
 | POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
 | GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
