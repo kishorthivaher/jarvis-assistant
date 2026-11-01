@@ -31,6 +31,7 @@ from memory.history import JarvisConversationHistory
 from core.orchestrator import JarvisOrchestrator
 from core.planner import JarvisPlanner
 from automation.manager import AutomationManager
+from automation.commands import parse_reminder_command
 
 
 # =========================================================
@@ -1487,6 +1488,45 @@ def local_command(message):
     return None
 
 
+def reminder_command(message):
+    """Create a reminder for supported natural-language relative-time commands."""
+    parsed = parse_reminder_command(message)
+    if parsed is None:
+        return None
+    if parsed.get("needs_time"):
+        return (
+            "Boss, eppo reminder venum? "
+            "Example: '2 nimidathula drink water reminder kodu.'"
+        )
+    if parsed.get("needs_title"):
+        return "Boss, enna reminder venum-nu sollunga. Example: '2 minutes-la drink water.'"
+
+    try:
+        due_at = current_time() + parsed["delay"]
+        task = AutomationManager(get_db()).create_task(
+            parsed["title"],
+            due_at.isoformat(),
+            "none",
+        )
+        log_audit(
+            "automation_task_create",
+            target=task["task_id"],
+            status="success",
+            details={"source": "natural_language_chat"},
+        )
+    except Exception as error:
+        print("Natural-language reminder failed:", type(error).__name__)
+        log_audit("automation_task_create", status="failed")
+        return "Sorry Boss, reminder save panna mudiyala. Konjam neram kazhichu try pannunga."
+
+    due_label = due_at.strftime("%I:%M %p")
+    return (
+        f"Okay Boss! Reminder set panniten: {task['title']} — "
+        f"innum {parsed['delay']} kazhichu, around {due_label} IST. "
+        "Reminder alert varanum-na JARVIS dashboard open-a irukkanum."
+    )
+
+
 # =========================================================
 # API USAGE TRACKING
 # =========================================================
@@ -1937,7 +1977,13 @@ def chat():
         save_message(session_id, "assistant", local_reply)
         return jsonify({"reply": local_reply})
 
-    # 5. Groq AI.
+    # 5. Deterministic reminder commands run before the general AI fallback.
+    reminder_reply = reminder_command(user_message)
+    if reminder_reply:
+        save_message(session_id, "assistant", reminder_reply)
+        return jsonify({"reply": reminder_reply})
+
+    # 6. Groq AI.
     try:
         reply = run_chat_orchestrator(user_message, session_id)
         save_message(session_id, "assistant", reply)
