@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 
@@ -35,6 +36,8 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             PendingAction("Set reminder?", "Notify you in $delayLabel:\n\n$message")
         class FilePicker(val mimeType: String, val label: String) :
             PendingAction("Find $label?", "Open Android's file picker so you can choose a $label. JARVIS will only access the item you select.")
+        class DeletePhoto :
+            PendingAction("Choose a photo to delete?", "Select one photo in your gallery. Android will show its own final deletion confirmation; nothing is deleted unless you approve it.")
     }
 
     @JavascriptInterface
@@ -106,6 +109,10 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             }
         }
 
+        if (Regex("""(?:delete|remove|erase)\s+(?:my\s+)?(?:photos?|images?|pictures?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            return PendingAction.DeletePhoto
+        }
+
         val fileMatch = Regex(
             """(?:find|search|open|show|browse|locate|get)\s+(?:my\s+)?(?:.*?\s+)?(photos?|images?|pictures?|videos?|pdfs?|documents?|files?)\b""",
             RegexOption.IGNORE_CASE
@@ -158,6 +165,17 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             scheduleReminderOrRequestPermission(action)
             return
         }
+        if (action is PendingAction.DeletePhoto) {
+            try {
+                val picker = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                    type = "image/*"
+                }
+                activity.startActivityForResult(picker, REQUEST_DELETE_PHOTO)
+            } catch (_: Exception) {
+                Toast.makeText(activity, "Could not open the photo gallery.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (action is PendingAction.FilePicker) {
             try {
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -182,7 +200,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS alarm")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             }
-            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker -> return
+            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker, is PendingAction.DeletePhoto -> return
             is PendingAction.Timer -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, action.seconds)
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS timer")
@@ -231,6 +249,40 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_DELETE_PHOTO && resultCode == Activity.RESULT_OK) {
+            val selectedPhoto = data?.data ?: return
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val deleteRequest = MediaStore.createDeleteRequest(
+                        activity.contentResolver,
+                        listOf(selectedPhoto)
+                    )
+                    activity.startIntentSenderForResult(
+                        deleteRequest.intentSender,
+                        REQUEST_DELETE_PHOTO_CONFIRM,
+                        null,
+                        0,
+                        0,
+                        0
+                    )
+                } else {
+                    val deleteIntent = Intent(Intent.ACTION_DELETE, selectedPhoto).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }
+                    activity.startActivityForResult(deleteIntent, REQUEST_DELETE_PHOTO_CONFIRM)
+                }
+            } catch (_: android.content.IntentSender.SendIntentException) {
+                Toast.makeText(activity, "Could not request Android deletion approval.", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                Toast.makeText(activity, "Could not prepare photo deletion.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode == REQUEST_DELETE_PHOTO_CONFIRM) {
+            val message = if (resultCode == Activity.RESULT_OK) "Android confirmed the photo deletion." else "Photo deletion was cancelled."
+            Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == REQUEST_PICK_FILE && resultCode == Activity.RESULT_OK) {
             val selectedUri = data?.data ?: return
             try {
@@ -269,5 +321,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         private const val REQUEST_PICK_CONTACT = 7412
         private const val REQUEST_POST_NOTIFICATIONS = 7413
         private const val REQUEST_PICK_FILE = 7414
+        private const val REQUEST_DELETE_PHOTO = 7415
+        private const val REQUEST_DELETE_PHOTO_CONFIRM = 7416
     }
 }
