@@ -49,7 +49,7 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has secure pairing/heartbeat bootstrap using Windows Credential Manager, synchronizes its own capability grants, and includes a gated command poll/execute/ack path backed by a constrained local executor. Remote execution requires three separate opt-ins and remains disabled by default. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The Windows claim-lease recovery and owner cancellation milestones are implemented. Physical Windows/Android end-to-end tests remain pending. Android native pairing, foreground 60-second heartbeat/permission sync, and WorkManager background sync (15-minute minimum interval, OS-scheduled) are integrated; Android remote command polling/execution and physical-device validation remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has secure pairing/heartbeat bootstrap using Windows Credential Manager, synchronizes its own capability grants, and includes a gated command poll/execute/ack path backed by a constrained local executor. Remote execution requires three separate opt-ins and remains disabled by default. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The Windows claim-lease recovery and owner cancellation milestones are implemented. Physical Windows/Android end-to-end tests remain pending. Android native pairing, foreground/background heartbeat and permission sync, and foreground-only opt-in read-only operations (`device.status`, `apps.list`) are integrated; physical-device validation remains pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
 
 
 ## Progress snapshot (2026-11-01)
@@ -57,7 +57,7 @@ The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboar
 | Workstream | Status | Implemented |
 | --- | --- | --- |
 | Windows device agent | In progress | Secure pairing, Credential Manager token storage, throttled heartbeat, permission sync, opt-in command polling, and constrained local executor for status/list/three fixed app launches; remote execution remains off by default pending device tests |
-| Android device agent | In progress | Native Kotlin pairing UI, AES-GCM token encryption with Android Keystore, foreground 60-second sync, and network-aware WorkManager background sync; no Android remote execution yet |
+| Android device agent | In progress | Native Kotlin pairing UI, AES-GCM token encryption with Android Keystore, foreground/background sync, and compile-time gated foreground read-only operations; physical-device tests pending |
 | Website paired-device management | Initial implementation complete | Pairing code, paired-device list/status, revoke, per-device permission controls |
 | Permission-based remote operations | In progress | Allowlist validation, persisted grants, separate owner approval, 120-second expiry, 90-second claim leases, stale-claim failure recovery, owner cancellation, and constrained Windows executor; remote execution remains default-off |
 | Real-device end-to-end testing | Pending | No physical Windows/Android device test completed |
@@ -138,3 +138,12 @@ This improves stuck-command recovery and avoids unsafe automatic retries. It doe
 - The existing foreground sync remains 60 seconds while the Activity is resumed.
 - The worker only sends authenticated heartbeat and fetches the paired device's own permission snapshot. It does not poll for commands or execute operations.
 - If the stored credential is revoked (HTTP 401), the Android credential store clears it; the next worker run exits without authenticated work until the device is paired again.
+
+
+## Android operation safety boundary
+
+- Website Operations supports Android `device.status` and `apps.list` only; both still require an explicit owner approval and an enabled per-device grant.
+- Android command polling is foreground-only. The periodic WorkManager worker never polls commands.
+- The APK's local execution opt-in defaults to false. A controlled development build must explicitly set `-PjarvisAndroidRemoteExecution=true`; server relay/executor feature flags must also be enabled separately.
+- The Android executor rechecks the permission snapshot immediately before acting, validates command ID, expiry, 90-second lease, and empty structured arguments, and acknowledges bounded results.
+- The only Android operations implemented are read-only device metadata and visible launcher-app names. No app launching, shell execution, file access, notifications, contacts, media controls, volume changes, or power actions are remotely executed.
