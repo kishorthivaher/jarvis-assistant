@@ -127,67 +127,69 @@
             api('/api/devices/' + encodeURIComponent(device.device_id) + '/permissions'),
             api('/api/devices/' + encodeURIComponent(device.device_id) + '/commands')
           ]);
-          if (permissionData.platform !== 'windows') {
-            const pending = document.createElement('p');
-            pending.className = 'device-permission-note';
-            pending.textContent = 'Android command agent integration is still in development. You can manage its permissions here.';
-            operationsPanel.appendChild(pending);
+          const supported = permissionData.platform === 'android'
+            ? ['device.status', 'apps.list']
+            : ['device.status', 'apps.list', 'apps.launch'];
+          const granted = supported.filter(action =>
+            (permissionData.available_actions || []).includes(action) &&
+            permissionData.permissions && permissionData.permissions[action] === true
+          );
+          if (!granted.length) {
+            const note = document.createElement('p');
+            note.className = 'device-permission-note';
+            note.textContent = 'Grant at least one supported ' +
+              String(permissionData.platform).toUpperCase() +
+              ' capability in Permissions before requesting an operation.';
+            operationsPanel.appendChild(note);
           } else {
-            const supported = ['device.status', 'apps.list', 'apps.launch'];
-            const granted = supported.filter(action =>
-              (permissionData.available_actions || []).includes(action) &&
-              permissionData.permissions && permissionData.permissions[action] === true
-            );
-            if (!granted.length) {
-              const note = document.createElement('p');
-              note.className = 'device-permission-note';
-              note.textContent = 'Grant at least one supported Windows capability in Permissions before requesting an operation.';
-              operationsPanel.appendChild(note);
-            } else {
-              const form = document.createElement('form');
-              form.className = 'device-operation-form';
-              const actionSelect = document.createElement('select');
-              actionSelect.setAttribute('aria-label', 'Operation');
-              granted.forEach(action => {
-                const option = document.createElement('option');
-                option.value = action;
-                option.textContent = action;
-                actionSelect.appendChild(option);
-              });
-              const appSelect = document.createElement('select');
-              appSelect.setAttribute('aria-label', 'Allowed app');
-              [['notepad', 'Notepad'], ['calculator', 'Calculator'], ['paint', 'Paint']].forEach(([id, label]) => {
-                const option = document.createElement('option');
-                option.value = id;
-                option.textContent = label;
-                appSelect.appendChild(option);
-              });
-              const syncAppVisibility = () => { appSelect.hidden = actionSelect.value !== 'apps.launch'; };
-              actionSelect.addEventListener('change', syncAppVisibility);
-              syncAppVisibility();
-              const request = document.createElement('button');
-              request.type = 'submit';
-              request.textContent = 'Request owner approval';
-              form.append(actionSelect, appSelect, request);
-              form.addEventListener('submit', async event => {
-                event.preventDefault();
-                request.disabled = true;
-                const action = actionSelect.value;
-                const argumentsValue = action === 'apps.launch' ? {app_id: appSelect.value} : {};
-                try {
-                  const result = await api('/api/devices/' + encodeURIComponent(device.device_id) + '/commands', {
-                    method: 'POST',
-                    body: JSON.stringify({action, arguments: argumentsValue})
-                  });
-                  setStatus('Operation request created. Approve it below within two minutes.');
-                  await loadOperations();
-                } catch (error) {
-                  setStatus(error.message, true);
-                  request.disabled = false;
-                }
-              });
-              operationsPanel.appendChild(form);
-            }
+            const form = document.createElement('form');
+            form.className = 'device-operation-form';
+            const actionSelect = document.createElement('select');
+            actionSelect.setAttribute('aria-label', 'Operation');
+            granted.forEach(action => {
+              const option = document.createElement('option');
+              option.value = action;
+              option.textContent = action;
+              actionSelect.appendChild(option);
+            });
+            const appSelect = document.createElement('select');
+            appSelect.setAttribute('aria-label', 'Allowed app');
+            [['notepad', 'Notepad'], ['calculator', 'Calculator'], ['paint', 'Paint']].forEach(([id, label]) => {
+              const option = document.createElement('option');
+              option.value = id;
+              option.textContent = label;
+              appSelect.appendChild(option);
+            });
+            const hasAppLaunch = granted.includes('apps.launch');
+            const syncAppVisibility = () => {
+              appSelect.hidden = !hasAppLaunch || actionSelect.value !== 'apps.launch';
+            };
+            actionSelect.addEventListener('change', syncAppVisibility);
+            syncAppVisibility();
+            const request = document.createElement('button');
+            request.type = 'submit';
+            request.textContent = 'Request owner approval';
+            form.appendChild(actionSelect);
+            if (hasAppLaunch) form.appendChild(appSelect);
+            form.appendChild(request);
+            form.addEventListener('submit', async event => {
+              event.preventDefault();
+              request.disabled = true;
+              const action = actionSelect.value;
+              const argumentsValue = action === 'apps.launch' ? {app_id: appSelect.value} : {};
+              try {
+                await api('/api/devices/' + encodeURIComponent(device.device_id) + '/commands', {
+                  method: 'POST',
+                  body: JSON.stringify({action, arguments: argumentsValue})
+                });
+                setStatus('Operation request created. Approve it below within two minutes.');
+                await loadOperations();
+              } catch (error) {
+                setStatus(error.message, true);
+                request.disabled = false;
+              }
+            });
+            operationsPanel.appendChild(form);
           }
 
           const historyHeading = document.createElement('strong');
