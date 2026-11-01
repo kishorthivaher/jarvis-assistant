@@ -402,6 +402,28 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertNotIn("jarvis_authenticated", login_session)
             self.assertNotIn("jarvis_server_token", login_session)
 
+    def test_dashboard_loads_external_frontend_assets(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('/static/css/jarvis.css', page)
+        self.assertIn('/static/js/jarvis.js', page)
+        self.assertNotIn("<style", page.lower())
+        self.assertNotIn("<script>", page.lower())
+
+        css_response = self.client.get("/static/css/jarvis.css")
+        js_response = self.client.get("/static/js/jarvis.js")
+        self.assertEqual(css_response.status_code, 200)
+        self.assertEqual(js_response.status_code, 200)
+        self.assertIn("color-scheme", css_response.get_data(as_text=True))
+        self.assertIn("INITIAL DASHBOARD AND CONVERSATION LOAD", js_response.get_data(as_text=True))
+
+    def test_frontend_assets_require_no_inline_event_handlers(self):
+        response = self.client.get("/")
+        page = response.get_data(as_text=True).lower()
+        self.assertNotRegex(page, r"\\son[a-z]+\\s*=")
+        self.assertNotRegex(page, r"\\sstyle\\s*=")
+
     def test_history_route_returns_shared_conversation_in_chronological_order(self):
         expected = [
             {"role": "user", "content": "Hello"},
