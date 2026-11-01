@@ -9,7 +9,8 @@ The additive schema is created by `init_db()` and documented in `schema.sql`. De
 - One Android **owner mobile** slot, excluded from the two additional-device slots.
 - One **temporary** non-owner device slot. The owner selects 1–720 hours; the server expires and rejects the token after that deadline.
 - One **permanent** non-owner device slot. It remains active until the owner revokes it.
-- A five-minute, one-use pairing code is generated only after the authenticated owner confirms the selected device type and session. The pairing code is restricted to the chosen platform.
+- The authenticated website session can bootstrap only one Android owner-mobile slot. After it is paired, additional Windows/Android pairing codes are accepted only from that owner's bearer token via `/api/device-agent/pairing`; the website endpoint rejects additional-device requests.
+- The owner mobile chooses Temporary (1–720 hours) or Permanent access and the target platform. A five-minute, one-use pairing code is restricted to the chosen platform.
 - All agent endpoints reject revoked or expired device tokens regardless of network/IP address. Pairing rate limits remain in place as an additional defense.
 
 The schema defines:
@@ -26,7 +27,8 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| POST | `/api/devices/pairing` | Authenticated owner confirms an Android owner-mobile, temporary (1–720 hours), or permanent session and creates a platform-restricted five-minute code (same-origin protected) |
+| POST | `/api/devices/pairing` | Authenticated website session bootstraps the one Android owner-mobile slot only (same-origin protected) |
+| POST | `/api/device-agent/pairing` | Active owner-mobile bearer token approves a platform-restricted temporary/permanent device pairing code |
 | POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; trusted-client-IP 10-attempt/10-minute limit |
 | GET | `/api/devices` | Authenticated owner lists active paired devices |
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
