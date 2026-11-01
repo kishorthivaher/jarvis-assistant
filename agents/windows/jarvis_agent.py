@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 import keyring
 import requests
 
+from agents.windows.executor import execute_operation
+
 SERVICE_PREFIX = "JARVIS Device Agent"
 HEARTBEAT_SECONDS = 60
 REQUEST_TIMEOUT = 15
@@ -99,6 +101,76 @@ def sync_permissions(session, base_url):
     return permissions
 
 
+def remote_execution_opted_in():
+    return os.environ.get("JARVIS_ENABLE_REMOTE_EXECUTION", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
+def poll_and_execute_one(session, base_url, permissions):
+    """Claim at most one approved operation and execute only the local allowlist."""
+    response = session.post(
+        base_url + "/api/device-agent/commands/claim",
+        json={},
+        timeout=REQUEST_TIMEOUT,
+    )
+    if response.status_code == 503:
+        print("Remote command relay is disabled on the JARVIS server.")
+        return
+    if response.status_code == 401:
+        raise RuntimeError("Device access was revoked or the token is invalid.")
+    response.raise_for_status()
+    body = response.json()
+    if not body.get("success") or body.get("command") is None:
+        return
+    if body.get("execution_enabled") is not True:
+        print("Received a command while execution was disabled; refusing to run it.")
+        return
+
+    command = body["command"]
+    command_id = command.get("command_id")
+    action = command.get("action")
+    arguments = command.get("arguments")
+    expires_at = command.get("expires_at")
+    if (
+        not isinstance(command_id, str)
+        or not command_id
+        or not isinstance(action, str)
+        or not isinstance(arguments, dict)
+        or type(expires_at) is not int
+        or expires_at <= int(time.time())
+    ):
+        print("Received malformed or expired command; refusing to execute.")
+        return
+
+    if permissions.get(action) is not True:
+        result = {"ok": False, "code": "permission_not_granted"}
+    else:
+        try:
+            result = execute_operation(action, arguments)
+        except Exception:
+            result = {"ok": False, "code": "local_executor_error"}
+
+    ok = result.get("ok") is True
+    result_code = result.get("code", "operation_failed")
+    if not isinstance(result_code, str):
+        result_code = "operation_failed"
+    result_code = "".join(ch for ch in result_code.lower() if ch.isalnum() or ch == "_")[:40]
+    ack = session.post(
+        base_url + "/api/device-agent/commands/" + command_id + "/ack",
+        json={
+            "status": "completed" if ok else "failed",
+            "result_code": result_code or "operation_failed",
+            "result_summary": result_code[:500],
+        },
+        timeout=REQUEST_TIMEOUT,
+    )
+    if ack.status_code == 401:
+        raise RuntimeError("Device access was revoked before command acknowledgement.")
+    ack.raise_for_status()
+    print("Remote operation:", result_code, "(", "completed" if ok else "failed", ")")
+
+
 def run_agent(base_url):
     require_windows_credential_store()
     service = credential_service(base_url)
@@ -118,7 +190,9 @@ def run_agent(base_url):
             if response.status_code == 401:
                 raise RuntimeError("Device access was revoked or the token is invalid.")
             response.raise_for_status()
-            sync_permissions(session, base_url)
+            permissions = sync_permissions(session, base_url)
+            if remote_execution_opted_in():
+                poll_and_execute_one(session, base_url, permissions)
             print("Heartbeat OK:", time.strftime("%H:%M:%S"))
         except requests.RequestException as error:
             print("JARVIS connection unavailable:", type(error).__name__)
