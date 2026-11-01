@@ -2528,8 +2528,9 @@ def get_device_permissions(device_id):
         """
         SELECT platform FROM jarvis_devices
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
-        [device_id, _device_owner_id()],
+        [device_id, _device_owner_id(), unix_time()],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device not found."}), 404
@@ -2644,8 +2645,9 @@ def list_device_commands(device_id):
         """
         SELECT device_id FROM jarvis_devices
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
-        [device_id, _device_owner_id()],
+        [device_id, _device_owner_id(), unix_time()],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device not found."}), 404
@@ -2748,8 +2750,9 @@ def approve_device_command(device_id, command_id):
         JOIN jarvis_devices d ON d.device_id = c.device_id
         WHERE c.command_id = ? AND c.device_id = ? AND d.owner_id = ?
           AND d.revoked_at IS NULL
+          AND (d.session_expires_at IS NULL OR d.session_expires_at > ?)
         """,
-        [command_id, device_id, _device_owner_id()],
+        [command_id, device_id, _device_owner_id(), now],
     ).fetchone()
     if not command:
         return jsonify({"success": False, "error": "Command not found."}), 404
@@ -2812,10 +2815,11 @@ def cancel_device_command(device_id, command_id):
               SELECT 1 FROM jarvis_devices
               WHERE jarvis_devices.device_id = jarvis_device_commands.device_id
                 AND owner_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
           )
         RETURNING action
         """,
-        [now, command_id, device_id, _device_owner_id()],
+        [now, command_id, device_id, _device_owner_id(), now],
     ).fetchone()
     if not cancelled:
         owned = db.execute(
@@ -2824,8 +2828,9 @@ def cancel_device_command(device_id, command_id):
             JOIN jarvis_devices d ON d.device_id = c.device_id
             WHERE c.command_id = ? AND c.device_id = ?
               AND d.owner_id = ? AND d.revoked_at IS NULL
+              AND (d.session_expires_at IS NULL OR d.session_expires_at > ?)
             """,
-            [command_id, device_id, _device_owner_id()],
+            [command_id, device_id, _device_owner_id(), now],
         ).fetchone()
         if not owned:
             return jsonify({"success": False, "error": "Command not found."}), 404
