@@ -1,7 +1,8 @@
-/* Shared device-independent JARVIS voice playback. */
+/* JARVIS voice playback with server neural audio and browser speech fallback. */
 (function () {
   let activeAudio = null;
   let activeUrl = null;
+  let activeUtterance = null;
 
   function stop() {
     if (activeAudio) {
@@ -13,22 +14,50 @@
       URL.revokeObjectURL(activeUrl);
       activeUrl = null;
     }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    activeUtterance = null;
+  }
+
+  function browserSpeak(text, callbacks, reason) {
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      callbacks.onError?.(reason || 'Voice playback is unavailable in this browser.');
+      return false;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    const tamil = /[\u0B80-\u0BFF]/.test(text);
+    utterance.lang = tamil ? 'ta-IN' : 'en-IN';
+    const voices = window.speechSynthesis.getVoices();
+    const preferred = voices.find(voice => voice.lang && voice.lang.toLowerCase().startsWith(tamil ? 'ta' : 'en-in'))
+      || voices.find(voice => voice.lang && voice.lang.toLowerCase().startsWith(tamil ? 'ta' : 'en'));
+    if (preferred) utterance.voice = preferred;
+    utterance.onstart = () => callbacks.onStart?.();
+    utterance.onend = () => {
+      activeUtterance = null;
+      callbacks.onEnd?.();
+    };
+    utterance.onerror = event => {
+      activeUtterance = null;
+      callbacks.onError?.('Browser voice playback failed (' + (event.error || 'unknown') + ').');
+    };
+    activeUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+    return true;
   }
 
   async function speak(text, callbacks = {}) {
     if (typeof text !== 'string' || !text.trim()) return false;
     stop();
-    if (callbacks.onStart) callbacks.onStart();
+    const cleanText = text.trim().slice(0, 4000);
     try {
       const response = await fetch('/api/voice/speak', {
         method: 'POST',
         credentials: 'same-origin',
         headers: {'Content-Type': 'application/json'},
         cache: 'no-store',
-        body: JSON.stringify({text: text.slice(0, 4000)})
+        body: JSON.stringify({text: cleanText})
       });
       if (!response.ok) {
-        let message = 'JARVIS voice service is unavailable.';
+        let message = 'JARVIS neural voice service is unavailable.';
         try {
           const data = await response.json();
           message = data.error || message;
@@ -41,26 +70,31 @@
       }
       activeUrl = URL.createObjectURL(blob);
       activeAudio = new Audio(activeUrl);
+      activeAudio.onplay = () => callbacks.onStart?.();
       activeAudio.onended = () => {
         stop();
-        if (callbacks.onEnd) callbacks.onEnd();
+        callbacks.onEnd?.();
       };
       activeAudio.onerror = () => {
         stop();
-        if (callbacks.onError) callbacks.onError('Audio playback failed.');
+        browserSpeak(cleanText, callbacks, 'Audio playback failed.');
       };
       await activeAudio.play();
       return true;
     } catch (error) {
       stop();
-      if (callbacks.onError) callbacks.onError(error.message || 'Voice playback failed.');
-      return false;
+      const fallbackStarted = browserSpeak(cleanText, callbacks, error.message || 'Voice playback failed.');
+      if (!fallbackStarted) return false;
+      return true;
     }
   }
 
   window.JarvisVoice = {
     speak,
     stop,
-    isSpeaking: () => Boolean(activeAudio && !activeAudio.paused && !activeAudio.ended)
+    isSpeaking: () => Boolean(
+      (activeAudio && !activeAudio.paused && !activeAudio.ended) ||
+      (activeUtterance && 'speechSynthesis' in window && window.speechSynthesis.speaking)
+    )
   };
 })();
