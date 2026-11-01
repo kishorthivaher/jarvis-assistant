@@ -87,6 +87,34 @@ class DeviceControlSchemaTests(unittest.TestCase):
         )
 
 
+    def test_device_command_schema_requires_valid_state_and_device(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-command", "owner", "Windows PC", "windows", "hash-c", now),
+        )
+        self.db.execute(
+            """INSERT INTO jarvis_device_commands
+               (command_id, device_id, action, arguments_json, status, created_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("cmd-1", "d-command", "device.status", "{}", "pending_approval", now, now + 120),
+        )
+        row = self.db.execute(
+            "SELECT status, expires_at FROM jarvis_device_commands WHERE command_id = ?",
+            ("cmd-1",),
+        ).fetchone()
+        self.assertEqual(row["status"], "pending_approval")
+        self.assertEqual(row["expires_at"], now + 120)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO jarvis_device_commands
+                   (command_id, device_id, action, arguments_json, status, created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                ("cmd-2", "d-command", "device.status", "{}", "running", now, now + 120),
+            )
+
     def test_heartbeat_throttle_schema_is_per_device(self):
         now = int(time.time())
         self.db.execute(
