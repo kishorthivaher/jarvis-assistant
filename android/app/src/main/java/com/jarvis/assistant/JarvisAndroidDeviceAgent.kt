@@ -138,9 +138,13 @@ class JarvisAndroidDeviceAgent(context: Context) {
         val command = claimBody.optJSONObject("command") ?: return
         val commandId = command.optString("command_id")
         val action = command.optString("action")
-        val expiresAt = command.optLong("expires_at", 0L)
-        val leaseExpiresAt = command.optLong("lease_expires_at", 0L)
-        val arguments = command.optJSONObject("arguments") ?: JSONObject()
+        val expiresValue = command.opt("expires_at")
+        val leaseValue = command.opt("lease_expires_at")
+        val rawArguments = command.opt("arguments")
+        if (expiresValue !is Number || leaseValue !is Number || rawArguments !is JSONObject) return
+        val expiresAt = expiresValue.toLong()
+        val leaseExpiresAt = leaseValue.toLong()
+        val arguments = rawArguments
         val now = System.currentTimeMillis() / 1000L
         if (!Regex("^[A-Za-z0-9_-]{20,100}$").matches(commandId) ||
             expiresAt <= now || leaseExpiresAt <= now || arguments.length() != 0
@@ -153,6 +157,9 @@ class JarvisAndroidDeviceAgent(context: Context) {
             .get()
             .build()
         val permissionBody = executeAuthenticated(permissionsRequest)
+        if (permissionBody.optString("platform") != "android" ||
+            permissionBody.optString("device_id") != credential.deviceId
+        ) throw IOException("JARVIS returned a permission snapshot for a different device.")
         val freshPermissions = permissionBody.optJSONObject("permissions") ?: JSONObject()
         val result = when {
             !permissionBody.optBoolean("success") ->
