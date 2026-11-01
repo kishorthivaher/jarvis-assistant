@@ -1523,13 +1523,11 @@ def reminder_command(message):
     parsed = parse_reminder_command(message)
     if parsed is None:
         return None
-    if parsed.get("needs_time"):
-        return (
-            "Boss, eppo reminder venum? "
-            "Example: '2 nimidathula drink water reminder kodu.'"
-        )
-    if parsed.get("needs_title"):
-        return "Boss, enna reminder venum-nu sollunga. Example: '2 minutes-la drink water.'"
+    # Let the multilingual Groq conversation understand absolute dates,
+    # context-dependent titles, and informal time phrases the local parser
+    # cannot safely resolve. It will ask a clarification if details are missing.
+    if parsed.get("needs_time") or parsed.get("needs_title"):
+        return None
 
     try:
         due_at = current_time() + parsed["delay"]
