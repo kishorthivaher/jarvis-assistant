@@ -677,7 +677,12 @@ document.getElementById("loginPin").addEventListener("keydown", function(event) 
 @app.route("/login")
 def login_page():
     if session.get("jarvis_authenticated"):
-        return redirect(url_for("index"))
+        if is_server_session_valid(session.get("jarvis_server_token")):
+            return redirect(url_for("index"))
+        # A PIN reset or expired/revoked server token can leave a signed
+        # browser cookie on another device. Clear it here to avoid a
+        # /login -> / -> /login redirect loop.
+        session.clear()
     return render_template_string(LOGIN_PAGE)
 
 
