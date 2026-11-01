@@ -40,6 +40,8 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             PendingAction("Find $label?", "Open Android's file picker so you can choose a $label. JARVIS will only access the item you select.")
         class DeletePhoto :
             PendingAction("Choose a photo to delete?", "Select one photo in your gallery. Android will show its own final deletion confirmation; nothing is deleted unless you approve it.")
+        class AppLaunch(val requestedName: String) :
+            PendingAction("Open app?", "Find and open the installed app matching '$requestedName'. If more than one app matches, you can choose one.")
     }
 
     @JavascriptInterface
@@ -144,6 +146,15 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             return PendingAction.FilePicker(mimeType, label)
         }
 
+        val appMatch = Regex(
+            """(?:open|launch|start)\\s+([A-Za-z0-9][A-Za-z0-9 ._+-]{0,39})""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (appMatch != null) {
+            val requestedName = appMatch.groupValues[1].trim()
+            if (requestedName.isNotBlank()) return PendingAction.AppLaunch(requestedName)
+        }
+
         val contactMatch = Regex("""(?:call|dial|phone)\s+([A-Za-z][A-Za-z .'-]{1,59})""", RegexOption.IGNORE_CASE).find(text)
         if (contactMatch != null) {
             val name = contactMatch.groupValues[1].trim()
@@ -165,6 +176,10 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
     }
 
     private fun launch(action: PendingAction) {
+        if (action is PendingAction.AppLaunch) {
+            openInstalledApp(action.requestedName)
+            return
+        }
         if (action is PendingAction.ContactCall) {
             try {
                 activity.startActivityForResult(
@@ -227,7 +242,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS alarm")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             }
-            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker, is PendingAction.DeletePhoto, is PendingAction.Email -> return
+            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker, is PendingAction.DeletePhoto, is PendingAction.Email, is PendingAction.AppLaunch -> return
             is PendingAction.Timer -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, action.seconds)
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS timer")
@@ -239,6 +254,56 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             activity.startActivity(intent)
         } catch (_: Exception) {
             Toast.makeText(activity, "Could not open the required Android app.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openInstalledApp(requestedName: String) {
+        try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val matches = activity.packageManager.queryIntentActivities(launcherIntent, 0)
+                .mapNotNull { info ->
+                    val label = info.loadLabel(activity.packageManager)?.toString()?.trim()
+                    val packageName = info.activityInfo?.packageName
+                    if (label.isNullOrBlank() || packageName.isNullOrBlank()) null
+                    else label to packageName
+                }
+                .distinctBy { it.second }
+            val query = requestedName.lowercase().filter { it.isLetterOrDigit() }
+            val candidates = matches.filter { (label, _) ->
+                val normalized = label.lowercase().filter { it.isLetterOrDigit() }
+                normalized == query || normalized.contains(query) || query.contains(normalized)
+            }.sortedBy { (label, _) ->
+                if (label.lowercase().filter { it.isLetterOrDigit() } == query) 0 else 1
+            }
+
+            when {
+                candidates.isEmpty() -> Toast.makeText(
+                    activity, "No installed app matched '$requestedName'.", Toast.LENGTH_LONG
+                ).show()
+                candidates.size == 1 -> startSelectedApp(candidates.first().second)
+                else -> AlertDialog.Builder(activity)
+                    .setTitle("Choose an app")
+                    .setItems(candidates.map { it.first }.toTypedArray()) { _, which ->
+                        startSelectedApp(candidates[which].second)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(activity, "Could not search installed apps.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startSelectedApp(packageName: String) {
+        try {
+            val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent == null) {
+                Toast.makeText(activity, "This app cannot be launched.", Toast.LENGTH_LONG).show()
+            } else {
+                activity.startActivity(launchIntent)
+            }
+        } catch (_: Exception) {
+            Toast.makeText(activity, "Could not open the selected app.", Toast.LENGTH_LONG).show()
         }
     }
 
