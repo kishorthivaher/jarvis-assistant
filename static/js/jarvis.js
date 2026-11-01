@@ -569,7 +569,7 @@ async function checkDueAutomation() {
 async function sendMessage(text) {
   text = (text || '').trim();
   if (!text || send.disabled) return;
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (window.JarvisVoice) window.JarvisVoice.stop();
   addMessage(text, 'user');
   input.value = '';
   send.disabled = true;
@@ -751,7 +751,7 @@ if (SpeechRecognition) {
     isListening = false;
     voiceButton.textContent = '🎙 Voice';
     voiceButton.classList.remove('listening');
-    if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+    if (!window.JarvisVoice) {
       setVoiceState('JARVIS STANDING BY', false);
     }
   };
