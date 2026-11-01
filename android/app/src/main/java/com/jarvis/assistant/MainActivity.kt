@@ -205,9 +205,9 @@ class MainActivity : ComponentActivity() {
                                         showApprovalDialog = true
                                     }) { Text("Approve new device") }
                                 }
-                                if (!deviceAgent.isPaired()) {
+                                if (!currentIsOwnerMobile) {
                                     Button(onClick = { showPairDialog = true }) {
-                                        Text("Pair owner mobile")
+                                        Text(if (deviceAgent.isPaired()) "Switch to owner mobile" else "Pair owner mobile")
                                     }
                                 }
                             }
@@ -236,7 +236,13 @@ class MainActivity : ComponentActivity() {
                             title = { Text("Pair Android device") },
                             text = {
                                 Column {
-                                    Text("Create a one-time code in the JARVIS website Devices page, then enter it here.")
+                                    Text(
+                                        if (deviceAgent.isPaired()) {
+                                            "If this phone was previously paired as a regular device, revoke that old device entry in the website Devices page first. Then create the one-time Owner Mobile code and enter it here."
+                                        } else {
+                                            "Create the one-time Owner Mobile code in the JARVIS website Devices page, then enter it here."
+                                        }
+                                    )
                                     OutlinedTextField(
                                         value = pairingCode,
                                         onValueChange = { value ->
