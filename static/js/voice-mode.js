@@ -135,6 +135,9 @@
     recognition.lang = voiceInputLanguage;
     recognition.interimResults = false;
     recognition.continuous = true;
+    // Ask the browser for several recognition hypotheses. The first transcript
+    // can omit or mishear a wake phrase, especially with Indian English accents.
+    recognition.maxAlternatives = 5;
 
     recognition.onstart = () => {
       listening = true;
@@ -147,12 +150,23 @@
       for (let index = event.resultIndex || 0; index < event.results.length; index += 1) {
         const result = event.results[index];
         if (!result.isFinal) continue;
-        const transcript = result[0] && result[0].transcript ? result[0].transcript.trim() : '';
-        if (!transcript) continue;
 
-        // Show the exact words recognized by the browser so speech-recognition
-        // language/transcription issues are diagnosable from the HUD.
-        if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'HEARD: ' + transcript;
+        // Check every browser-provided hypothesis. Some speech engines omit
+        // "Hey Jarvis" from the first transcript but include it in an alternative.
+        const alternatives = [];
+        for (let option = 0; option < result.length; option += 1) {
+          const candidate = result[option] && result[option].transcript
+            ? result[option].transcript.trim() : '';
+          if (candidate && !alternatives.includes(candidate)) alternatives.push(candidate);
+        }
+        if (!alternatives.length) continue;
+
+        const transcript = alternatives[0];
+        const wakeTranscript = alternatives.find(candidate => findWakeWord(candidate));
+        const recognizedTranscript = wakeTranscript || transcript;
+
+        // Show the transcript used by the wake-word matcher in the HUD.
+        if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'HEARD: ' + recognizedTranscript;
 
         if (awaitingCommand) {
           if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'You: ' + transcript;
@@ -160,17 +174,17 @@
           return;
         }
 
-        const wake = findWakeWord(transcript);
+        const wake = findWakeWord(recognizedTranscript);
         if (!wake) {
           setStatus('LISTENING FOR WAKE WORD', 'I heard: "' + transcript.slice(0, 70) + '". Try saying “Hello Jarvis” clearly.', 'WAKE WORD NOT MATCHED');
           continue;
         }
 
-        const command = (transcript.slice(0, wake.index) + ' ' +
-          transcript.slice(wake.index + wake.length)).replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g, '').trim();
+        const command = (recognizedTranscript.slice(0, wake.index) + ' ' +
+          recognizedTranscript.slice(wake.index + wake.length)).replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g, '').trim();
 
         if (command) {
-          if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'You: ' + transcript;
+          if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'You: ' + recognizedTranscript;
           askJarvis(command);
           return;
         }
