@@ -2361,6 +2361,10 @@ def _device_command_relay_enabled():
     return env_flag("JARVIS_DEVICE_COMMAND_RELAY_ENABLED", default=False)
 
 
+def _device_executor_enabled():
+    return env_flag("JARVIS_DEVICE_EXECUTOR_ENABLED", default=False)
+
+
 def _device_from_bearer():
     authorization = request.headers.get("Authorization", "")
     if not authorization.startswith("Bearer "):
@@ -2500,8 +2504,8 @@ def approve_device_command(device_id, command_id):
 
 @app.route("/api/device-agent/commands/claim", methods=["POST"])
 def claim_device_command():
-    if not _device_command_relay_enabled():
-        return jsonify({"success": False, "error": "Device command relay is disabled."}), 503
+    if not _device_command_relay_enabled() or not _device_executor_enabled():
+        return jsonify({"success": False, "error": "Device command execution is disabled."}), 503
     device = _device_from_bearer()
     if not device:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
@@ -2517,7 +2521,7 @@ def claim_device_command():
     )
     candidate = db.execute(
         """
-        SELECT command_id, action, arguments_json
+        SELECT command_id, action, arguments_json, expires_at
         FROM jarvis_device_commands
         WHERE device_id = ? AND status = 'queued' AND expires_at > ?
         ORDER BY created_at ASC LIMIT 1
@@ -2583,9 +2587,9 @@ def claim_device_command():
             "command_id": candidate["command_id"],
             "action": candidate["action"],
             "arguments": arguments,
-            "expires_in_seconds": 120,
+            "expires_at": int(candidate["expires_at"]),
         },
-        "execution_enabled": False,
+        "execution_enabled": True,
     })
 
 
