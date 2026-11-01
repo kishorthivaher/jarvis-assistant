@@ -98,6 +98,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_login_creates_server_side_session_record(self):
         client = jarvis_app.app.test_client()
         with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
+             patch.object(jarvis_app, "current_auth_epoch", return_value=1), \
              patch.object(jarvis_app, "verify_pin", return_value=True), \
              patch.object(jarvis_app, "clear_login_attempts"), \
              patch.object(jarvis_app, "create_server_session", return_value="opaque-token") as create:
@@ -108,6 +109,20 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertTrue(login_session["jarvis_authenticated"])
             self.assertEqual(login_session["jarvis_server_token"], "opaque-token")
             self.assertEqual(login_session["jarvis_session_id"], create.call_args.args[0])
+
+    def test_login_rejects_pin_change_during_verification(self):
+        client = jarvis_app.app.test_client()
+        with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
+             patch.object(
+                 jarvis_app, "current_auth_epoch", side_effect=[1, 2]
+             ), \
+             patch.object(jarvis_app, "verify_pin", return_value=True), \
+             patch.object(jarvis_app, "clear_login_attempts"), \
+             patch.object(jarvis_app, "create_server_session") as create:
+            response = client.post("/auth/login", json={"pin": "123456"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("PIN changed", response.get_json()["message"])
+        create.assert_not_called()
 
     def test_logout_revokes_server_session_before_clearing_cookie(self):
         client = jarvis_app.app.test_client()
@@ -209,6 +224,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         db.execute.side_effect = [
             MagicMock(fetchone=MagicMock(return_value={"auth_epoch": 7})),
             MagicMock(),
+            MagicMock(fetchone=MagicMock(return_value={"auth_epoch": 7})),
         ]
         with patch.object(jarvis_app, "get_db", return_value=db), \
              patch.object(jarvis_app, "unix_time", return_value=1234), \
