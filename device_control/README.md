@@ -147,3 +147,8 @@ This improves stuck-command recovery and avoids unsafe automatic retries. It doe
 - The APK's local execution opt-in defaults to false. A controlled development build must explicitly set `-PjarvisAndroidRemoteExecution=true`; server relay/executor feature flags must also be enabled separately.
 - The Android executor rechecks the permission snapshot immediately before acting, validates command ID, expiry, 90-second lease, and empty structured arguments, and acknowledges bounded results.
 - The only Android operations implemented are read-only device metadata and visible launcher-app names. No app launching, shell execution, file access, notifications, contacts, media controls, volume changes, or power actions are remotely executed.
+
+
+## AI provider configuration
+
+The chat route supports Groq and Google Gemini. Set `AI_PROVIDER=groq` (default) or `AI_PROVIDER=gemini` to select the provider. Configure the matching `GROQ_API_KEY` or `GEMINI_API_KEY`; Gemini defaults to the stable `gemini-3.8-flash` model and can be changed with `GEMINI_MODEL`. Provider credentials remain server-side. Both providers use the existing daily request/token reservation and usage accounting. The dashboard reports the selected provider and key readiness without exposing secret values.
