@@ -23,6 +23,7 @@ android {
 
     defaultConfig {
         buildConfigField("String", "JARVIS_BASE_URL", "\"$jarvisBaseUrl\"")
+        buildConfigField("boolean", "JARVIS_ANDROID_REMOTE_EXECUTION", androidRemoteExecution.toString())
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 35
