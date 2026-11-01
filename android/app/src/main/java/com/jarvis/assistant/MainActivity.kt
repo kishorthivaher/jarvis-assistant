@@ -193,10 +193,10 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
   function showVoiceAccessOnly() {
     try {
       if (typeof window.jarvisShowView === 'function') {
-        window.jarvisShowView('voice-mode');
+        window.jarvisShowView('assistant');
       } else {
         document.querySelectorAll('.view-panel').forEach(function (panel) {
-          panel.classList.toggle('active', panel.id === 'view-voice-mode');
+          panel.classList.toggle('active', panel.id === 'view-assistant');
         });
       }
 
@@ -208,15 +208,15 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
           '.sidebar, .mobile-topbar, .topbar, .main-footer, .voice-mode-switch, .mobile-scrim { display:none !important; }',
           '.app-shell { display:block !important; min-height:100vh !important; }',
           '.main-content { width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; }',
-          '.view-panel:not(#view-voice-mode) { display:none !important; }',
-          '#view-voice-mode { display:block !important; min-height:100vh !important; }',
+          '.view-panel:not(#view-assistant) { display:none !important; }',
+          '#view-assistant { display:block !important; min-height:100vh !important; }',
           'body { margin:0 !important; overflow-x:hidden !important; }'
         ].join('');
         document.head.appendChild(style);
       }
 
       document.querySelectorAll('.view-panel').forEach(function (panel) {
-        panel.classList.toggle('active', panel.id === 'view-voice-mode');
+        panel.classList.toggle('active', panel.id === 'view-assistant');
       });
     } catch (error) {
       console.warn('JARVIS Voice Access view setup failed', error);
