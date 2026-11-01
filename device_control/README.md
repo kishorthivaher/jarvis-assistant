@@ -2,7 +2,7 @@
 
 Development branch: `feature/universal-device-control`
 
-## Current stage: pairing, owner dashboard, per-device grants, and Windows pairing/heartbeat bootstrap implemented; remote operations and Android agent pending
+## Current stage: pairing, owner dashboard, per-device grants, Windows bootstrap, and a disabled-by-default approved command-relay foundation implemented; Android agent and constrained execution pending
 
 The additive schema is created by `init_db()` and documented in `schema.sql`. It defines:
 
@@ -26,7 +26,9 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
 | PUT | `/api/devices/{device_id}/permissions` | Same-origin owner updates explicit per-device capability grants; defaults remain disabled |
 
-The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, revoke access, and manage per-device capability grants. The server persists grants in `jarvis_device_permissions`; all capabilities default to disabled. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.\n\n## Security requirements before enabling agents
+The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, revoke access, and manage per-device capability grants. The server persists grants in `jarvis_device_permissions`; all capabilities default to disabled. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.
+
+## Security requirements before enabling agents
 
 1. Pairing-code creation, command requests/approval, and device listing/revocation require the existing JARVIS server-side authenticated session.
 2. Pairing codes expire after five minutes and can be consumed once only.
@@ -53,7 +55,7 @@ The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboar
 | Permission-based remote operations | Foundation complete | Platform allowlists, strict structured-argument validation, persisted grants defaulting off, sensitive-action confirmation labels; no relay/execution yet |
 | Real-device end-to-end testing | Pending | No physical Windows/Android device test completed |
 
-Latest verified development commit before this snapshot: `192272b5ee4cc60af8f73a30d07ea7ddfab29f1c`. Latest CI run for that commit passed. Do not merge to `main` or deploy production until remote-operation security review and real-device tests pass.
+The initial pairing/heartbeat milestone was CI-verified. The latest command-relay commits are undergoing CI validation; check the Actions run for the current branch head before treating this milestone as verified. Do not merge to `main` or deploy production until remote-operation security review and real-device tests pass.
 
 
 ### Latest incremental change
@@ -75,3 +77,8 @@ Latest verified development commit before this snapshot: `192272b5ee4cc60af8f73a
 - Agent claim and acknowledgement routes require the paired device bearer token. Claim rechecks the current capability grant and atomically transitions a queued command to `claimed`; stale or revoked grants are cancelled.
 - The relay endpoints are feature-flagged and remain disabled by default (`JARVIS_DEVICE_COMMAND_RELAY_ENABLED` defaults to false). The Windows agent still does not execute remote operations. Claimed payloads are not executable until a separately reviewed, constrained agent executor is implemented.
 - Added route tests for allowlist validation, missing grants, explicit approval, and the default-off relay, plus SQLite schema tests for allowed command states.
+
+
+## Current development checkpoint
+
+The command relay is only a server-side workflow foundation. It does not remotely execute any operation. `JARVIS_DEVICE_COMMAND_RELAY_ENABLED` must remain unset/false; do not enable it until the agent has a reviewed executor, idempotent claim/lease handling, and real-device security tests. The Windows agent currently only pairs, heartbeats, and synchronizes its capability grants.
