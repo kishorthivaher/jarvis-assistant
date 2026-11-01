@@ -294,6 +294,7 @@
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         wakeEnabled = false;
         awaitingCommand = false;
+        stopPersistentMic();
         setStatus('MICROPHONE BLOCKED', 'Allow microphone access in your browser, then enable wake word again.', 'MICROPHONE ACCESS NEEDED');
       } else if (code === 'no-speech') {
         setStatus('LISTENING FOR WAKE WORD', 'Mic is on, but no clear speech was detected. Speak closer to the microphone.', 'NO SPEECH DETECTED');
@@ -354,21 +355,41 @@
   });
 
   function enableWakeWord() {
+    if (!recognition || wakeEnabled) return;
     wakeEnabled = true;
-    startPersistentMic();
     awaitingCommand = false;
     processing = false;
     lastRecognitionError = '';
-    setStatus('STARTING MICROPHONE', 'Starting the browser speech recognizer directly…', 'STARTING VOICE INPUT');
+    if (mic) {
+      mic.disabled = false;
+      mic.textContent = '◉ WAKE WORD ON · CLICK TO STOP';
+    }
+    // Both calls begin directly from the user's click so the browser can
+    // grant microphone permission under its user-activation rules.
+    startPersistentMic();
+    setStatus('STARTING MICROPHONE', 'Microphone permission is active only after your click. Keep this tab visible for wake-word listening.', 'STARTING VOICE INPUT');
     startRecognition();
   }
 
-  // Start hands-free wake-word listening automatically when the page opens.
-  // The browser may ask the user to grant microphone permission.
-  if (recognition) {
-    window.setTimeout(() => {
-      if (!document.hidden) enableWakeWord();
-    }, 700);
+  function disableWakeWord() {
+    wakeEnabled = false;
+    awaitingCommand = false;
+    processing = false;
+    clearRestartTimer();
+    stopPersistentMic();
+    if (recognition && (listening || recognitionStarting)) {
+      try { recognition.stop(); } catch (_) {}
+    }
+    setStatus('STANDING BY', 'Wake word is off. Tap Enable Wake Word when you want hands-free listening.', 'MICROPHONE OFF');
+  }
+
+  if (mic && recognition) {
+    mic.disabled = false;
+    mic.textContent = '🎙 ENABLE WAKE WORD';
+    mic.addEventListener('click', () => {
+      if (wakeEnabled) disableWakeWord();
+      else enableWakeWord();
+    });
   }
 
   document.querySelectorAll('[data-hud-prompt]').forEach(button => {
