@@ -1279,13 +1279,22 @@ def lock_daily_token_quota():
     """, (TOKEN_LIMIT, today_string()))
 
 
-def record_usage(prompt_tokens, completion_tokens, total_tokens):
+def record_usage(
+    prompt_tokens, completion_tokens, total_tokens,
+    reserved_completion_tokens=MAX_COMPLETION_TOKENS
+):
     """Atomically record actual usage and release this request's reservation."""
     try:
         values = (prompt_tokens, completion_tokens, total_tokens)
         if any(type(value) is not int or value < 0 for value in values):
             raise ValueError("Invalid Groq token usage values.")
-        if completion_tokens > MAX_COMPLETION_TOKENS:
+        if (
+            type(reserved_completion_tokens) is not int
+            or reserved_completion_tokens <= 0
+            or reserved_completion_tokens > MAX_COMPLETION_TOKENS
+        ):
+            raise ValueError("Invalid completion-token reservation.")
+        if completion_tokens > reserved_completion_tokens:
             raise ValueError("Groq completion usage exceeded its reservation.")
         if total_tokens < prompt_tokens + completion_tokens:
             raise ValueError("Groq token usage totals are inconsistent.")
@@ -1302,8 +1311,8 @@ def record_usage(prompt_tokens, completion_tokens, total_tokens):
             RETURNING total_tokens
         """, (
             prompt_tokens, completion_tokens, total_tokens,
-            MAX_COMPLETION_TOKENS, today_string(),
-            MAX_COMPLETION_TOKENS
+            reserved_completion_tokens, today_string(),
+            reserved_completion_tokens
         )).fetchone()
         if row is None:
             raise RuntimeError("No matching completion-token reservation exists.")
@@ -1424,7 +1433,10 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
             "Groq token usage was unavailable; daily token quota was locked for safety."
         ) from error
 
-    record_usage(prompt_tokens, completion_tokens, total_tokens)
+    record_usage(
+        prompt_tokens, completion_tokens, total_tokens,
+        reserved_completion_tokens
+    )
     return reply
 
 
