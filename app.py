@@ -12,12 +12,14 @@ import math
 from urllib.parse import urlsplit
 
 from functools import wraps
+from io import BytesIO
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from flask import (
     Flask, render_template, request, jsonify,
-    session, redirect, url_for, render_template_string, send_from_directory
+    session, redirect, url_for, render_template_string, send_from_directory,
+    send_file
 )
 
 from security.auth import JarvisAuth
@@ -34,6 +36,7 @@ from automation.manager import AutomationManager
 from automation.commands import parse_reminder_command
 from automation.chat_actions import process_ai_automation_action
 from automation.push import AutomationPushManager
+from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
 
 
 # =========================================================
@@ -2058,6 +2061,34 @@ def history():
     """Return the authenticated owner's most recent shared conversation."""
     messages = get_history(get_session_id())
     return jsonify({"messages": messages})
+
+
+@app.route("/api/voice/speak", methods=["POST"])
+@login_required
+def voice_speak():
+    """Return device-independent MP3 speech from the configured JARVIS voice."""
+    data = request_json_object()
+    text = data.get("text", "")
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "Speech text is required."}), 400
+    if len(text) > MAX_SPEECH_CHARACTERS:
+        return jsonify({"error": "Speech text is too long."}), 400
+    try:
+        audio = JarvisTextToSpeech().synthesize(text)
+        response = send_file(
+            BytesIO(audio),
+            mimetype="audio/mpeg",
+            as_attachment=False,
+            download_name="jarvis-response.mp3",
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except Exception as error:
+        print("JARVIS speech synthesis failed:", type(error).__name__)
+        return jsonify({"error": "JARVIS voice service is temporarily unavailable."}), 503
 
 
 @app.route("/chat", methods=["POST"])
