@@ -147,7 +147,7 @@ private class PersistentCookieJar(context: android.content.Context) : CookieJar 
                     else builder.domain(item.getString("domain"))
                     if (item.optBoolean("secure")) builder.secure()
                     if (item.optBoolean("httpOnly")) builder.httpOnly()
-                    builder.build().takeIf { it.expiresAt >= System.currentTimeMillis() }?.let(::add)
+                    builder.build().let { cookie -> if (cookie.expiresAt >= System.currentTimeMillis()) add(cookie) }
                 }
             }
         } catch (_: Exception) { emptyList() }
@@ -239,7 +239,10 @@ private fun JarvisApp() {
     }
 
     fun speak(text: String) {
-        tts.language = Locale("en", "IN")
+        val containsTamil = text.any { it in '\u0B80'..'\u0BFF' }
+        val preferred = if (containsTamil) Locale("ta", "IN") else Locale("en", "IN")
+        val fallback = Locale("en", "IN")
+        tts.language = if (tts.isLanguageAvailable(preferred) >= TextToSpeech.LANG_AVAILABLE) preferred else fallback
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-reply")
     }
 
