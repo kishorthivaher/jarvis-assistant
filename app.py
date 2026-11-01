@@ -2573,8 +2573,9 @@ def update_device_permissions(device_id):
         """
         SELECT platform FROM jarvis_devices
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
-        [device_id, _device_owner_id()],
+        [device_id, _device_owner_id(), unix_time()],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device not found."}), 404
@@ -2688,8 +2689,9 @@ def create_device_command(device_id):
         """
         SELECT platform FROM jarvis_devices
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
-        [device_id, _device_owner_id()],
+        [device_id, _device_owner_id(), unix_time()],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device not found."}), 404
