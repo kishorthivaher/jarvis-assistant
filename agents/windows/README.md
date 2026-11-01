@@ -7,6 +7,7 @@ This is the first-stage Windows agent for the `feature/universal-device-control`
 - Claims a one-time pairing code from the authenticated JARVIS website.
 - Stores the returned device ID and bearer token in Windows Credential Manager through Python `keyring`.
 - Sends an authenticated heartbeat every 60 seconds; the server enforces a per-device 10-second minimum interval.
+- Synchronizes only this device's capability grants over an authenticated endpoint after each successful heartbeat.
 - Stops if the server reports that the device token is revoked.
 
 ## Setup
