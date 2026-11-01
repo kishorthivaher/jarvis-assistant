@@ -48,7 +48,7 @@ _DURATION_RE = re.compile(
     r"nimid(?:am|athula|athile|athil|athukku)?|"
     r"nimish(?:am|athula|athile|athil|athukku)?|"
     r"minit(?:e?s?|athula|athile|athil|athukku)?|"
-    r"mani(?:neram|nerathula|nerathile|nerathil|ku|க்கு)?|"
+    r"mani(?:\\s*neram|\\s*nerathula|\\s*nerathile|\\s*nerathil|ku|க்கு)?|"
     r"naal(?:la|ukku)?|vaaram|"
     r"நொடி(?:யில்|களில்|க்கு|க்குள்)?|"
     r"விநாடி(?:யில்|களில்|க்கு|க்குள்)?|"
@@ -82,7 +82,7 @@ _BOILERPLATE_RE = re.compile(
     r"enaku|enakku|ennaku|nu|kodu|kudu|koduu|kodunga|kudunga|"
     r"pannu|pannunga|sollu|sollunga|nyabagam|ninaivu|"
     r"nyabaga|paduthu|marakkama|notification|notify|alert|alarm|"
-    r"innum|ippo|oru|one|இன்னும்|எனக்கு|நினைவூட்டு|நினைவூட்டல்|"
+    r"innum|ippo|oru|one|ஒரு|இன்னும்|எனக்கு|நினைவூட்டு|நினைவூட்டல்|"
     r"நினைவுபடுத்து|ஞாபகப்படுத்து|ஞாபகம்|படுத்து|மறக்காமல்|"
     r"மறந்துடாத|சொல்லு|சொல்லுங்க|கொடு|கொடுங்கள்)\b",
     re.IGNORECASE,
