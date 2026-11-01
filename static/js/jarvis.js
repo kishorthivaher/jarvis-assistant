@@ -649,12 +649,8 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'voice-mode', 'history', 'memory', 'usage', 'automation'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation'];
   if (!allowed.includes(name)) return;
-  if (window.JarvisVoiceMode && name !== 'voice-mode') window.JarvisVoiceMode.stop();
-  if (name === 'voice-mode' && recognition && isListening) {
-    try { recognition.stop(); } catch (_) { isListening = false; }
-  }
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
   });
@@ -663,7 +659,6 @@ document.querySelectorAll('.nav-item').forEach(button => {
   });
   const titles = {
     assistant: ['Good to see you, Boss.', 'Your intelligence system is ready when you are.'],
-    'voice-mode': ['Voice Access.', 'Speak naturally. JARVIS is listening, Boss.'],
     history: ['Chat history.', 'Find a moment from your recent conversations.'],
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
@@ -679,7 +674,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
   byId('mobileScrim').classList.remove('show');
 }
 
-// Expose the view switcher immediately so the separate Voice Mode script can use it.
+// Expose the view switcher for the dashboard navigation.
 window.jarvisShowView = showView;
 
 document.querySelectorAll('.nav-item').forEach(button => {
