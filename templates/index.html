@@ -10,7 +10,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/voice-mode.css') }}">
 </head>
 <body>
   <div class="app-shell">
@@ -23,7 +22,6 @@
       <div class="side-label">WORKSPACE</div>
       <nav class="navigation" aria-label="Main navigation">
         <button class="nav-item active" data-view="assistant"><span>◈</span> Assistant</button>
-        <button class="nav-item" data-view="voice-mode"><span>◎</span> Voice Access</button>
         <button class="nav-item" data-view="history"><span>◷</span> Chat history</button>
         <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
@@ -135,69 +133,13 @@
         </div>
       </section>
 
-<section class="view-panel voice-hud-view" id="view-voice-mode"><div class="voice-hud-top"><div><span class="eyebrow">J.A.R.V.I.S. VOICE INTERFACE</span><h2>Voice Access</h2><p>Speak naturally. JARVIS is listening, Boss.</p></div><div class="hud-online"><i></i> SYSTEM ONLINE</div></div><div class="voice-hud-grid"><aside class="hud-side hud-left"><section class="hud-panel"><h3>SYSTEM MONITOR</h3><div class="hud-stat"><span>AI CORE</span><b>ONLINE</b></div><div class="hud-stat"><span>VOICE ENGINE</span><b id="hudVoiceEngine">READY</b></div><div class="hud-stat"><span>LANGUAGE</span><b>TA / EN</b></div><div class="hud-stat"><span>SESSION</span><b>ACTIVE</b></div></section><section class="hud-panel"><h3>QUICK ACCESS</h3><button type="button" data-hud-prompt="What time is it?">◷ &nbsp; Time</button><button type="button" data-hud-prompt="What is today">▦ &nbsp; Date</button><button type="button" data-hud-prompt="Show my reminders">◉ &nbsp; Reminders</button></section></aside><div class="hud-center"><div class="hud-orbit orbit-one"></div><div class="hud-orbit orbit-two"></div><div class="hud-orbit orbit-three"></div><div class="hud-core" aria-label="Abstract holographic JARVIS AI core"><div class="ai-core-graphic"><span class="core-orbit core-orbit-a"></span><span class="core-orbit core-orbit-b"></span><span class="core-diamond"></span><span class="core-spark core-spark-a"></span><span class="core-spark core-spark-b"></span></div></div><div class="hud-name">J.A.R.V.I.S.</div><div class="hud-caption">PERSONAL AI ASSISTANT</div><div class="hud-response" id="hudResponse">AT YOUR SERVICE, BOSS</div><div class="hud-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><label class="hud-language-label">VOICE INPUT LANGUAGE <select id="hudVoiceInputLanguage" data-voice-language><option value="ta-IN">தமிழ்</option><option value="en-IN">ENGLISH</option></select></label></div><aside class="hud-side hud-right"><section class="hud-panel voice-status-panel"><h3>VOICE STATUS</h3><div class="voice-status-large" id="hudVoiceStatus">STANDING BY</div><p id="hudVoiceHint">Say “Hey Jarvis” to activate JARVIS</p><div class="hud-meter"><i></i><i></i><i></i><i></i><i></i><i></i></div></section><section class="hud-panel"><h3>LAST RESPONSE</h3><p class="hud-last-response" id="hudLastResponse">Starting hands-free voice. Say “Hey Jarvis” when ready.</p></section></aside></div><div class="hud-bottom"><span>SECURE VOICE SESSION</span><span>LANGUAGE: TAMIL / ENGLISH</span><span>JARVIS CLOUD CORE</span></div></section>
-      <section class="view-panel" id="view-history">
-        <div class="section-card">
-          <div class="section-head"><div><div class="eyebrow">YOUR CONVERSATIONS</div><h2>Chat history</h2><p>Search across the messages currently retained by JARVIS.</p></div><span class="count-chip" id="historyCount">0 MESSAGES</span></div>
-          <div class="search-box"><span>⌕</span><input id="historySearch" type="search" placeholder="Search conversation text…"></div>
-          <div id="historyList" class="history-list"><div class="empty-state">Loading conversation history…</div></div>
-          <p class="data-note">JARVIS currently retains the latest 20 messages in the shared conversation. Older messages are not available in this history view.</p>
-        </div>
-      </section>
-
-      <section class="view-panel" id="view-memory">
-        <div class="section-card">
-          <div class="section-head"><div><div class="eyebrow">PERSONAL KNOWLEDGE</div><h2>Memory bank</h2><p>Review and manage facts JARVIS remembers across your devices.</p></div><span class="count-chip" id="memoryCount">0 MEMORIES</span></div>
-          <form id="memoryForm" class="memory-form">
-            <input id="memoryKey" maxlength="100" placeholder="Memory name (e.g. favorite_color)" aria-label="Memory name" required>
-            <input id="memoryValue" maxlength="2000" placeholder="Memory value" aria-label="Memory value" required>
-            <button type="submit">＋ Save memory</button>
-          </form>
-          <div id="memoryList" class="memory-list"><div class="empty-state">Loading saved memories…</div></div>
-          <p class="data-note">Only the selected memory is deleted when you choose Delete. This action cannot be undone.</p>
-        </div>
-      </section>
-
-      <section class="view-panel" id="view-usage">
-        <div class="section-card">
-          <div class="section-head"><div><div class="eyebrow">SYSTEM TELEMETRY</div><h2>Usage analytics</h2><p>Today's API consumption and remaining capacity.</p></div><span class="count-chip" id="analyticsDate">TODAY</span></div>
-          <div class="analytics-grid">
-            <article class="analytics-tile"><small>REQUESTS USED</small><strong id="analyticsRequests">0</strong><span id="analyticsRequestLimit">of 1,000 daily</span></article>
-            <article class="analytics-tile"><small>TOTAL TOKENS</small><strong id="analyticsTokens">0</strong><span id="analyticsTokenLimit">of 200,000 daily</span></article>
-            <article class="analytics-tile"><small>PROMPT TOKENS</small><strong id="analyticsPrompt">0</strong><span>Input to AI model</span></article>
-            <article class="analytics-tile"><small>COMPLETION TOKENS</small><strong id="analyticsCompletion">0</strong><span>Generated by AI model</span></article>
-          </div>
-          <div class="analytics-progress"><div><span>Daily token limit</span><strong id="analyticsPercent">0%</strong></div><div class="progress-track"><i id="analyticsBar"></i></div></div>
-          <p class="data-note">Usage figures are supplied by the existing JARVIS usage endpoint. This is daily usage, not a billing statement.</p>
-        </div>
-      </section>
-
-      <section class="view-panel" id="view-automation">
-        <div class="section-card">
-          <div class="section-head"><div><div class="eyebrow">PERSONAL TASK CONTROL</div><h2>Reminders & automation</h2><p>Create one-time reminders or recurring daily and weekly tasks.</p></div><span class="count-chip" id="automationCount">0 TASKS</span></div>
-          <div class="push-alert-controls">
-            <button type="button" id="pushToggle" class="tool-button">Enable background alerts</button>
-            <span id="pushStatus" class="data-note">Browser notification permission is not enabled yet.</span>
-          </div>
-          <form id="automationForm" class="automation-form">
-            <label>Reminder title<input id="automationTitle" maxlength="160" placeholder="e.g. Pay electricity bill" required></label>
-            <label>Date and time<input id="automationDue" type="datetime-local" required></label>
-            <label>Repeat<select id="automationRecurrence"><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
-            <button type="submit" id="automationSave">＋ Save reminder</button>
-          </form>
-          <div id="automationList" class="automation-list"><div class="empty-state">Loading reminders…</div></div>
-          <p class="data-note">Background alerts require browser permission and an enabled push subscription on each device. Delivery is checked by the scheduled server dispatcher; timing depends on the scheduler interval and hosting availability.</p>
-        </div>
-      </section>
 
       <footer class="main-footer"><span>JARVIS CLOUD SYSTEM</span><span>BUILT FOR BOSS · <span id="footerYear"></span></span></footer>
     </main>
   </div>
-  <button type="button" id="voiceModeSwitch" class="voice-mode-switch">VOICE ACCESS ↗</button>
   <div class="mobile-scrim" id="mobileScrim"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
   <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/voice-mode.js') }}?v=20261101-mobile-audio-stable2" defer></script>
 </body>
 </html>
