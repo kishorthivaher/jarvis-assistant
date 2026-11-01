@@ -40,6 +40,7 @@ from automation.commands import parse_reminder_command
 from automation.chat_actions import process_ai_automation_action
 from automation.push import AutomationPushManager
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
+from tools.email import send_email
 
 
 # =========================================================
@@ -3187,6 +3188,36 @@ def dashboard_providers():
             }
         ]
     })
+
+
+@app.route("/api/email/send", methods=["POST"])
+@login_required
+def api_send_email():
+    """Send a plain-text email only after an authenticated owner's approval."""
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    data = request_json_object()
+    if data.get("approved") is not True:
+        return jsonify({
+            "success": False,
+            "error": "Review the email and explicitly approve sending."
+        }), 400
+
+    result = send_email(
+        data.get("to"),
+        data.get("subject"),
+        data.get("body"),
+        approved=True,
+    )
+    success = bool(result.get("success"))
+    log_audit(
+        "email_send",
+        target="brevo",
+        status="success" if success else "failed",
+        details={"reason": "accepted" if success else "rejected"},
+    )
+    return jsonify(result), (200 if success else 400)
 
 
 @app.route("/api/dashboard/memories", methods=["GET", "POST", "DELETE"])
