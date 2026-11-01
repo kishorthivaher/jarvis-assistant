@@ -539,7 +539,7 @@ async function togglePushNotifications() {
   }
 }
 
-if ('serviceWorker' in navigator) {
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', event => {
     if (!event.data || event.data.type !== 'JARVIS_REMINDER') return;
     const title = event.data.payload && event.data.payload.title || 'Reminder';
