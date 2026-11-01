@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/universal-device-control
+      - integration/device-control-on-main
     paths:
       - "android/**"
       - ".github/workflows/android-apk.yml"
