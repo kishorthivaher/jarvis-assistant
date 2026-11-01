@@ -3005,8 +3005,9 @@ def device_agent_permissions():
         """
         SELECT device_id, platform FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
-        [token_hash],
+        [token_hash, unix_time()],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
@@ -3039,14 +3040,18 @@ def device_agent_heartbeat():
         return jsonify({"success": False, "error": "Invalid device token."}), 401
     token_hash = _device_secret_hash("device-token", supplied_token)
     db = get_db()
+    now = unix_time()
     device = db.execute(
-        "SELECT device_id FROM jarvis_devices WHERE token_hash = ? AND revoked_at IS NULL",
-        [token_hash],
+        """
+        SELECT device_id FROM jarvis_devices
+        WHERE token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [token_hash, now],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
 
-    now = unix_time()
     # Atomic per-device throttle. The Windows agent sends a heartbeat every
     # 60 seconds; a 10-second floor limits abusive clients without rejecting it.
     accepted = db.execute(
@@ -3072,9 +3077,10 @@ def device_agent_heartbeat():
         UPDATE jarvis_devices
         SET last_seen_at = ?
         WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         RETURNING device_id
         """,
-        [now, device["device_id"], token_hash],
+        [now, device["device_id"], token_hash, now],
     ).fetchone()
     if not updated:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
