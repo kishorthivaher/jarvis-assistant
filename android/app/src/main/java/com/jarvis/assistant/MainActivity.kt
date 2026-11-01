@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 private const val JARVIS_BASE_URL = "https://jarvis-assistant-f5tw.onrender.com"
-private const val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
+private const val CHAT_PAGE_URL = "$JARVIS_BASE_URL/"
 
 class MainActivity : ComponentActivity() {
     private var actionBridge: JarvisAndroidActionBridge? = null
@@ -137,12 +137,12 @@ class MainActivity : ComponentActivity() {
                                             if (url?.startsWith(JARVIS_BASE_URL) == true &&
                                                 url.contains("/login").not()
                                             ) {
-                                                view?.evaluateJavascript(VOICE_ACCESS_PAGE_SCRIPT, null)
+                                                view?.evaluateJavascript(CHAT_PAGE_SCRIPT, null)
                                             }
                                         }
                                     }
 
-                                    loadUrl(VOICE_ACCESS_URL)
+                                    loadUrl(CHAT_PAGE_URL)
                                 }
                             },
                             update = { view -> activeWebView = view }
@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 CircularProgressIndicator(color = Color(0xFF35C8F4))
                                 Text(
-                                    text = "Starting JARVIS Voice Assistant…",
+                                    text = "Starting JARVIS Chat…",
                                     color = Color(0xFFB8C9D9),
                                     fontSize = 14.sp
                                 )
@@ -188,43 +188,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val VOICE_ACCESS_PAGE_SCRIPT = """
+private val CHAT_PAGE_SCRIPT = """
 (function () {
-  function showVoiceAccessOnly() {
-    try {
-      if (typeof window.jarvisShowView === 'function') {
-        window.jarvisShowView('voice-mode');
-      } else {
-        document.querySelectorAll('.view-panel').forEach(function (panel) {
-          panel.classList.toggle('active', panel.id === 'view-voice-mode');
-        });
-      }
+  // Keep the normal JARVIS Chat page visible. Do not force the Voice page
+  // or hide the website navigation and chat interface.
 
-      var style = document.getElementById('jarvis-android-voice-only');
-      if (!style) {
-        style = document.createElement('style');
-        style.id = 'jarvis-android-voice-only';
-        style.textContent = [
-          '.sidebar, .mobile-topbar, .topbar, .main-footer, .voice-mode-switch, .mobile-scrim { display:none !important; }',
-          '.app-shell { display:block !important; min-height:100vh !important; }',
-          '.main-content { width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; }',
-          '.view-panel:not(#view-voice-mode) { display:none !important; }',
-          '#view-voice-mode { display:block !important; min-height:100vh !important; }',
-          'body { margin:0 !important; overflow-x:hidden !important; }'
-        ].join('');
-        document.head.appendChild(style);
-      }
-
-      document.querySelectorAll('.view-panel').forEach(function (panel) {
-        panel.classList.toggle('active', panel.id === 'view-voice-mode');
-      });
-    } catch (error) {
-      console.warn('JARVIS Voice Access view setup failed', error);
-    }
-  }
-
-  // Forward only the voice command sent to the existing /chat endpoint.
-  // The native side validates the command and always asks before launching an action.
+  // Forward chat messages to the Android action bridge. The original fetch
+  // still runs normally so the website receives and displays the AI reply.
   if (!window.__jarvisAndroidFetchHook && window.JarvisAndroid) {
     window.__jarvisAndroidFetchHook = true;
     var originalFetch = window.fetch.bind(window);
@@ -241,9 +211,5 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
       return originalFetch(input, init);
     };
   }
-
-  showVoiceAccessOnly();
-  window.setTimeout(showVoiceAccessOnly, 500);
-  window.setTimeout(showVoiceAccessOnly, 1200);
 })();
 """.trimIndent()
