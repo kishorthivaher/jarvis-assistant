@@ -269,6 +269,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertNotEqual(params[1], "opaque-token")
 
     def test_audit_log_oversized_details_remain_valid_json(self):
+        self.patches["log_audit"].stop()
         import json
         db = MagicMock()
         with patch.object(jarvis_app, "get_db", return_value=db), \
