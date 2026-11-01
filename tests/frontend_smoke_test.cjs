@@ -168,6 +168,8 @@ test('chat displays server quota errors and restores the send controls', async (
     return makeResponse(200, { requests: 1, token_percentage: 2 });
   });
 
+  // Wait for the initial history restore to release the send button.
+  await new Promise(resolve => setImmediate(resolve));
   harness.elements.message.value = 'Hello JARVIS';
   await harness.context.__jarvisTest.sendMessage('Hello JARVIS');
 
