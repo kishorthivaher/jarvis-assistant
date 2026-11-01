@@ -24,12 +24,14 @@ class RecoveryOriginTests(unittest.TestCase):
         self.client = jarvis_app.app.test_client()
 
     def test_render_accepts_https_origin_when_internal_request_scheme_is_http(self):
-        with patch.dict(os.environ, {"RENDER": "true"}), \\
-             patch.object(
-                 jarvis_app, "create_and_send_otp",
-                 return_value=(True, "OTP email accepted."),
-             ) as send_otp, \\
-             patch.object(jarvis_app, "log_audit"):
+        with (
+            patch.dict(os.environ, {"RENDER": "true"}),
+            patch.object(
+                jarvis_app, "create_and_send_otp",
+                return_value=(True, "OTP email accepted."),
+            ) as send_otp,
+            patch.object(jarvis_app, "log_audit"),
+        ):
             response = self.client.post(
                 "/auth/forgot",
                 headers={"Origin": "https://localhost"},
@@ -39,8 +41,10 @@ class RecoveryOriginTests(unittest.TestCase):
         send_otp.assert_called_once_with()
 
     def test_render_rejects_http_origin_for_https_service(self):
-        with patch.dict(os.environ, {"RENDER": "true"}), \\
-             patch.object(jarvis_app, "create_and_send_otp") as send_otp:
+        with (
+            patch.dict(os.environ, {"RENDER": "true"}),
+            patch.object(jarvis_app, "create_and_send_otp") as send_otp,
+        ):
             response = self.client.post(
                 "/auth/forgot",
                 headers={"Origin": "http://localhost"},
@@ -50,12 +54,14 @@ class RecoveryOriginTests(unittest.TestCase):
         send_otp.assert_not_called()
 
     def test_local_development_accepts_matching_http_origin(self):
-        with patch.dict(os.environ, {"RENDER": "false"}), \\
-             patch.object(
-                 jarvis_app, "create_and_send_otp",
-                 return_value=(True, "OTP email accepted."),
-             ) as send_otp, \\
-             patch.object(jarvis_app, "log_audit"):
+        with (
+            patch.dict(os.environ, {"RENDER": "false"}),
+            patch.object(
+                jarvis_app, "create_and_send_otp",
+                return_value=(True, "OTP email accepted."),
+            ) as send_otp,
+            patch.object(jarvis_app, "log_audit"),
+        ):
             response = self.client.post(
                 "/auth/forgot",
                 headers={"Origin": "http://localhost"},
