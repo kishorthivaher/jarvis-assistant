@@ -1952,9 +1952,12 @@ def ask_groq(
         # The failover coordinator reuses it for Gemini or releases it if all fail.
         raise
 
-    result = response.json()
-    reply = result["choices"][0]["message"]["content"]
-    usage = result.get("usage")
+    try:
+        result = response.json()
+        reply = result["choices"][0]["message"]["content"]
+        usage = result.get("usage")
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise ProviderUnavailable("Groq returned an unusable response.") from error
 
     try:
         if not isinstance(usage, dict):
@@ -2037,8 +2040,8 @@ def ask_gemini(
         # the primary and fallback providers have both failed.
         raise
 
-    result = response.json()
     try:
+        result = response.json()
         candidates = result["candidates"]
         parts = candidates[0]["content"]["parts"]
         reply = "".join(
