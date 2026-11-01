@@ -68,6 +68,55 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         for mocked in reversed(list(self.patches.values())):
             mocked.stop()
 
+    def test_render_login_rate_limit_uses_validated_cloudflare_client_ip(self):
+        with patch.dict(os.environ, {"RENDER": "true"}):
+            with jarvis_app.app.test_request_context(
+                "/auth/login",
+                environ_base={"REMOTE_ADDR": "10.0.0.8"},
+                headers={
+                    "CF-Connecting-IP": "203.0.113.25",
+                    "X-Forwarded-For": "198.51.100.77, 203.0.113.25",
+                },
+            ):
+                self.assertEqual(
+                    jarvis_app.client_ip_address(), "203.0.113.25"
+                )
+
+    def test_render_login_rate_limit_ignores_spoofable_x_forwarded_for(self):
+        with patch.dict(os.environ, {"RENDER": "true"}):
+            with jarvis_app.app.test_request_context(
+                "/auth/login",
+                environ_base={"REMOTE_ADDR": "10.0.0.8"},
+                headers={
+                    "X-Forwarded-For": "198.51.100.77",
+                },
+            ):
+                self.assertEqual(
+                    jarvis_app.client_ip_address(), "10.0.0.8"
+                )
+
+    def test_render_login_rate_limit_rejects_malformed_cloudflare_ip(self):
+        with patch.dict(os.environ, {"RENDER": "true"}):
+            with jarvis_app.app.test_request_context(
+                "/auth/login",
+                environ_base={"REMOTE_ADDR": "10.0.0.8"},
+                headers={"CF-Connecting-IP": "not-an-ip"},
+            ):
+                self.assertEqual(
+                    jarvis_app.client_ip_address(), "10.0.0.8"
+                )
+
+    def test_local_login_rate_limit_uses_transport_peer(self):
+        with patch.dict(os.environ, {"RENDER": "false"}):
+            with jarvis_app.app.test_request_context(
+                "/auth/login",
+                environ_base={"REMOTE_ADDR": "127.0.0.1"},
+                headers={"CF-Connecting-IP": "203.0.113.25"},
+            ):
+                self.assertEqual(
+                    jarvis_app.client_ip_address(), "127.0.0.1"
+                )
+
     def test_login_rejects_non_object_json_payload_without_server_error(self):
         client = jarvis_app.app.test_client()
         response = client.post("/auth/login", json=["123456"])
