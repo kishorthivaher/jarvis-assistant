@@ -48,6 +48,10 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Compile Windows agent source
+        run: |
+          python -m py_compile agents/windows/jarvis_agent.py
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
