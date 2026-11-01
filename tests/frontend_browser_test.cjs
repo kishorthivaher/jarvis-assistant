@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 const test = require('node:test');
 
@@ -20,6 +22,47 @@ const html = fs.readFileSync(templatePath, 'utf8')
 let server;
 let browser;
 let baseUrl;
+let backendProcess;
+let backendUrl;
+let backendOutput = '';
+
+async function findFreePort() {
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', resolve);
+  });
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  return port;
+}
+
+async function startFlaskBackend() {
+  const port = await findFreePort();
+  backendUrl = `http://127.0.0.1:${port}`;
+  backendProcess = spawn('python', [
+    path.join(__dirname, 'browser_e2e_server.py')
+  ], {
+    env: { ...process.env, PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  backendProcess.stdout.on('data', chunk => { backendOutput += chunk.toString(); });
+  backendProcess.stderr.on('data', chunk => { backendOutput += chunk.toString(); });
+
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (backendProcess.exitCode !== null) {
+      throw new Error(`Flask E2E server exited early:\\n${backendOutput}`);
+    }
+    try {
+      const response = await fetch(`${backendUrl}/login`);
+      if (response.ok) return;
+    } catch (_error) {
+      // The Python process may still be importing the Flask application.
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(`Flask E2E server did not become ready:\\n${backendOutput}`);
+}
 
 test.before(async () => {
   server = http.createServer((request, response) => {
@@ -46,11 +89,16 @@ test.before(async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({ headless: true });
+  await startFlaskBackend();
 });
 
 test.after(async () => {
   if (browser) await browser.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  if (backendProcess && backendProcess.exitCode === null) {
+    backendProcess.kill('SIGTERM');
+    await new Promise(resolve => backendProcess.once('exit', resolve));
+  }
 });
 
 async function openDashboard(page, chatHandler, historyMessages = []) {
@@ -154,6 +202,41 @@ test('Chromium restores only user and assistant conversation history', async () 
   assert.equal(await messages.nth(1).textContent(), 'Vanakkam Boss!');
   assert.equal(await messages.nth(2).textContent(), hostileText);
   assert.equal(await messages.nth(2).locator('svg').count(), 0);
+  await page.close();
+});
+
+
+test('Flask + Chromium completes real login, chat, history, and logout flow', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+
+  await page.goto(`${backendUrl}/login`);
+  await page.locator('#loginPin').fill('123456');
+  await page.getByRole('button', { name: 'UNLOCK JARVIS' }).click();
+  await page.waitForURL(`${backendUrl}/`);
+  await page.locator('#send').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => !document.querySelector('#send').disabled);
+
+  await page.locator('#message').fill('Hello from real Flask');
+  await page.locator('#form').evaluate(form => form.requestSubmit());
+  await page.getByText('E2E assistant reply: Hello from real Flask', {
+    exact: true
+  }).waitFor();
+
+  await page.reload();
+  await page.getByText('Hello from real Flask', { exact: true }).waitFor();
+  await page.getByText('E2E assistant reply: Hello from real Flask', {
+    exact: true
+  }).waitFor();
+
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#logout').click();
+  await page.waitForURL(`${backendUrl}/login`);
+  await page.goto(`${backendUrl}/`);
+  await page.waitForURL(`${backendUrl}/login`);
+
+  assert.deepEqual(pageErrors, []);
   await page.close();
 });
 
