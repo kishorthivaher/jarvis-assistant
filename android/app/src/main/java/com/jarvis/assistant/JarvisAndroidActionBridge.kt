@@ -223,5 +223,6 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
 
     companion object {
         private const val REQUEST_PICK_CONTACT = 7412
+        private const val REQUEST_POST_NOTIFICATIONS = 7413
     }
 }
