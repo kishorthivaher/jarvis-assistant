@@ -53,8 +53,8 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             "get_memories": patch.object(
                 jarvis_app, "get_memories", return_value={}
             ),
-            "ask_groq": patch.object(
-                jarvis_app, "ask_groq", return_value="Hello Boss!"
+            "ask_ai_with_fallback": patch.object(
+                jarvis_app, "ask_ai_with_fallback", return_value="Hello Boss!"
             ),
         }
         self.mocks = {
@@ -623,12 +623,12 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.get_json(), {
             "reply": "Please type a message, Boss."
         })
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_rejects_message_over_limit(self):
         response = self.client.post("/chat", json={"message": "x" * 10001})
         self.assertEqual(response.status_code, 400)
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_rejects_oversized_http_body_before_json_parsing(self):
         response = self.client.post(
@@ -641,14 +641,14 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             response.get_json(),
             {"success": False, "error": "Request body is too large."},
         )
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_accepts_message_at_exact_limit(self):
         message = "x" * 10000
         response = self.client.post("/chat", json={"message": message})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
-        self.mocks["ask_groq"].assert_called_once_with(
+        self.mocks["ask_ai_with_fallback"].assert_called_once_with(
             message, "integration-test-session"
         )
 
@@ -656,7 +656,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         response = self.client.post("/chat", json={"message": "Hello"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
-        self.mocks["ask_groq"].assert_called_once_with(
+        self.mocks["ask_ai_with_fallback"].assert_called_once_with(
             "Hello", "integration-test-session"
         )
         self.mocks["save_message"].assert_any_call(
@@ -674,10 +674,10 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertIn("Dosa", response.get_json()["reply"])
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_handles_groq_failure_with_safe_reply(self):
-        self.mocks["ask_groq"].side_effect = RuntimeError("provider unavailable")
+        self.mocks["ask_ai_with_fallback"].side_effect = RuntimeError("provider unavailable")
         response = self.client.post("/chat", json={"message": "Hello"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("AI connection", response.get_json()["reply"])
@@ -690,7 +690,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         response = self.client.post("/chat", json={"message": "  Hello Boss  "})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
-        self.mocks["ask_groq"].assert_called_once_with(
+        self.mocks["ask_ai_with_fallback"].assert_called_once_with(
             "Hello Boss", "integration-test-session"
         )
         self.mocks["save_message"].assert_any_call(
@@ -707,7 +707,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 500)
         self.assertIn("couldn't save", response.get_json()["reply"])
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_answers_saved_preference_question_without_groq(self):
         self.mocks["preference_question"].return_value = "favorite_food"
@@ -717,21 +717,21 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn("Dosa", response.get_json()["reply"])
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_uses_calculator_without_calling_groq(self):
         self.mocks["calculator_command"].return_value = "2 + 2 = 4"
         response = self.client.post("/chat", json={"message": "2 + 2"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "2 + 2 = 4"})
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_uses_local_command_without_calling_groq(self):
         self.mocks["local_command"].return_value = "Local command handled"
         response = self.client.post("/chat", json={"message": "open settings"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "Local command handled"})
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_chat_treats_non_json_request_as_empty_message(self):
         response = self.client.post(
@@ -741,7 +741,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(
             response.get_json(), {"reply": "Please type a message, Boss."}
         )
-        self.mocks["ask_groq"].assert_not_called()
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
 
     def test_ai_fallback_uses_orchestrator_and_preserves_single_groq_call(self):
         with patch.object(
@@ -755,14 +755,14 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
         orchestrator_class.assert_called_once()
-        self.mocks["ask_groq"].assert_called_once_with(
+        self.mocks["ask_ai_with_fallback"].assert_called_once_with(
             "Explain photosynthesis", "integration-test-session"
         )
 
     def test_explicit_task_plan_uses_one_groq_call_and_returns_proposed_steps(self):
         import json
 
-        self.mocks["ask_groq"].return_value = json.dumps({
+        self.mocks["ask_ai_with_fallback"].return_value = json.dumps({
             "goal": "Organize a study schedule",
             "steps": [
                 {
@@ -790,10 +790,10 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertNotIn("\\n1.", reply)
         self.assertIn("confirmation required", reply)
         self.assertIn("no actions have been executed", reply)
-        self.mocks["ask_groq"].assert_called_once()
+        self.mocks["ask_ai_with_fallback"].assert_called_once()
         self.assertIn(
             "system_prompt_extra",
-            self.mocks["ask_groq"].call_args.kwargs
+            self.mocks["ask_ai_with_fallback"].call_args.kwargs
         )
 
     def test_ordinary_chat_does_not_activate_task_planner(self):
@@ -803,7 +803,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"reply": "Hello Boss!"})
-        self.mocks["ask_groq"].assert_called_once_with(
+        self.mocks["ask_ai_with_fallback"].assert_called_once_with(
             "Can you explain photosynthesis?", "integration-test-session"
         )
 
@@ -828,7 +828,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             response.get_json()["reply"],
         )
         self.mocks["log_audit"].assert_called_with(
-            "usage_limit", target="groq", status="blocked"
+            "usage_limit", target="ai", status="blocked"
         )
 
 
