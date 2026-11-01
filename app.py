@@ -1534,7 +1534,7 @@ def local_command(message):
     # Local date/time shortcuts must match a complete, direct request.
     # Substring checks such as "today" in the full message used to hijack
     # explicit web searches like "latest AI news today".
-    text = re.sub(r"\\s+", " ", message.strip().lower()).strip(" ?.!")
+    text = re.sub(r"\s+", " ", message.strip().lower()).strip(" ?.!")
 
     if text in ["hi", "hello", "hey", "vanakkam"]:
         return "Vanakkam Boss! How can I help you today?"
