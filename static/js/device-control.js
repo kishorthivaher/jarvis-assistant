@@ -353,7 +353,7 @@
       selectedType === 'permanent' ? 'your one permanent device session' :
       'one temporary device session for ' + hours + ' hour(s)';
     const approved = window.confirm(
-      'Approve pairing ' + selectedPlatform.toUpperCase() + ' as ' + sessionDescription + '?\\n\\n' +
+      'Approve pairing ' + selectedPlatform.toUpperCase() + ' as ' + sessionDescription + '?\n\n' +
       'Only proceed if this is your own device. The pairing code expires in 5 minutes and works once.'
     );
     if (!approved) {
