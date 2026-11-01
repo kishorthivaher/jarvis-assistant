@@ -1564,7 +1564,7 @@ def process_ai_reminder_action(reply):
         return reply
 
     match = re.search(
-        r"<JARVIS_ACTION>\\s*(\\{.*?\\})\\s*</JARVIS_ACTION>",
+        r"<JARVIS_ACTION>\s*(\{.*?\})\s*</JARVIS_ACTION>",
         reply,
         re.IGNORECASE | re.DOTALL,
     )
@@ -1807,14 +1807,14 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
         "reminder in any Tamil script, colloquial Tamil, Tanglish, English, or "
         "mixed wording. Do not rely only on fixed keywords. Use the full recent "
         "conversation to understand what should be reminded and when.\n"
-        f"Current local time in India (Asia/Kolkata): {current_time().isoformat()}\\n"
+        f"Current local time in India (Asia/Kolkata): {current_time().isoformat()}\n"
         "If the user clearly asks you to create a reminder and you can identify "
         "both its title and a precise future date/time, respond with exactly this "
         "machine-readable marker and no surrounding prose: "
-        "<JARVIS_ACTION>{\\"action\\":\\"create_reminder\\","
+        "<JARVIS_ACTION>{\"action\":\"create_reminder\","
         "\\"title\\":\\"short reminder title\\","
         "\\"due_at\\":\\"ISO-8601 date-time with +05:30 timezone\\","
-        "\\"recurrence\\":\\"none|daily|weekly\\"}</JARVIS_ACTION>. "
+        "\"recurrence\":\"none|daily|weekly\"}</JARVIS_ACTION>. "
         "Convert relative times using the current India time above. Never invent "
         "a time or date. If the time or reminder title is unclear, ask one short "
         "question in the user's language and do not emit an action marker. "
