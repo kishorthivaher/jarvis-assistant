@@ -307,6 +307,67 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn("disabled", response.get_json()["error"].lower())
 
+    def test_owner_can_cancel_pending_command(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_device_commands" in sql and "owner_cancelled" in sql:
+                result.fetchone.return_value = {"action": "apps.launch"}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/device-test/commands/cmd-cancel/cancel",
+            headers={"Origin": "http://localhost"},
+            json={},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "cancelled")
+        self.assertTrue(any(
+            "status IN ('pending_approval', 'queued')" in sql
+            for sql, _ in self.db_calls
+        ))
+
+    def test_owner_cannot_cancel_already_claimed_command(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_device_commands" in sql and "owner_cancelled" in sql:
+                result.fetchone.return_value = None
+            elif "SELECT c.status FROM jarvis_device_commands" in sql:
+                result.fetchone.return_value = {"status": "claimed"}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/device-test/commands/cmd-claimed/cancel",
+            headers={"Origin": "http://localhost"},
+            json={},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["status"], "claimed")
+
+    def test_claim_endpoint_marks_expired_lease_failed_without_replay(self):
+        with patch.object(jarvis_app, "env_flag", return_value=True), \
+             patch.object(
+                 jarvis_app, "_device_from_bearer",
+                 return_value={"device_id": "device-test"},
+             ):
+            response = self.client.post(
+                "/api/device-agent/commands/claim",
+                headers={"Authorization": "Bearer test-device-token"},
+                json={},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.get_json()["command"])
+        recovery = next(
+            (sql, params) for sql, params in self.db_calls
+            if "claim_lease_expires_at <= ?" in sql and "claim_lease_expired" in sql
+        )
+        self.assertIn("SET status = 'failed'", recovery[0])
+        self.assertEqual(recovery[1][1], "device-test")
+
     def test_device_agent_can_sync_its_own_permission_snapshot(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
