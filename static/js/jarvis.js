@@ -603,7 +603,7 @@ async function sendMessage(text) {
   } finally {
     send.disabled = false;
     input.focus();
-    if (!window.JarvisVoice) {
+    if (!window.JarvisVoice || !window.JarvisVoice.isSpeaking()) {
       setVoiceState('JARVIS STANDING BY', false);
     }
   }
