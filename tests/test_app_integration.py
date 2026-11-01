@@ -733,6 +733,48 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.get_json(), {"reply": "Local command handled"})
         self.mocks["ask_ai_with_fallback"].assert_not_called()
 
+    def test_local_command_does_not_treat_search_news_today_as_date_request(self):
+        prompt = (
+            "Search the internet for latest AI news today "
+            "and give me 5 results with links."
+        )
+        self.assertIsNone(jarvis_app.local_command(prompt))
+
+    def test_local_command_still_handles_direct_date_and_time_requests(self):
+        with patch.object(
+            jarvis_app, "current_time",
+            return_value=jarvis_app.datetime(2026, 11, 1, 14, 30, tzinfo=jarvis_app.IST)
+        ):
+            self.assertEqual(
+                jarvis_app.local_command("What's today's date?"),
+                "Today's date is 01-11-2026, Boss."
+            )
+            self.assertEqual(
+                jarvis_app.local_command("What time is it?"),
+                "Current time is 02:30 PM, Boss."
+            )
+
+    def test_chat_routes_search_with_today_to_web_search_before_ai(self):
+        prompt = (
+            "Search the internet for latest AI news today "
+            "and give me 5 results with links."
+        )
+        with patch.object(
+            jarvis_app, "local_command",
+            side_effect=jarvis_app.local_command
+        ), patch.object(
+            jarvis_app, "process_explicit_web_search",
+            return_value="Boss, search results are ready."
+        ) as search:
+            response = self.client.post("/chat", json={"message": prompt})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json(), {"reply": "Boss, search results are ready."}
+        )
+        search.assert_called_once_with(prompt)
+        self.mocks["ask_ai_with_fallback"].assert_not_called()
+
     def test_chat_treats_non_json_request_as_empty_message(self):
         response = self.client.post(
             "/chat", data="not-json", content_type="text/plain"
