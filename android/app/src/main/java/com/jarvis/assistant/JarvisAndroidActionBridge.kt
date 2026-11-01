@@ -110,7 +110,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         }
 
         if (Regex("""(?:delete|remove|erase)\s+(?:my\s+)?(?:photos?|images?|pictures?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
-            return PendingAction.DeletePhoto
+            return PendingAction.DeletePhoto()
         }
 
         val fileMatch = Regex(
