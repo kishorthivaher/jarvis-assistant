@@ -112,6 +112,7 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             "SELECT SETTING_VALUE FROM JARVIS_SETTINGS",
             "INSERT OR IGNORE INTO JARVIS_SETTINGS",
             "UPDATE CONVERSATIONS SET SESSION_ID =",
+            "ALTER TABLE API_USAGE ADD COLUMN RESERVED_COMPLETION_TOKENS",
         )
         self.assertTrue(all(s.startswith(allowed_prefixes) for s in statements))
         self.assertFalse(any(
