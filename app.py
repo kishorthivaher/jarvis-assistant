@@ -924,7 +924,9 @@ def extract_preference(message):
         category = match.group(1).lower()
         value = match.group(2).strip()
         key = PREFERENCE_CATEGORIES.get(category)
-        if key and value:
+        # Do not treat the connector word "is" as a preference value when
+        # the user has not supplied an actual value.
+        if key and value and value.casefold() != "is":
             return key, value
 
     name_match = re.search(
