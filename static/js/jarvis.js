@@ -514,6 +514,8 @@ if (SpeechRecognition) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     try { recognition.start(); } catch (error) {
       isListening = false;
+      voiceButton.textContent = '🎙 Voice';
+      voiceButton.classList.remove('listening');
       setVoiceState('JARVIS STANDING BY', false);
       addMessage('Voice could not start. Check microphone permission and try again.', 'bot');
     }
@@ -529,6 +531,7 @@ stopVoiceButton.addEventListener('click', () => {
   if (recognition && isListening) {
     try { recognition.stop(); } catch (error) {
       isListening = false;
+      voiceButton.textContent = '🎙 Voice';
       voiceButton.classList.remove('listening');
     }
   }
