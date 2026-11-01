@@ -15,6 +15,10 @@
   let restartTimer = null;
   let voiceInputLanguage = 'ta-IN';
   let lastRecognitionError = '';
+  // Keep a real microphone capture track open while this page is active.
+  // SpeechRecognition may restart internally; this stream keeps hardware capture alive between sessions.
+  let persistentMicStream = null;
+  let persistentMicStarting = false;
 
   try {
     const savedVoiceLanguage = window.localStorage.getItem('jarvis-voice-input-language');
@@ -44,6 +48,41 @@
       window.clearTimeout(restartTimer);
       restartTimer = null;
     }
+  }
+
+  async function startPersistentMic() {
+    if (!wakeEnabled || document.hidden || persistentMicStream || persistentMicStarting) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    persistentMicStarting = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      if (!wakeEnabled || document.hidden) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      persistentMicStream = stream;
+      persistentMicStream.getAudioTracks().forEach(track => {
+        track.addEventListener('ended', () => {
+          persistentMicStream = null;
+          if (wakeEnabled && !document.hidden) window.setTimeout(startPersistentMic, 800);
+        });
+      });
+    } catch (error) {
+      // Recognition can still work if persistent capture is unavailable.
+      setStatus('MIC CAPTURE FALLBACK', 'Continuous capture could not start (' +
+        (error.name || 'unknown') + '). Browser speech recognition will continue.', 'MIC CAPTURE LIMITED');
+    } finally {
+      persistentMicStarting = false;
+    }
+  }
+
+  function stopPersistentMic() {
+    if (!persistentMicStream) return;
+    persistentMicStream.getTracks().forEach(track => track.stop());
+    persistentMicStream = null;
   }
 
   function startRecognition() {
@@ -316,6 +355,7 @@
 
   function enableWakeWord() {
     wakeEnabled = true;
+    startPersistentMic();
     awaitingCommand = false;
     processing = false;
     lastRecognitionError = '';
@@ -339,16 +379,19 @@
     if (!recognition || !wakeEnabled) return;
     if (document.hidden) {
       clearRestartTimer();
+      stopPersistentMic();
       if (listening) {
         try { recognition.stop(); } catch (_) {}
       }
     } else {
+      startPersistentMic();
       scheduleRestart(300);
     }
   });
 
   window.addEventListener('beforeunload', () => {
     wakeEnabled = false;
+    stopPersistentMic();
     clearRestartTimer();
     if (recognition && listening) {
       try { recognition.stop(); } catch (_) {}
