@@ -793,6 +793,7 @@ private fun QuickActionButton(label: String, command: String, onClick: (String) 
     ) { Text(label, fontSize = 11.sp, maxLines = 1) }
 }
 
+@Composable
 private fun TextButtonCompat(onClick: () -> Unit) {
     androidx.compose.material3.TextButton(onClick = onClick) {
         Text("LOGOUT", color = Muted, fontSize = 10.sp)
