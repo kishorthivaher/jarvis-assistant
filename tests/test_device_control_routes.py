@@ -171,6 +171,37 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.get_json()["retry_after_seconds"], 10)
         self.assertFalse(any("UPDATE jarvis_devices" in call[0] for call in self.db_calls))
 
+    def test_device_agent_can_sync_its_own_permission_snapshot(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, platform FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "device-test",
+                    "platform": "windows",
+                }
+            elif "SELECT action, enabled FROM jarvis_device_permissions" in sql:
+                result.fetchall.return_value = [
+                    {"action": "apps.launch", "enabled": 1}
+                ]
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.get(
+            "/api/device-agent/permissions",
+            headers={"Authorization": "Bearer test-device-token"},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertTrue(body["permissions"]["apps.launch"])
+        self.assertFalse(body["permissions"]["system.shutdown"])
+        self.assertTrue(body["remote_execution_enabled"] is False)
+
+    def test_device_agent_permission_sync_rejects_missing_token(self):
+        response = self.client.get("/api/device-agent/permissions")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.db_calls, [])
+
     def test_heartbeat_rejects_missing_bearer_token(self):
         response = self.client.post("/api/device-agent/heartbeat", json={})
         self.assertEqual(response.status_code, 401)
