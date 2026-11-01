@@ -152,7 +152,8 @@ class JarvisAuth:
                 UPDATE jarvis_security
                 SET pin_salt = ?,
                     pin_hash = ?,
-                    created_at = ?
+                    created_at = ?,
+                    auth_epoch = auth_epoch + 1
                 WHERE id = 1
                 """,
                 [salt, pin_hash, self._current_time()],
