@@ -24,14 +24,14 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
 | POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen (10-second per-device throttle) |
 | GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |
-| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
+| GET | `/api/devices/{device_id}/commands` | Owner views recent operation requests and their approval/execution status |\n| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
 | POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |
 | POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |
 | POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
 | GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
 | PUT | `/api/devices/{device_id}/permissions` | Same-origin owner updates explicit per-device capability grants; defaults remain disabled |
 
-The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, revoke access, and manage per-device capability grants. The server persists grants in `jarvis_device_permissions`; all capabilities default to disabled. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.
+The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, revoke access, manage per-device capability grants, request supported Windows operations, review recent requests, and explicitly approve pending operations. The server persists grants in `jarvis_device_permissions`; all capabilities default to disabled. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.
 
 ## Security requirements before enabling agents
 
@@ -100,3 +100,5 @@ The command relay and Windows agent protocol are implemented behind three indepe
 - Windows agent protocol tests cover local opt-in, server opt-in, expiry rejection, capability refresh, safe execution, and acknowledgement.
 - The full GitHub Actions workflow passed on `20cc14bae745b8c60a8cad9dab6027ad6692f134`.
 - Physical Windows/Android end-to-end tests have not yet been performed. Keep all three execution flags disabled until a real Windows device test and security review are complete.
+
+- Added a per-device Operations panel to the website. For Windows, it exposes only `device.status`, `apps.list`, and `apps.launch` (with a fixed Notepad/Calculator/Paint app selector), and only when the corresponding capability is granted. Each request is listed with its status and requires a separate Approve action before it can be claimed. Android currently shows an integration-pending note.
