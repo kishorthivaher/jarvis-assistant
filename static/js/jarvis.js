@@ -641,8 +641,51 @@ function toggleTheme() {
   setTheme(document.documentElement && document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
 }
 
+async function sendApprovedEmail(event) {
+  event.preventDefault();
+  const recipient = byId('emailTo').value.trim();
+  const subject = byId('emailSubject').value.trim();
+  const body = byId('emailBody').value.trim();
+  const approval = byId('emailApproval');
+  const button = byId('emailSend');
+  const status = byId('emailStatus');
+
+  if (!approval.checked) {
+    status.textContent = 'Please review the email and approve sending.';
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Sending…';
+  status.textContent = 'Sending your approved email securely…';
+  try {
+    const response = await apiFetch('/api/email/send', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        to: recipient,
+        subject,
+        body,
+        approved: true
+      })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || data.message || 'Email could not be sent.');
+    }
+    status.textContent = data.message || 'Email accepted by the email provider.';
+    byId('emailApproval').checked = false;
+    showToast('Email accepted by Brevo.');
+  } catch (error) {
+    status.textContent = error.message || 'Email service is temporarily unavailable.';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Review & send email';
+  }
+}
+
 function showView(name) {
-  const allowed = ['assistant', 'voice-mode', 'history', 'memory', 'usage', 'automation'];
+  const allowed = ['assistant', 'voice-mode', 'history', 'memory', 'usage', 'automation', 'email', 'devices'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
@@ -657,6 +700,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
     automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.'],
+    email: ['Email.', 'Prepare, review and approve messages before JARVIS sends them.'],
     devices: ['Paired devices.', 'Manage your secure Windows and Android connections.']
   };
   byId('pageTitle').textContent = titles[name][0];
@@ -690,6 +734,7 @@ byId('mobileScrim').addEventListener('click', () => {
 byId('historySearch').addEventListener('input', () => renderHistoryList(historyMessages));
 byId('memoryForm').addEventListener('submit', saveMemory);
 byId('automationForm').addEventListener('submit', saveAutomationTask);
+byId('emailForm').addEventListener('submit', sendApprovedEmail);
 byId('pushToggle').addEventListener('click', togglePushNotifications);
 
 form.addEventListener('submit', event => {
