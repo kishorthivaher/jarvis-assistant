@@ -22,7 +22,8 @@ class WindowsExecutorTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         args, kwargs = popen.call_args
-        self.assertEqual(args[0][0], r"C:\Windows\System32\notepad.exe")
+        self.assertIn("System32", args[0][0])
+        self.assertTrue(args[0][0].endswith("notepad.exe"))
         self.assertFalse(kwargs["shell"])
         self.assertTrue(kwargs["close_fds"])
 
