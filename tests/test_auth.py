@@ -71,6 +71,7 @@ class JarvisAuthTests(unittest.TestCase):
             if "UPDATE jarvis_security" in query:
                 stored_pin["pin_salt"] = params[0]
                 stored_pin["pin_hash"] = params[1]
+                stored_pin["auth_epoch"] = stored_pin.get("auth_epoch", 1) + 1
                 return MagicMock()
 
             if "SELECT pin_salt, pin_hash" in query:
@@ -85,6 +86,9 @@ class JarvisAuthTests(unittest.TestCase):
         self.assertTrue(self.auth.update_pin("654321"))
 
         self.assertEqual(self.db.execute.call_count, 2)
+        update_sql = self.db.execute.call_args_list[0].args[0]
+        self.assertIn("auth_epoch = auth_epoch + 1", update_sql)
+        self.assertEqual(stored_pin["auth_epoch"], 2)
         self.assertTrue(self.auth.verify_pin("654321"))
         self.assertFalse(self.auth.verify_pin("123456"))
 
