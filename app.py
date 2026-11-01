@@ -53,6 +53,25 @@ def request_entity_too_large(_error):
     }), 413
 
 
+@app.after_request
+def apply_security_headers(response):
+    """Apply baseline browser protections to every Flask response."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault(
+        "Referrer-Policy", "strict-origin-when-cross-origin"
+    )
+
+    if request.endpoint in {
+        "index", "login_page", "auth_status", "auth_login",
+        "auth_logout", "auth_forgot", "auth_verify_otp",
+        "auth_reset_pin", "usage", "chat",
+    }:
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
+
+
 def env_flag(name, default=False):
     """Parse deployment boolean settings without treating 'false' as true."""
     value = os.environ.get(name)
