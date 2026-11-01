@@ -108,22 +108,35 @@ class MainActivity : ComponentActivity() {
 
 private val CHAT_ONLY_PAGE_SCRIPT = """
 (function () {
-  // Android app is Chat-only: remove voice input and stop-speaking controls.
-  var voiceButton = document.getElementById('voice');
-  if (voiceButton) voiceButton.remove();
+  // Android is Chat-only. Remove voice controls and any legacy voice panel.
+  ['voice', 'stopVoice'].forEach(function (id) {
+    var element = document.getElementById(id);
+    if (element) element.remove();
+  });
 
-  var stopVoiceButton = document.getElementById('stopVoice');
-  if (stopVoiceButton) stopVoiceButton.remove();
+  document.querySelectorAll(
+    '[data-view="voice"], #view-voice, #voice-mode, .voice-page, .voice-mode'
+  ).forEach(function (element) {
+    element.remove();
+  });
 
-  // Hide the cloud note only when it mentions voice or microphone.
+  // Keep the actual chat, input and send button visible and usable.
+  ['chat', 'form', 'message', 'send'].forEach(function (id) {
+    var element = document.getElementById(id);
+    if (element) {
+      element.style.display = '';
+      element.removeAttribute('hidden');
+    }
+  });
+
   document.querySelectorAll('.note').forEach(function (element) {
     if (/voice|microphone/i.test(element.textContent || '')) {
       element.style.display = 'none';
     }
   });
 
-  // Preserve normal /chat requests and responses while forwarding typed
-  // action commands to the Android bridge.
+  // Forward supported Android actions without replacing or consuming the
+  // website's original fetch promise or its /chat response.
   if (!window.__jarvisAndroidFetchHook && window.JarvisAndroid) {
     window.__jarvisAndroidFetchHook = true;
     var originalFetch = window.fetch.bind(window);
@@ -136,7 +149,9 @@ private val CHAT_ONLY_PAGE_SCRIPT = """
             window.JarvisAndroid.handleVoiceCommand(payload.message);
           }
         }
-      } catch (error) { console.debug('JARVIS native action bridge skipped', error); }
+      } catch (error) {
+        console.debug('JARVIS native action bridge skipped', error);
+      }
       return originalFetch(input, init);
     };
   }
