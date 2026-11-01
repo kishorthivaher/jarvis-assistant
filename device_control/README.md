@@ -19,7 +19,7 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | POST | `/api/devices/pairing` | Authenticated owner creates a 5-minute one-time pairing code (same-origin protected) |
-| POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; IP-keyed 10-attempt/10-minute limit |
+| POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; global 10-attempt/10-minute limit |
 | GET | `/api/devices` | Authenticated owner lists active paired devices |
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
 | POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen |
