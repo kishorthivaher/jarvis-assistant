@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261102-email1">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/voice-mode.css') }}">
 </head>
 <body>
@@ -225,7 +225,7 @@
   <div class="mobile-scrim" id="mobileScrim"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
-  <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/jarvis.js') }}?v=20261102-email1" defer></script>
   <script src="{{ url_for('static', filename='js/voice-mode.js') }}?v=20261101-persistentcapture1" defer></script>
   <script src="{{ url_for('static', filename='js/device-control.js') }}" defer></script>
 </body>
