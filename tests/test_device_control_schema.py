@@ -1,0 +1,91 @@
+"""Isolated SQLite tests for the universal device-control pairing schema."""
+
+import pathlib
+import sqlite3
+import time
+import unittest
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class DeviceControlSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        schema = (ROOT / "device_control" / "schema.sql").read_text(
+            encoding="utf-8"
+        )
+        self.db.executescript(schema)
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_supported_platforms_and_owner_index(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash,
+                created_at, last_seen_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("d1", "owner", "Windows PC", "windows", "hash-1", now, now),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO jarvis_devices
+                   (device_id, owner_id, device_name, platform, token_hash,
+                    created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                ("d2", "owner", "Unsupported", "linux", "hash-2", now),
+            )
+
+    def test_pairing_challenge_is_single_use(self):
+        now = int(time.time())
+        self.db.execute(
+            "INSERT INTO jarvis_device_pairings VALUES (?, ?, ?, 0)",
+            ("code-hash", "owner", now + 300),
+        )
+        statement = """
+            DELETE FROM jarvis_device_pairings
+            WHERE code_hash = ? AND expires_at > ?
+            RETURNING owner_id
+        """
+        claimed = self.db.execute(
+            statement, ("code-hash", now)
+        ).fetchone()
+        replay = self.db.execute(
+            statement, ("code-hash", now)
+        ).fetchone()
+        self.assertEqual(claimed["owner_id"], "owner")
+        self.assertIsNone(replay)
+
+    def test_pairing_attempt_limit_resets_after_window(self):
+        now = int(time.time())
+        statement = """
+            INSERT INTO jarvis_device_pairing_limits
+                (ip_hash, window_started_at, attempts)
+            VALUES (?, ?, 1)
+            ON CONFLICT(ip_hash) DO UPDATE SET
+                attempts = CASE
+                    WHEN jarvis_device_pairing_limits.window_started_at <= ?
+                    THEN 1
+                    ELSE jarvis_device_pairing_limits.attempts + 1
+                END,
+                window_started_at = CASE
+                    WHEN jarvis_device_pairing_limits.window_started_at <= ?
+                    THEN ?
+                    ELSE jarvis_device_pairing_limits.window_started_at
+                END
+            RETURNING attempts
+        """
+        values = ("global", now, now - 600, now - 600, now)
+        self.assertEqual(self.db.execute(statement, values).fetchone()["attempts"], 1)
+        self.assertEqual(self.db.execute(statement, values).fetchone()["attempts"], 2)
+        reset_values = ("global", now + 601, now + 1, now + 1, now + 601)
+        self.assertEqual(
+            self.db.execute(statement, reset_values).fetchone()["attempts"], 1
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
