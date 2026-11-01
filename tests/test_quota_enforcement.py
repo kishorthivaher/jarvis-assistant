@@ -357,7 +357,7 @@ class DailyQuotaTests(unittest.TestCase):
                 jarvis_app, "get_db", return_value=ThreadLocalDatabase()
             ), patch.object(jarvis_app, "today_string", return_value="2026-11-01"), \
                  patch.object(jarvis_app, "REQUEST_LIMIT", 5), \
-                 patch.object(jarvis_app, "TOKEN_LIMIT", 1000):
+                 patch.object(jarvis_app, "TOKEN_LIMIT", 10000):
                 from concurrent.futures import ThreadPoolExecutor
                 with ThreadPoolExecutor(max_workers=12) as pool:
                     outcomes = list(pool.map(reserve_one, range(20)))
