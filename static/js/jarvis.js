@@ -11,6 +11,7 @@ const logoutButton = document.getElementById('logout');
 
 let recognition = null;
 let isListening = false;
+let chatHasNewMessages = false;
 
 
 // SESSION EXPIRED HANDLER
@@ -158,9 +159,8 @@ async function loadUsage() {
 // LOAD SHARED CONVERSATION HISTORY
 
 async function loadHistory() {
-  // Prevent a new message racing with history restoration.
-  send.disabled = true;
-
+  // Keep chat available while history loads. A voice transcript can arrive
+  // immediately after page load and must not be discarded.
   try {
     const response = await fetch('/history', {
       cache: 'no-store'
@@ -178,7 +178,7 @@ async function loadHistory() {
     const data = await response.json();
     const messages = Array.isArray(data.messages) ? data.messages : [];
 
-    if (messages.length > 0) {
+    if (messages.length > 0 && !chatHasNewMessages) {
       chat.replaceChildren();
 
       messages.forEach(item => {
@@ -196,8 +196,6 @@ async function loadHistory() {
     }
   } catch (error) {
     console.error('History loading error:', error);
-  } finally {
-    send.disabled = false;
   }
 }
 
@@ -206,6 +204,7 @@ async function loadHistory() {
 
 function addMessage(text, who) {
 
+  chatHasNewMessages = true;
   const el = document.createElement('div');
 
   el.className = 'msg ' + who;
