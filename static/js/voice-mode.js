@@ -294,47 +294,14 @@
     });
   });
 
-  async function enableWakeWordWithMicCheck() {
+  function enableWakeWord() {
     if (microphoneCheckInProgress) return;
-    microphoneCheckInProgress = true;
-    setStatus('CHECKING MICROPHONE', 'Requesting microphone access and checking for an audio input device…', 'CHECKING MICROPHONE');
-    let stream = null;
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('MIC_CHECK_UNAVAILABLE');
-      }
-      stream = await navigator.mediaDevices.getUserMedia({audio: {
-        echoCancellation: true, noiseSuppression: true, autoGainControl: true
-      }});
-      const tracks = stream.getAudioTracks();
-      if (!tracks.length || tracks.every(track => track.readyState !== 'live')) {
-        throw new Error('NO_LIVE_AUDIO_TRACK');
-      }
-      stream.getTracks().forEach(track => track.stop());
-      stream = null;
-      wakeEnabled = true;
-      awaitingCommand = false;
-      processing = false;
-      setStatus('MICROPHONE READY', 'Microphone access confirmed. Starting speech recognition…', 'MICROPHONE CHECK PASSED');
-      startRecognition();
-    } catch (error) {
-      if (stream) stream.getTracks().forEach(track => track.stop());
-      const name = error && error.name ? error.name : String(error.message || error);
-      const messages = {
-        'NotAllowedError': 'Microphone permission is blocked. Allow microphone access for this site in Chrome settings.',
-        'PermissionDeniedError': 'Microphone permission is blocked. Allow microphone access for this site in Chrome settings.',
-        'NotFoundError': 'No microphone was found. Connect or enable a microphone in Windows Sound settings.',
-        'DevicesNotFoundError': 'No microphone was found. Connect or enable a microphone in Windows Sound settings.',
-        'NotReadableError': 'The microphone is busy or unavailable to Chrome. Close other apps using it and retry.',
-        'TrackStartError': 'Chrome could not start the microphone. Check Windows input settings and other apps.',
-        'MIC_CHECK_UNAVAILABLE': 'This browser cannot run the microphone pre-check. Try the latest Chrome version.',
-        'NO_LIVE_AUDIO_TRACK': 'Chrome opened no live microphone input. Check your Windows input device.'
-      };
-      wakeEnabled = false;
-      setStatus('MICROPHONE CHECK FAILED', messages[name] || ('Microphone check failed (' + name + ').'), 'MIC CHECK FAILED');
-    } finally {
-      microphoneCheckInProgress = false;
-    }
+    wakeEnabled = true;
+    awaitingCommand = false;
+    processing = false;
+    lastRecognitionError = '';
+    setStatus('STARTING MICROPHONE', 'Starting the browser speech recognizer directly…', 'STARTING VOICE INPUT');
+    startRecognition();
   }
 
   if (mic && recognition) {
@@ -353,7 +320,7 @@
       }
 
       if (window.JarvisVoice) window.JarvisVoice.stop();
-      enableWakeWordWithMicCheck();
+      enableWakeWord();
     });
   }
 
