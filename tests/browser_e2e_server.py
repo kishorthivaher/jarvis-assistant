@@ -5,6 +5,10 @@ while replacing only external persistence/provider boundaries with in-memory
 test doubles. It never reads production Turso credentials or contacts providers.
 """
 import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 os.environ["SECRET_KEY"] = "jarvis-browser-e2e-test-secret"
 os.environ["JARVIS_SKIP_STARTUP"] = "1"
