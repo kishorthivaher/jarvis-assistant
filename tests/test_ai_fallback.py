@@ -22,7 +22,7 @@ class AIFallbackTests(unittest.TestCase):
         self.groq_key.start()
         self.gemini_key.start()
         self.reserve.start()
-        self.release.start()
+        self.release_mock = self.release.start()
 
     def tearDown(self):
         for mocked in (self.release, self.reserve, self.gemini_key, self.groq_key):
@@ -40,7 +40,7 @@ class AIFallbackTests(unittest.TestCase):
             reserved_completion_tokens=700
         )
         gemini.assert_not_called()
-        self.release.assert_not_called()
+        self.release_mock.assert_not_called()
 
     def test_groq_provider_failure_falls_back_to_gemini(self):
         with patch.object(
@@ -80,7 +80,7 @@ class AIFallbackTests(unittest.TestCase):
             with self.assertRaises(jarvis_app.ProviderUnavailable):
                 jarvis_app.ask_ai_with_fallback("Hello", "session-1")
 
-        self.release.assert_called_once_with(700)
+        self.release_mock.assert_called_once_with(700)
 
     def test_internal_daily_quota_limit_does_not_call_any_provider(self):
         with patch.object(
@@ -151,7 +151,7 @@ class AIFallbackTests(unittest.TestCase):
         )
         record.assert_called_once_with(12, 5, 17, 700)
 
-    def test_gemini_http_error_releases_owned_reservation(self):
+    def test_gemini_http_error_preserves_caller_reservation(self):
         with patch.object(
             jarvis_app, "get_history", return_value=[]
         ), patch.object(
