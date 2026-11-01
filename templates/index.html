@@ -25,6 +25,7 @@
         <button class="nav-item" data-view="history"><span>◷</span> Chat history</button>
         <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
+        <button class="nav-item" data-view="automation"><span>◷</span> Automation</button>
       </nav>
 
       <div class="side-label system-label">SYSTEM</div>
@@ -164,6 +165,20 @@
           </div>
           <div class="analytics-progress"><div><span>Daily token limit</span><strong id="analyticsPercent">0%</strong></div><div class="progress-track"><i id="analyticsBar"></i></div></div>
           <p class="data-note">Usage figures are supplied by the existing JARVIS usage endpoint. This is daily usage, not a billing statement.</p>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-automation">
+        <div class="section-card">
+          <div class="section-head"><div><div class="eyebrow">PERSONAL TASK CONTROL</div><h2>Reminders & automation</h2><p>Create one-time reminders or recurring daily and weekly tasks.</p></div><span class="count-chip" id="automationCount">0 TASKS</span></div>
+          <form id="automationForm" class="automation-form">
+            <label>Reminder title<input id="automationTitle" maxlength="160" placeholder="e.g. Pay electricity bill" required></label>
+            <label>Date and time<input id="automationDue" type="datetime-local" required></label>
+            <label>Repeat<select id="automationRecurrence"><option value="none">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+            <button type="submit" id="automationSave">＋ Save reminder</button>
+          </form>
+          <div id="automationList" class="automation-list"><div class="empty-state">Loading reminders…</div></div>
+          <p class="data-note">Reminders are saved in Turso. Notifications appear while JARVIS is open; if the app is closed or Render is asleep, overdue reminders are shown the next time you open JARVIS. This version does not promise background push or email delivery.</p>
         </div>
       </section>
 
