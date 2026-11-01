@@ -140,15 +140,19 @@ def poll_and_execute_one(session, base_url, permissions):
     action = command.get("action")
     arguments = command.get("arguments")
     expires_at = command.get("expires_at")
+    lease_expires_at = command.get("lease_expires_at")
+    now = int(time.time())
     if (
         not isinstance(command_id, str)
         or not command_id
         or not isinstance(action, str)
         or not isinstance(arguments, dict)
         or type(expires_at) is not int
-        or expires_at <= int(time.time())
+        or expires_at <= now
+        or type(lease_expires_at) is not int
+        or lease_expires_at <= now
     ):
-        print("Received malformed or expired command; refusing to execute.")
+        print("Received malformed, expired, or unleased command; refusing to execute.")
         return
 
     # Refresh the grant immediately before execution; the server also
