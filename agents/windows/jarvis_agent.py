@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 
 import requests
 
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 from agents.windows.executor import execute_operation
 
 SERVICE_PREFIX = "JARVIS Device Agent"
