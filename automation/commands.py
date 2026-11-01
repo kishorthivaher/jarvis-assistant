@@ -40,14 +40,13 @@ _DURATION_RE = re.compile(
     _AMOUNT_PATTERN + r"\s*"
     r"(?P<unit>"
     r"seconds?|secs?|sec|"
+    r"minit(?:e?s?|athula|athile|athil|athukku)?|"
+    r"nimid(?:am|athula|athile|athil|athukku)?|"
+    r"nimish(?:am|athula|athile|athil|athukku)?|"
     r"minutes?|minute|mins?|min|"
     r"hours?|hour|hrs?|hr|"
     r"days?|day|weeks?|week|"
-    r"secs?|"
     r"second(?:s)?|"
-    r"nimid(?:am|athula|athile|athil|athukku)?|"
-    r"nimish(?:am|athula|athile|athil|athukku)?|"
-    r"minit(?:e?s?|athula|athile|athil|athukku)?|"
     r"mani(?:\s*neram|\s*nerathula|\s*nerathile|\s*nerathil|ku|க்கு)?|"
     r"naal(?:la|ukku)?|vaaram|"
     r"நொடி(?:யில்|களில்|க்கு|க்குள்)?|"
@@ -60,7 +59,7 @@ _DURATION_RE = re.compile(
     r"நாள்(?:களில்|க்கு|க்குள்)?|வார(?:த்தில்|த்துல|ம்)"
     r")"
     r"(?:\s*(?:la|le|kulla|kul|kalichu|kalichi|"
-    r"later|from\s+now|after| கழித்து|கழிச்சு|அப்புறம்|பிறகு|"
+    r"later|from\s+now|after|கழித்து|கழிச்சு|அப்புறம்|பிறகு|"
     r"இல்|ல்|க்குள்))?",
     re.IGNORECASE,
 )
