@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/voice-mode.css') }}">
 </head>
 <body>
   <div class="app-shell">
@@ -22,6 +23,7 @@
       <div class="side-label">WORKSPACE</div>
       <nav class="navigation" aria-label="Main navigation">
         <button class="nav-item active" data-view="assistant"><span>◈</span> Assistant</button>
+        <button class="nav-item" data-view="voice-mode"><span>◎</span> Voice Access</button>
         <button class="nav-item" data-view="history"><span>◷</span> Chat history</button>
         <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
@@ -132,6 +134,7 @@
         </div>
       </section>
 
+<section class="view-panel voice-hud-view" id="view-voice-mode"><div class="voice-hud-top"><div><span class="eyebrow">J.A.R.V.I.S. VOICE INTERFACE</span><h2>Voice Access</h2><p>Speak naturally. JARVIS is listening, Boss.</p></div><div class="hud-online"><i></i> SYSTEM ONLINE</div></div><div class="voice-hud-grid"><aside class="hud-side hud-left"><section class="hud-panel"><h3>SYSTEM MONITOR</h3><div class="hud-stat"><span>AI CORE</span><b>ONLINE</b></div><div class="hud-stat"><span>VOICE ENGINE</span><b id="hudVoiceEngine">READY</b></div><div class="hud-stat"><span>LANGUAGE</span><b>TA / EN</b></div><div class="hud-stat"><span>SESSION</span><b>ACTIVE</b></div></section><section class="hud-panel"><h3>QUICK ACCESS</h3><button type="button" data-hud-prompt="What time is it?">◷ &nbsp; Time</button><button type="button" data-hud-prompt="What is today">▦ &nbsp; Date</button><button type="button" data-hud-prompt="Show my reminders">◉ &nbsp; Reminders</button></section></aside><div class="hud-center"><div class="hud-orbit orbit-one"></div><div class="hud-orbit orbit-two"></div><div class="hud-orbit orbit-three"></div><div class="hud-core"><div class="ai-face"><span class="face-brow"></span><span class="face-eyes"><i></i><i></i></span><span class="face-nose"></span><span class="face-mouth"></span></div></div><div class="hud-name">J.A.R.V.I.S.</div><div class="hud-caption">PERSONAL AI ASSISTANT</div><div class="hud-response" id="hudResponse">AT YOUR SERVICE, BOSS</div><div class="hud-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button type="button" id="hudMic" class="hud-mic">🎙 ACTIVATE VOICE</button></div><aside class="hud-side hud-right"><section class="hud-panel voice-status-panel"><h3>VOICE STATUS</h3><div class="voice-status-large" id="hudVoiceStatus">STANDING BY</div><p id="hudVoiceHint">Press activate voice and speak</p><div class="hud-meter"><i></i><i></i><i></i><i></i><i></i><i></i></div></section><section class="hud-panel"><h3>LAST RESPONSE</h3><p class="hud-last-response" id="hudLastResponse">Vanakkam Boss! Naan JARVIS. Sollunga, enna help venum?</p></section></aside></div><div class="hud-bottom"><span>SECURE VOICE SESSION</span><span>LANGUAGE: TAMIL / ENGLISH</span><span>JARVIS CLOUD CORE</span></div></section>
       <section class="view-panel" id="view-history">
         <div class="section-card">
           <div class="section-head"><div><div class="eyebrow">YOUR CONVERSATIONS</div><h2>Chat history</h2><p>Search across the messages currently retained by JARVIS.</p></div><span class="count-chip" id="historyCount">0 MESSAGES</span></div>
@@ -189,8 +192,10 @@
       <footer class="main-footer"><span>JARVIS CLOUD SYSTEM</span><span>BUILT FOR BOSS · <span id="footerYear"></span></span></footer>
     </main>
   </div>
+  <button type="button" id="voiceModeSwitch" class="voice-mode-switch">VOICE ACCESS ↗</button>
   <div class="mobile-scrim" id="mobileScrim"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/voice-mode.js') }}" defer></script>
 </body>
 </html>
