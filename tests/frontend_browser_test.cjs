@@ -101,7 +101,12 @@ test.after(async () => {
   }
 });
 
-async function openDashboard(page, chatHandler, historyMessages = []) {
+async function openDashboard(
+  page,
+  chatHandler,
+  historyMessages = [],
+  simulateVoiceRecognition = false
+) {
   await page.route('**/usage', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -118,7 +123,7 @@ async function openDashboard(page, chatHandler, historyMessages = []) {
   }));
   await page.route('**/chat', chatHandler);
   // Install a deterministic speech stub before the real deferred frontend script loads.
-  await page.addInitScript(() => {
+  await page.addInitScript((enableVoiceRecognition) => {
     Object.defineProperty(window, 'speechSynthesis', {
       configurable: true,
       value: {
@@ -127,7 +132,17 @@ async function openDashboard(page, chatHandler, historyMessages = []) {
         speak() {}
       }
     });
-  });
+
+    if (enableVoiceRecognition) {
+      window.SpeechRecognition = class FakeSpeechRecognition {
+        start() {
+          if (this.onerror) this.onerror({ error: 'not-allowed' });
+          if (this.onend) this.onend();
+        }
+        stop() {}
+      };
+    }
+  }, simulateVoiceRecognition);
   await page.goto(baseUrl);
   await page.locator('#send').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#send').disabled);
@@ -257,6 +272,35 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
   await page.waitForURL(`${backendUrl}/login`);
 
   assert.deepEqual(pageErrors, []);
+  await page.close();
+});
+
+
+test('Chromium mobile voice UI recovers cleanly from microphone denial', async () => {
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], true);
+
+  const voiceButton = page.locator('#voice');
+  assert.equal(await voiceButton.isDisabled(), false);
+  await voiceButton.click();
+  await page.getByText(
+    'Microphone permission denied. Browser site settings-la microphone allow pannunga.',
+    { exact: true }
+  ).waitFor();
+  assert.equal(await voiceButton.textContent(), '🎙 Voice');
+  assert.equal(await voiceButton.evaluate(button =>
+    button.classList.contains('listening')
+  ), false);
+
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth
+  }));
+  assert.ok(dimensions.document <= dimensions.viewport + 1);
   await page.close();
 });
 
