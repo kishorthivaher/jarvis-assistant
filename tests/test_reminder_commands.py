@@ -1,5 +1,6 @@
-"""Tests for multilingual natural-language reminder commands."""
+"""Tests for multilingual natural-language reminder commands and AI actions."""
 
+import json
 import os
 import unittest
 from datetime import datetime, timedelta
@@ -100,7 +101,7 @@ class ReminderCommandExecutionTests(unittest.TestCase):
             "none",
         )
         self.assertIn("drink water", reply)
-        self.assertIn("dashboard open", reply)
+        self.assertIn("browser push enable", reply)
 
     def test_missing_time_does_not_create_a_task(self):
         manager = MagicMock()
@@ -108,6 +109,64 @@ class ReminderCommandExecutionTests(unittest.TestCase):
             reply = jarvis_app.reminder_command("Remind me to drink water")
         manager.create_task.assert_not_called()
         self.assertIn("eppo reminder venum", reply)
+
+
+class AIReminderActionTests(unittest.TestCase):
+    def test_valid_ai_action_creates_a_reminder(self):
+        due_at = (datetime.now(jarvis_app.IST) + timedelta(minutes=15)).isoformat()
+        payload = {
+            "action": "create_reminder",
+            "title": "Pay electricity bill",
+            "due_at": due_at,
+            "recurrence": "none",
+        }
+        manager = MagicMock()
+        manager.create_task.return_value = {
+            "task_id": "ai-reminder",
+            "title": "Pay electricity bill",
+        }
+        reply = f"<JARVIS_ACTION>{json.dumps(payload)}</JARVIS_ACTION>"
+
+        with patch.object(jarvis_app, "AutomationManager", return_value=manager), \
+             patch.object(jarvis_app, "get_db"), \
+             patch.object(jarvis_app, "log_audit"):
+            result = jarvis_app.process_ai_reminder_action(reply)
+
+        manager.create_task.assert_called_once_with(
+            "Pay electricity bill", due_at, "none"
+        )
+        self.assertIn("Pay electricity bill", result)
+        self.assertNotIn("JARVIS_ACTION", result)
+
+    def test_ai_action_without_timezone_is_rejected(self):
+        payload = {
+            "action": "create_reminder",
+            "title": "Drink water",
+            "due_at": "2026-11-02T08:00:00",
+            "recurrence": "none",
+        }
+        manager = MagicMock()
+        with patch.object(jarvis_app, "AutomationManager", return_value=manager):
+            result = jarvis_app.process_ai_reminder_action(
+                f"<JARVIS_ACTION>{json.dumps(payload)}</JARVIS_ACTION>"
+            )
+        manager.create_task.assert_not_called()
+        self.assertIn("valid future time", result)
+
+    def test_ai_reply_without_action_is_unchanged(self):
+        reply = "Boss, sure! I can explain that in Tamil."
+        self.assertEqual(
+            jarvis_app.process_ai_reminder_action(reply), reply
+        )
+
+    def test_malformed_ai_action_does_not_execute(self):
+        manager = MagicMock()
+        with patch.object(jarvis_app, "AutomationManager", return_value=manager):
+            result = jarvis_app.process_ai_reminder_action(
+                "<JARVIS_ACTION>{not valid json}</JARVIS_ACTION>"
+            )
+        manager.create_task.assert_not_called()
+        self.assertIn("reminder details", result)
 
 
 if __name__ == "__main__":
