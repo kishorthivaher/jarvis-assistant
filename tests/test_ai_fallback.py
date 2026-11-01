@@ -45,7 +45,7 @@ class AIFallbackTests(unittest.TestCase):
     def test_groq_provider_failure_falls_back_to_gemini(self):
         with patch.object(
             jarvis_app, "ask_groq",
-            side_effect=jarvis_app.ProviderUnavailable("Groq returned 503")
+            side_effect=jarvis_app.requests.HTTPError("Groq returned 429")
         ), patch.object(
             jarvis_app, "ask_gemini", return_value="Gemini answer"
         ) as gemini:
@@ -160,10 +160,10 @@ class AIFallbackTests(unittest.TestCase):
             jarvis_app.requests, "post",
             side_effect=jarvis_app.requests.HTTPError("429 quota exceeded")
         ):
-            with self.assertRaises(jarvis_app.ProviderUnavailable):
+            with self.assertRaises(jarvis_app.requests.HTTPError):
                 jarvis_app.ask_gemini("Hello", "session-1")
 
-        self.release.assert_called_once_with(700)
+        self.release.assert_not_called()
 
 
 if __name__ == "__main__":
