@@ -6,45 +6,16 @@ const { chromium } = require('playwright');
 const test = require('node:test');
 
 const root = path.join(__dirname, '..');
-const html = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/static/css/jarvis.css">
-  <title>JARVIS browser test</title>
-</head>
-<body>
-  <main>
-    <header><div class="orb">J</div><div class="header-info"><h1>JARVIS CLOUD</h1></div>
-      <button id="logout" type="button">Logout ↗</button>
-    </header>
-    <section class="dashboard">
-      <div class="stats">
-        <div id="requests"></div><div id="tokens"></div>
-        <div id="remainingRequests"></div><div id="remainingTokens"></div>
-      </div>
-      <span id="percentage"></span><div class="progress-bg"><div id="progress"></div></div>
-      <span id="usageDate"></span><span id="promptTokens"></span><span id="completionTokens"></span>
-    </section>
-    <section id="chat" class="chat" aria-live="polite">
-      <div class="msg bot">Vanakkam Boss! Naan JARVIS.</div>
-    </section>
-    <form id="form" class="composer">
-      <input id="message" aria-label="Message" autocomplete="off">
-      <button id="send" type="submit">Send</button>
-    </form>
-    <div class="quick">
-      <button type="button" data-msg="time">Time</button>
-      <button type="button" data-msg="today date enna">Date</button>
-      <button type="button" data-msg="calculate 10 + 20">Calculator</button>
-      <button type="button" data-msg="open youtube">YouTube</button>
-      <button id="voice" type="button">🎙 Voice</button>
-      <button id="stopVoice" type="button">⏹ Stop Speaking</button>
-    </div>
-  </main>
-</body>
-</html>`;
+const templatePath = path.join(root, 'templates/index.html');
+const html = fs.readFileSync(templatePath, 'utf8')
+  .replace(
+    "{{ url_for('static', filename='css/jarvis.css') }}",
+    '/static/css/jarvis.css'
+  )
+  .replace(
+    "{{ url_for('static', filename='js/jarvis.js') }}",
+    '/static/js/jarvis.js'
+  );
 
 let server;
 let browser;
@@ -98,9 +69,8 @@ async function openDashboard(page, chatHandler) {
     body: JSON.stringify({ messages: [] })
   }));
   await page.route('**/chat', chatHandler);
-  await page.goto(baseUrl);
-  // Install a deterministic speech stub before evaluating the frontend script.
-  await page.evaluate(() => {
+  // Install a deterministic speech stub before the real deferred frontend script loads.
+  await page.addInitScript(() => {
     Object.defineProperty(window, 'speechSynthesis', {
       configurable: true,
       value: {
@@ -110,7 +80,7 @@ async function openDashboard(page, chatHandler) {
       }
     });
   });
-  await page.addScriptTag({ path: path.join(root, 'static/js/jarvis.js') });
+  await page.goto(baseUrl);
   await page.locator('#send').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#send').disabled);
 }
