@@ -148,6 +148,10 @@
         const transcript = result[0] && result[0].transcript ? result[0].transcript.trim() : '';
         if (!transcript) continue;
 
+        // Show the exact words recognized by the browser so speech-recognition
+        // language/transcription issues are diagnosable from the HUD.
+        if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'HEARD: ' + transcript;
+
         if (awaitingCommand) {
           if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'You: ' + transcript;
           askJarvis(transcript);
@@ -155,7 +159,10 @@
         }
 
         const wake = findWakeWord(transcript);
-        if (!wake) continue;
+        if (!wake) {
+          setStatus('LISTENING FOR WAKE WORD', 'I heard: "' + transcript.slice(0, 70) + '". Try saying “Hello Jarvis” clearly.', 'WAKE WORD NOT MATCHED');
+          continue;
+        }
 
         const command = (transcript.slice(0, wake.index) + ' ' +
           transcript.slice(wake.index + wake.length)).replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g, '').trim();
