@@ -159,8 +159,8 @@ class DevicePairingRouteTests(unittest.TestCase):
             if "INSERT INTO jarvis_device_pairings" in call[0]
         )
         self.assertEqual(insert[1][1], "test-owner-id")
-        self.assertEqual(insert[1][4], "temporary")
-        self.assertEqual(insert[1][6], "windows")
+        self.assertEqual(insert[1][3], "temporary")
+        self.assertEqual(insert[1][5], "windows")
         self.assertNotEqual(insert[1][0], body["pairing_code"])
 
     def test_non_owner_device_cannot_create_pairing(self):
@@ -510,10 +510,12 @@ class DevicePairingRouteTests(unittest.TestCase):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
-            if "SELECT device_id, platform FROM jarvis_devices" in sql:
+            if "SELECT device_id, platform, session_type, is_owner_device FROM jarvis_devices" in sql:
                 result.fetchone.return_value = {
                     "device_id": "device-test",
                     "platform": "windows",
+                    "session_type": "permanent",
+                    "is_owner_device": 0,
                 }
             elif "SELECT action, enabled FROM jarvis_device_permissions" in sql:
                 result.fetchall.return_value = [
