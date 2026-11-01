@@ -268,6 +268,24 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(params[0], 1234)
         self.assertNotEqual(params[1], "opaque-token")
 
+    def test_audit_log_oversized_details_remain_valid_json(self):
+        import json
+        db = MagicMock()
+        with patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "current_time", return_value=jarvis_app.current_time()):
+            self.assertTrue(
+                jarvis_app.log_audit(
+                    "test_event",
+                    details={"payload": "x" * 5000},
+                )
+            )
+        sql, params = db.execute.call_args.args
+        self.assertIn("INSERT INTO jarvis_audit_log", sql)
+        self.assertEqual(json.loads(params[3]), {
+            "truncated": True,
+            "reason": "details_exceeded_storage_limit",
+        })
+
     def test_sensitive_pages_include_browser_security_headers(self):
         with self.client.session_transaction() as login_session:
             login_session.clear()
