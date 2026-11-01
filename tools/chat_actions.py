@@ -8,7 +8,7 @@ from tools.web_search import search_web
 
 
 _ACTION_RE = re.compile(
-    r"<JARVIS_TOOL_ACTION>\\s*(\\{.*?\\})\\s*</JARVIS_TOOL_ACTION>",
+    r"<JARVIS_TOOL_ACTION>\s*(\{.*?\})\s*</JARVIS_TOOL_ACTION>",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -28,7 +28,7 @@ def _safe_http_url(value):
 def _clean_text(value, limit):
     if not isinstance(value, str):
         return ""
-    return " ".join(value.replace("\\x00", "").split())[:limit]
+    return " ".join(value.replace("\x00", "").split())[:limit]
 
 
 def process_ai_tool_action(reply):
@@ -92,4 +92,4 @@ def process_ai_tool_action(reply):
     lines.append(
         "Note: These are quick search results; open the source links to verify details."
     )
-    return "\\n".join(lines)
+    return "\n".join(lines)
