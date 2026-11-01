@@ -155,6 +155,16 @@ class DailyQuotaTests(unittest.TestCase):
             payload["messages"][0]["content"]
         )
 
+    def test_small_token_limit_releases_its_smaller_reservation(self):
+        with patch.object(jarvis_app, "TOKEN_LIMIT", 500):
+            reserved = jarvis_app.reserve_usage_request()
+            self.assertEqual(reserved, 500)
+            jarvis_app.record_usage(10, 5, 15, reserved)
+
+        usage = self.current_usage()
+        self.assertEqual(usage["total_tokens"], 15)
+        self.assertEqual(usage["reserved_completion_tokens"], 0)
+
     def test_token_budget_reserves_full_completion_allowance(self):
         self.insert_usage(requests=1, total_tokens=301)
 
