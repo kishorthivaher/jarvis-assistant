@@ -1,0 +1,30 @@
+-- JARVIS Universal Device Control: pairing metadata only.
+-- No remote command queue or shell execution is included in this stage.
+CREATE TABLE IF NOT EXISTS jarvis_device_pairings (
+    code_hash TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS jarvis_devices (
+    device_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    platform TEXT NOT NULL CHECK (platform IN ('windows', 'android')),
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER,
+    revoked_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
+ON jarvis_devices(owner_id, revoked_at);
+
+ 
+-- Per-source rate limit for pairing-code guesses (10 attempts per 10-minute window).
+CREATE TABLE IF NOT EXISTS jarvis_device_pairing_limits (
+    ip_hash TEXT PRIMARY KEY,
+    window_started_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);

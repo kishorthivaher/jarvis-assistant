@@ -394,6 +394,40 @@ def init_db():
         )
     """)
 
+
+    # Universal device pairing: hashes only; raw pairing codes/tokens are never stored.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_pairings (
+            code_hash TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_devices (
+            device_id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            device_name TEXT NOT NULL,
+            platform TEXT NOT NULL CHECK (platform IN ('windows', 'android')),
+            token_hash TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL,
+            last_seen_at INTEGER,
+            revoked_at INTEGER
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
+        ON jarvis_devices(owner_id, revoked_at)
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_pairing_limits (
+            ip_hash TEXT PRIMARY KEY,
+            window_started_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
     print("JARVIS database initialized.")
 
 
@@ -2002,6 +2036,216 @@ def run_chat_orchestrator(user_message, session_id):
 # =========================================================
 # FLASK ROUTES
 # =========================================================
+
+
+# =========================================================
+# UNIVERSAL DEVICE PAIRING (NO REMOTE COMMAND EXECUTION)
+# =========================================================
+
+def _device_secret_hash(purpose, value):
+    payload = (str(purpose) + ":" + str(value)).encode("utf-8")
+    return hmac.new(SECRET_KEY.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+
+
+def _device_owner_id():
+    # JARVIS currently has one PIN-authenticated owner and one shared identity.
+    return shared_conversation_id()
+
+
+def _same_origin_device_request():
+    fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
+    if fetch_site == "cross-site":
+        return False
+    origin = request.headers.get("Origin")
+    if not origin:
+        return True
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    expected_scheme = "https" if env_flag("RENDER", default=False) else request.scheme
+    return (
+        parsed.scheme == expected_scheme
+        and parsed.netloc.lower() == request.host.lower()
+        and parsed.username is None
+        and parsed.password is None
+        and not parsed.path
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
+@app.route("/api/devices/pairing", methods=["POST"])
+@login_required
+def create_device_pairing():
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    now = unix_time()
+    # Remove expired challenges before creating another one for this owner.
+    db = get_db()
+    db.execute(
+        "DELETE FROM jarvis_device_pairings WHERE owner_id = ? OR expires_at <= ?",
+        [_device_owner_id(), now],
+    )
+    code = f"{secrets.randbelow(100000000):08d}"
+    db.execute(
+        "INSERT INTO jarvis_device_pairings (code_hash, owner_id, expires_at, attempts) VALUES (?, ?, ?, 0)",
+        [_device_secret_hash("device-pairing", code), _device_owner_id(), now + 300],
+    )
+    log_audit("device_pairing_created", status="success")
+    return jsonify({
+        "success": True,
+        "pairing_code": code,
+        "expires_in_seconds": 300,
+        "message": "Enter this one-time code in your JARVIS device agent."
+    })
+
+
+@app.route("/api/device-agent/claim", methods=["POST"])
+def claim_device_pairing():
+    data = request_json_object()
+    code = str(data.get("pairing_code", "")).strip()
+    device_name = str(data.get("device_name", "")).strip()
+    platform = str(data.get("platform", "")).strip().lower()
+    if (
+        not re.fullmatch(r"[0-9]{8}", code)
+        or not device_name
+        or len(device_name) > 80
+        or platform not in {"windows", "android"}
+    ):
+        return jsonify({"success": False, "error": "Invalid pairing request."}), 400
+
+    now = unix_time()
+    # Use only the trusted proxy-aware client IP resolver already used by PIN login.
+    ip_hash = _device_secret_hash("device-pairing-ip", client_ip_address())
+    try:
+        rate = get_db().execute(
+            """
+            INSERT INTO jarvis_device_pairing_limits (ip_hash, window_started_at, attempts)
+            VALUES (?, ?, 1)
+            ON CONFLICT(ip_hash) DO UPDATE SET
+                attempts = CASE
+                    WHEN jarvis_device_pairing_limits.window_started_at <= ? THEN 1
+                    ELSE jarvis_device_pairing_limits.attempts + 1
+                END,
+                window_started_at = CASE
+                    WHEN jarvis_device_pairing_limits.window_started_at <= ? THEN ?
+                    ELSE jarvis_device_pairing_limits.window_started_at
+                END
+            RETURNING attempts
+            """,
+            [ip_hash, now, now - 600, now - 600, now],
+        ).fetchone()
+    except Exception as error:
+        print("JARVIS device pairing rate limit error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Pairing temporarily unavailable."}), 503
+
+    if not rate or int(rate["attempts"]) > 10:
+        return jsonify({"success": False, "error": "Too many pairing attempts. Try again later."}), 429
+
+    code_hash = _device_secret_hash("device-pairing", code)
+    try:
+        challenge = get_db().execute(
+            """
+            DELETE FROM jarvis_device_pairings
+            WHERE code_hash = ? AND expires_at > ? AND attempts < 5
+            RETURNING owner_id
+            """,
+            [code_hash, now],
+        ).fetchone()
+        if not challenge:
+            return jsonify({"success": False, "error": "Pairing code is invalid, expired, or already used."}), 401
+
+        device_id = secrets.token_urlsafe(18)
+        device_token = secrets.token_urlsafe(32)
+        token_hash = _device_secret_hash("device-token", device_token)
+        get_db().execute(
+            """
+            INSERT INTO jarvis_devices (
+                device_id, owner_id, device_name, platform, token_hash,
+                created_at, last_seen_at, revoked_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+            """,
+            [
+                device_id, challenge["owner_id"], device_name, platform,
+                token_hash, now, now
+            ],
+        )
+        log_audit(
+            "device_paired",
+            target=device_id,
+            status="success",
+            details={"platform": platform, "device_name": device_name[:80]},
+        )
+        return jsonify({
+            "success": True,
+            "device_id": device_id,
+            "device_token": device_token,
+            "message": "Device paired. Store this token securely; it is shown only once."
+        })
+    except Exception as error:
+        # Fail closed. Never return a token if persistence did not complete.
+        print("JARVIS device claim error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Device pairing could not be completed."}), 503
+
+
+@app.route("/api/devices", methods=["GET"])
+@login_required
+def list_paired_devices():
+    rows = get_db().execute(
+        """
+        SELECT device_id, device_name, platform, created_at, last_seen_at
+        FROM jarvis_devices
+        WHERE owner_id = ? AND revoked_at IS NULL
+        ORDER BY created_at DESC
+        """,
+        [_device_owner_id()],
+    ).fetchall()
+    return jsonify({"success": True, "devices": rows})
+
+
+@app.route("/api/devices/<device_id>", methods=["DELETE"])
+@login_required
+def revoke_paired_device(device_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    result = get_db().execute(
+        """
+        UPDATE jarvis_devices
+        SET revoked_at = ?
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+        RETURNING device_id
+        """,
+        [unix_time(), device_id, _device_owner_id()],
+    ).fetchone()
+    if not result:
+        return jsonify({"success": False, "error": "Device not found or already revoked."}), 404
+    log_audit("device_revoked", target=device_id, status="success")
+    return jsonify({"success": True, "device_id": device_id})
+
+
+@app.route("/api/device-agent/heartbeat", methods=["POST"])
+def device_agent_heartbeat():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Device token required."}), 401
+    supplied_token = authorization[7:].strip()
+    if not supplied_token or len(supplied_token) > 200:
+        return jsonify({"success": False, "error": "Invalid device token."}), 401
+    token_hash = _device_secret_hash("device-token", supplied_token)
+    result = get_db().execute(
+        """
+        UPDATE jarvis_devices
+        SET last_seen_at = ?
+        WHERE token_hash = ? AND revoked_at IS NULL
+        RETURNING device_id
+        """,
+        [unix_time(), token_hash],
+    ).fetchone()
+    if not result:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+    return jsonify({"success": True, "device_id": result["device_id"]})
+
 
 @app.route("/")
 @login_required
