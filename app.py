@@ -2090,35 +2090,38 @@ def ask_ai_with_fallback(user_message, session_id, system_prompt_extra=None):
         raise ProviderUnavailable("No AI provider is configured.")
 
     reserved_completion_tokens = reserve_usage_request()
+    try:
+        if GROQ_API_KEY.strip():
+            try:
+                return ask_groq(
+                    user_message,
+                    session_id,
+                    system_prompt_extra=system_prompt_extra,
+                    reserved_completion_tokens=reserved_completion_tokens
+                )
+            except (ProviderUnavailable, requests.RequestException) as error:
+                print("Groq unavailable; trying Gemini:", type(error).__name__)
+                if not GEMINI_API_KEY.strip():
+                    raise
 
-    if GROQ_API_KEY.strip():
-        try:
-            return ask_groq(
-                user_message,
-                session_id,
-                system_prompt_extra=system_prompt_extra,
-                reserved_completion_tokens=reserved_completion_tokens
-            )
-        except (ProviderUnavailable, requests.RequestException) as error:
-            print("Groq unavailable; trying Gemini:", type(error).__name__)
-            if not GEMINI_API_KEY.strip():
-                release_usage_reservation(reserved_completion_tokens)
-                raise
-
-    if GEMINI_API_KEY.strip():
-        try:
+        if GEMINI_API_KEY.strip():
             return ask_gemini(
                 user_message,
                 session_id,
                 system_prompt_extra=system_prompt_extra,
                 reserved_completion_tokens=reserved_completion_tokens
             )
-        except (ProviderUnavailable, requests.RequestException):
-            release_usage_reservation(reserved_completion_tokens)
-            raise
 
-    release_usage_reservation(reserved_completion_tokens)
-    raise ProviderUnavailable("No AI provider could complete the request.")
+        raise ProviderUnavailable("No AI provider could complete the request.")
+    except Exception:
+        # A provider rejection, database/prompt failure, or exhausted fallback
+        # must not leave an unused completion reservation behind. If usage
+        # accounting already locked the quota, this release safely becomes a no-op.
+        try:
+            release_usage_reservation(reserved_completion_tokens)
+        except Exception as release_error:
+            print("Usage reservation cleanup failed:", type(release_error).__name__)
+        raise
 
 
 # =========================================================
