@@ -53,7 +53,7 @@ test.after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
-async function openDashboard(page, chatHandler) {
+async function openDashboard(page, chatHandler, historyMessages = []) {
   await page.route('**/usage', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -66,7 +66,7 @@ async function openDashboard(page, chatHandler) {
   await page.route('**/history', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ messages: [] })
+    body: JSON.stringify({ messages: historyMessages })
   }));
   await page.route('**/chat', chatHandler);
   // Install a deterministic speech stub before the real deferred frontend script loads.
@@ -129,6 +129,31 @@ test('Chromium displays quota errors and renders hostile input as text', async (
   assert.equal(await userMessage.textContent(), payload);
   assert.equal(await userMessage.locator('img').count(), 0);
   assert.equal(await page.locator('#send').isDisabled(), false);
+  await page.close();
+});
+
+
+test('Chromium restores only user and assistant conversation history', async () => {
+  const page = await browser.newPage();
+  const hostileText = '<svg onload=alert(1)>saved message</svg>';
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [
+    { role: 'user', content: 'Vanakkam JARVIS' },
+    { role: 'system', content: 'must not be rendered' },
+    { role: 'assistant', content: 'Vanakkam Boss!' },
+    { role: 'assistant', content: hostileText },
+    { role: 'assistant', content: 42 }
+  ]);
+
+  const messages = page.locator('#chat .msg');
+  assert.equal(await messages.count(), 3);
+  assert.equal(await messages.nth(0).textContent(), 'Vanakkam JARVIS');
+  assert.equal(await messages.nth(1).textContent(), 'Vanakkam Boss!');
+  assert.equal(await messages.nth(2).textContent(), hostileText);
+  assert.equal(await messages.nth(2).locator('svg').count(), 0);
   await page.close();
 });
 
