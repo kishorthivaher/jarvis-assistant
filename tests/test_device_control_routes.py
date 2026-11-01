@@ -101,7 +101,12 @@ class DevicePairingRouteTests(unittest.TestCase):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
-            if "SELECT 1 FROM jarvis_devices" in sql:
+            if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "owner-mobile-1",
+                    "owner_id": "test-owner-id",
+                }
+            elif "SELECT 1 FROM jarvis_devices" in sql:
                 result.fetchone.return_value = {"occupied": 1}
             else:
                 result.fetchone.return_value = None
@@ -110,8 +115,8 @@ class DevicePairingRouteTests(unittest.TestCase):
 
         self.db.execute.side_effect = execute
         response = self.client.post(
-            "/api/devices/pairing",
-            headers={"Origin": "http://localhost"},
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer owner-mobile-secret"},
             json={
                 "target_platform": "windows",
                 "session_type": "permanent",
