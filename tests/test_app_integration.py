@@ -166,6 +166,39 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(params[0], 1234)
         self.assertNotEqual(params[1], "opaque-token")
 
+    def test_login_page_redirects_only_when_server_session_is_valid(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-token"
+
+        with patch.object(
+            jarvis_app, "is_server_session_valid", return_value=True
+        ) as validate:
+            response = client.get("/login")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/"))
+        validate.assert_called_once_with("active-token")
+
+    def test_login_page_clears_revoked_session_without_redirect_loop(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "revoked-token"
+
+        with patch.object(
+            jarvis_app, "is_server_session_valid", return_value=False
+        ) as validate:
+            response = client.get("/login")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"JARVIS", response.data)
+        validate.assert_called_once_with("revoked-token")
+        with client.session_transaction() as login_session:
+            self.assertNotIn("jarvis_authenticated", login_session)
+            self.assertNotIn("jarvis_server_token", login_session)
+
     def test_chat_requires_authentication(self):
         client = jarvis_app.app.test_client()
         response = client.post("/chat", json={"message": "Hello"})
