@@ -33,6 +33,8 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             PendingAction("Choose contact?", "Open your contacts and select $name. JARVIS will then open the dialer for your confirmation.")
         class Reminder(val delayMillis: Long, val message: String, val delayLabel: String) :
             PendingAction("Set reminder?", "Notify you in $delayLabel:\n\n$message")
+        class FilePicker(val mimeType: String, val label: String) :
+            PendingAction("Find $label?", "Open Android's file picker so you can choose a $label. JARVIS will only access the item you select.")
     }
 
     @JavascriptInterface
@@ -104,6 +106,22 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             }
         }
 
+        val fileMatch = Regex(
+            """(?:find|search|open|show|browse|locate|get)\s+(?:my\s+)?(?:.*?\s+)?(photos?|images?|pictures?|videos?|pdfs?|documents?|files?)\b""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (fileMatch != null) {
+            val requested = fileMatch.groupValues[1].lowercase()
+            val (mimeType, label) = when {
+                requested.startsWith("photo") || requested.startsWith("image") || requested.startsWith("picture") -> "image/*" to "photo"
+                requested.startsWith("video") -> "video/*" to "video"
+                requested.startsWith("pdf") -> "application/pdf" to "PDF file"
+                requested.startsWith("document") -> "application/*" to "document"
+                else -> "*/*" to "file"
+            }
+            return PendingAction.FilePicker(mimeType, label)
+        }
+
         val contactMatch = Regex("""(?:call|dial|phone)\s+([A-Za-z][A-Za-z .'-]{1,59})""", RegexOption.IGNORE_CASE).find(text)
         if (contactMatch != null) {
             val name = contactMatch.groupValues[1].trim()
@@ -140,6 +158,18 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             scheduleReminderOrRequestPermission(action)
             return
         }
+        if (action is PendingAction.FilePicker) {
+            try {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = action.mimeType
+                }
+                activity.startActivityForResult(picker, REQUEST_PICK_FILE)
+            } catch (_: Exception) {
+                Toast.makeText(activity, "Could not open the file picker.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
 
         val intent = when (action) {
             is PendingAction.Call -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${action.number}"))
@@ -152,7 +182,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS alarm")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             }
-            is PendingAction.ContactCall, is PendingAction.Reminder -> return
+            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker -> return
             is PendingAction.Timer -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, action.seconds)
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS timer")
@@ -201,6 +231,20 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_PICK_FILE && resultCode == Activity.RESULT_OK) {
+            val selectedUri = data?.data ?: return
+            try {
+                val mimeType = activity.contentResolver.getType(selectedUri) ?: "*/*"
+                val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(selectedUri, mimeType)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(Intent.createChooser(openIntent, "Open with"))
+            } catch (_: Exception) {
+                Toast.makeText(activity, "No app is available to open this file.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode != REQUEST_PICK_CONTACT || resultCode != Activity.RESULT_OK) return
         val contactUri = data?.data ?: return
         try {
@@ -224,5 +268,6 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
     companion object {
         private const val REQUEST_PICK_CONTACT = 7412
         private const val REQUEST_POST_NOTIFICATIONS = 7413
+        private const val REQUEST_PICK_FILE = 7414
     }
 }
