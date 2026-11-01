@@ -1947,10 +1947,10 @@ def ask_groq(
             timeout=45
         )
         response.raise_for_status()
-    except requests.RequestException as error:
-        if owns_reservation:
-            release_usage_reservation(reserved_completion_tokens)
-        raise ProviderUnavailable("Groq request failed.") from error
+    except requests.RequestException:
+        # Keep the reservation: a timeout can have an ambiguous provider outcome.
+        # The failover coordinator reuses it for Gemini or releases it if all fail.
+        raise
 
     result = response.json()
     reply = result["choices"][0]["message"]["content"]
@@ -2032,10 +2032,10 @@ def ask_gemini(
             timeout=45
         )
         response.raise_for_status()
-    except requests.RequestException as error:
-        if owns_reservation:
-            release_usage_reservation(reserved_completion_tokens)
-        raise ProviderUnavailable("Gemini request failed.") from error
+    except requests.RequestException:
+        # The coordinator owns this reservation and releases it only after
+        # the primary and fallback providers have both failed.
+        raise
 
     result = response.json()
     try:
@@ -2096,7 +2096,7 @@ def ask_ai_with_fallback(user_message, session_id, system_prompt_extra=None):
                 system_prompt_extra=system_prompt_extra,
                 reserved_completion_tokens=reserved_completion_tokens
             )
-        except ProviderUnavailable as error:
+        except (ProviderUnavailable, requests.RequestException) as error:
             print("Groq unavailable; trying Gemini:", type(error).__name__)
             if not GEMINI_API_KEY.strip():
                 release_usage_reservation(reserved_completion_tokens)
@@ -2110,7 +2110,7 @@ def ask_ai_with_fallback(user_message, session_id, system_prompt_extra=None):
                 system_prompt_extra=system_prompt_extra,
                 reserved_completion_tokens=reserved_completion_tokens
             )
-        except ProviderUnavailable:
+        except (ProviderUnavailable, requests.RequestException):
             release_usage_reservation(reserved_completion_tokens)
             raise
 
