@@ -430,11 +430,26 @@ if (SpeechRecognition) {
 
   recognition.onerror = event => {
 
-    addMessage(
-      'Voice error: ' + event.error +
-      '. Boss, microphone permission check pannunga.',
-      'bot'
-    );
+    const errorCode = event && event.error
+      ? event.error
+      : 'unknown';
+
+    const errorMessages = {
+      'not-allowed': 'Microphone permission denied. Browser site settings-la microphone allow pannunga.',
+      'service-not-allowed': 'Voice service blocked. Browser permissions and network check pannunga.',
+      'audio-capture': 'Microphone detect aagala. Microphone connect pannirukkingala check pannunga.',
+      'no-speech': 'Voice detect aagala. Mic pakkathula clear-ah pesi try pannunga.',
+      'network': 'Voice recognition-ku network problem. Internet check pannitu try pannunga.',
+      'aborted': 'Voice listening stopped.',
+      'language-not-supported': 'Tamil voice recognition indha browser-la support aagala.'
+    };
+
+    const message = errorMessages[errorCode] ||
+      'Voice recognition failed (' + errorCode + '). Please try again.';
+
+    if (errorCode !== 'aborted') {
+      addMessage(message, 'bot');
+    }
 
   };
 
@@ -452,7 +467,14 @@ if (SpeechRecognition) {
 
     if (isListening) {
 
-      recognition.stop();
+      try {
+        recognition.stop();
+      } catch (error) {
+        console.error('Voice stop error:', error);
+        isListening = false;
+        voiceButton.textContent = '🎙 Voice';
+        voiceButton.classList.remove('listening');
+      }
 
       return;
 
@@ -468,6 +490,13 @@ if (SpeechRecognition) {
 
     } catch (error) {
 
+      isListening = false;
+      voiceButton.textContent = '🎙 Voice';
+      voiceButton.classList.remove('listening');
+      addMessage(
+        'Voice could not start. Check microphone permission and try again.',
+        'bot'
+      );
       console.error('Voice start error:', error);
 
     }
