@@ -48,7 +48,7 @@ _DURATION_RE = re.compile(
     r"nimid(?:am|athula|athile|athil|athukku)?|"
     r"nimish(?:am|athula|athile|athil|athukku)?|"
     r"minit(?:e?s?|athula|athile|athil|athukku)?|"
-    r"mani(?:\\s*neram|\\s*nerathula|\\s*nerathile|\\s*nerathil|ku|க்கு)?|"
+    r"mani(?:\s*neram|\s*nerathula|\s*nerathile|\s*nerathil|ku|க்கு)?|"
     r"naal(?:la|ukku)?|vaaram|"
     r"நொடி(?:யில்|களில்|க்கு|க்குள்)?|"
     r"விநாடி(?:யில்|களில்|க்கு|க்குள்)?|"
