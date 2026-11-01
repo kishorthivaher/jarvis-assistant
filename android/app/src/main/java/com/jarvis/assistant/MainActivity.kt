@@ -241,6 +241,24 @@ private class JarvisApi(context: android.content.Context) {
         }
     }
 
+    suspend fun requestPinOtp(): String {
+        val result = request("/auth/forgot", JSONObject())
+        if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "Could not send recovery OTP."))
+        return result.optString("message", "Recovery OTP sent to your email.")
+    }
+
+    suspend fun verifyPinOtp(otp: String): String {
+        val result = request("/auth/verify-otp", JSONObject().put("otp", otp))
+        if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "OTP verification failed."))
+        return result.optString("message", "OTP verified.")
+    }
+
+    suspend fun resetPin(pin: String): String {
+        val result = request("/auth/reset-pin", JSONObject().put("pin", pin))
+        if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "PIN reset failed."))
+        return result.optString("message", "PIN updated successfully.")
+    }
+
     suspend fun login(pin: String): String {
         val result = request("/auth/login", JSONObject().put("pin", pin))
         if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "Login failed"))
@@ -300,6 +318,10 @@ private fun JarvisApp() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
+    var forgotStage by remember { mutableStateOf(0) }
+    var recoveryOtp by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
     var listening by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<Pair<String, String>>() }
@@ -407,22 +429,73 @@ private fun JarvisApp() {
                     CircularProgressIndicator(color = Cyan)
                 }
             } else if (authenticated == false) {
-                LoginScreen(pin, { pin = it }, busy, error) {
-                    if (pin.length != 6 || pin.any { !it.isDigit() }) {
-                        error = "Enter your 6-digit JARVIS PIN."
-                    } else {
+                LoginScreen(
+                    pin = pin,
+                    onPinChange = { pin = it },
+                    busy = busy,
+                    error = error,
+                    forgotStage = forgotStage,
+                    otp = recoveryOtp,
+                    onOtpChange = { if (it.length <= 6 && it.all(Char::isDigit)) recoveryOtp = it },
+                    newPin = newPin,
+                    onNewPinChange = { if (it.length <= 6 && it.all(Char::isDigit)) newPin = it },
+                    confirmPin = confirmPin,
+                    onConfirmPinChange = { if (it.length <= 6 && it.all(Char::isDigit)) confirmPin = it },
+                    onLogin = {
+                        if (pin.length != 6 || pin.any { !it.isDigit() }) {
+                            error = "Enter your 6-digit JARVIS PIN."
+                        } else {
+                            busy = true; error = ""
+                            scope.launch {
+                                try {
+                                    api.login(pin)
+                                    pin = ""
+                                    authenticated = true
+                                    loadHistory()
+                                    loadUsage()
+                                } catch (e: Exception) { error = e.message ?: "Login failed." }
+                                finally { busy = false }
+                            }
+                        }
+                    },
+                    onForgot = { forgotStage = 1; error = "" },
+                    onBackToLogin = { forgotStage = 0; recoveryOtp = ""; newPin = ""; confirmPin = ""; error = "" },
+                    onSendOtp = {
                         busy = true; error = ""
                         scope.launch {
-                            try {
-                                api.login(pin)
-                                pin = ""
-                                authenticated = true
-                                loadHistory()
-                            } catch (e: Exception) { error = e.message ?: "Login failed." }
+                            try { error = api.requestPinOtp(); forgotStage = 2 }
+                            catch (e: Exception) { error = e.message ?: "Could not send recovery OTP." }
                             finally { busy = false }
                         }
+                    },
+                    onVerifyOtp = {
+                        if (recoveryOtp.length != 6) error = "Enter the 6-digit OTP."
+                        else {
+                            busy = true; error = ""
+                            scope.launch {
+                                try { error = api.verifyPinOtp(recoveryOtp); forgotStage = 3 }
+                                catch (e: Exception) { error = e.message ?: "OTP verification failed." }
+                                finally { busy = false }
+                            }
+                        }
+                    },
+                    onResetPin = {
+                        if (newPin.length != 6) error = "New PIN must contain exactly 6 digits."
+                        else if (newPin != confirmPin) error = "PINs do not match."
+                        else {
+                            busy = true; error = ""
+                            scope.launch {
+                                try {
+                                    error = api.resetPin(newPin)
+                                    pin = ""
+                                    recoveryOtp = ""; newPin = ""; confirmPin = ""
+                                    forgotStage = 0
+                                } catch (e: Exception) { error = e.message ?: "PIN reset failed." }
+                                finally { busy = false }
+                            }
+                        }
                     }
-                }
+                )
             } else {
                 ChatScreen(
                     messages = messages,
@@ -459,7 +532,19 @@ private fun LoginScreen(
     onPinChange: (String) -> Unit,
     busy: Boolean,
     error: String,
-    onLogin: () -> Unit
+    forgotStage: Int,
+    otp: String,
+    onOtpChange: (String) -> Unit,
+    newPin: String,
+    onNewPinChange: (String) -> Unit,
+    confirmPin: String,
+    onConfirmPinChange: (String) -> Unit,
+    onLogin: () -> Unit,
+    onForgot: () -> Unit,
+    onBackToLogin: () -> Unit,
+    onSendOtp: () -> Unit,
+    onVerifyOtp: () -> Unit,
+    onResetPin: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -472,24 +557,81 @@ private fun LoginScreen(
         Spacer(Modifier.height(20.dp))
         Text("JARVIS", color = Cyan, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
         Text("PERSONAL AI ASSISTANT", color = Muted, fontSize = 11.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(36.dp))
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) onPinChange(it) },
-            label = { Text("6-digit PIN") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onLogin, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg)) {
-            if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Bg, strokeWidth = 2.dp)
-            else Text("UNLOCK JARVIS", fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(28.dp))
+        when (forgotStage) {
+            0 -> {
+                Text("Enter Your PIN", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) onPinChange(it) },
+                    label = { Text("6-digit PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onLogin, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg)) {
+                    if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Bg, strokeWidth = 2.dp)
+                    else Text("UNLOCK JARVIS", fontWeight = FontWeight.Bold)
+                }
+                androidx.compose.material3.TextButton(onClick = onForgot, enabled = !busy) {
+                    Text("Forgot PIN?", color = Cyan)
+                }
+            }
+            1 -> {
+                Text("Reset PIN", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("A recovery OTP will be sent to your registered recovery email.", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(18.dp))
+                Button(onClick = onSendOtp, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Bg, strokeWidth = 2.dp)
+                    else Text("SEND OTP TO EMAIL", fontWeight = FontWeight.Bold)
+                }
+                androidx.compose.material3.TextButton(onClick = onBackToLogin) { Text("Back to Login", color = Cyan) }
+            }
+            2 -> {
+                Text("Verify Recovery OTP", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = otp, onValueChange = onOtpChange, label = { Text("6-digit OTP") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = onVerifyOtp, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Bg, strokeWidth = 2.dp)
+                    else Text("VERIFY OTP", fontWeight = FontWeight.Bold)
+                }
+                androidx.compose.material3.TextButton(onClick = onBackToLogin) { Text("Cancel", color = Cyan) }
+            }
+            else -> {
+                Text("Choose a New PIN", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = newPin, onValueChange = onNewPinChange, label = { Text("New 6-digit PIN") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = confirmPin, onValueChange = onConfirmPinChange, label = { Text("Confirm new PIN") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = onResetPin, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Bg)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Bg, strokeWidth = 2.dp)
+                    else Text("SAVE NEW PIN", fontWeight = FontWeight.Bold)
+                }
+                androidx.compose.material3.TextButton(onClick = onBackToLogin) { Text("Back to Login", color = Cyan) }
+            }
         }
         if (error.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
-            Text(error, color = Color(0xFFFFB86B), fontSize = 13.sp)
+            Text(error, color = if (error.contains("success", true) || error.contains("verified", true) || error.contains("sent", true)) Cyan else Color(0xFFFFB86B), fontSize = 13.sp)
         }
         Spacer(Modifier.height(24.dp))
         Text("Secure connection to your JARVIS cloud", color = Muted, fontSize = 12.sp)
