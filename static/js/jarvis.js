@@ -75,7 +75,9 @@ logoutButton.addEventListener('click', async () => {
 // NUMBER FORMAT
 
 function formatNumber(number) {
-  return Number(number || 0).toLocaleString('en-IN');
+  const value = Number(number);
+  return (Number.isFinite(value) ? Math.max(0, value) : 0)
+    .toLocaleString('en-IN');
 }
 
 
@@ -105,7 +107,10 @@ function updateDashboard(data) {
   document.getElementById('completionTokens').textContent =
     formatNumber(data.completion_tokens);
 
-  const percentage = Number(data.token_percentage || 0);
+  const rawPercentage = Number(data.token_percentage);
+  const percentage = Number.isFinite(rawPercentage)
+    ? Math.max(0, rawPercentage)
+    : 0;
 
   document.getElementById('percentage').textContent =
     percentage.toFixed(2) + '%';
