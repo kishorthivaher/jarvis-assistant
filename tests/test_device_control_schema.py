@@ -87,5 +87,111 @@ class DeviceControlSchemaTests(unittest.TestCase):
         )
 
 
+    def test_device_command_schema_requires_valid_state_and_device(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-command", "owner", "Windows PC", "windows", "hash-c", now),
+        )
+        self.db.execute(
+            """INSERT INTO jarvis_device_commands
+               (command_id, device_id, action, arguments_json, status, created_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("cmd-1", "d-command", "device.status", "{}", "pending_approval", now, now + 120),
+        )
+        row = self.db.execute(
+            "SELECT status, expires_at FROM jarvis_device_commands WHERE command_id = ?",
+            ("cmd-1",),
+        ).fetchone()
+        self.assertEqual(row["status"], "pending_approval")
+        self.assertEqual(row["expires_at"], now + 120)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO jarvis_device_commands
+                   (command_id, device_id, action, arguments_json, status, created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                ("cmd-2", "d-command", "device.status", "{}", "running", now, now + 120),
+            )
+
+    def test_command_claim_lease_is_persisted(self):
+        columns = {
+            row["name"]
+            for row in self.db.execute("PRAGMA table_info(jarvis_device_commands)").fetchall()
+        }
+        self.assertIn("claim_lease_expires_at", columns)
+
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-lease", "owner", "Windows PC", "windows", "hash-lease", now),
+        )
+        self.db.execute(
+            """INSERT INTO jarvis_device_commands
+               (command_id, device_id, action, arguments_json, status,
+                created_at, expires_at, claimed_at, claim_lease_expires_at)
+               VALUES (?, ?, ?, ?, 'claimed', ?, ?, ?, ?)""",
+            ("cmd-lease", "d-lease", "device.status", "{}", now, now + 120, now, now + 90),
+        )
+        row = self.db.execute(
+            "SELECT status, claim_lease_expires_at FROM jarvis_device_commands WHERE command_id = ?",
+            ("cmd-lease",),
+        ).fetchone()
+        self.assertEqual(row["status"], "claimed")
+        self.assertEqual(row["claim_lease_expires_at"], now + 90)
+
+    def test_heartbeat_throttle_schema_is_per_device(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-heartbeat", "owner", "Windows PC", "windows", "hash-h", now),
+        )
+        statement = """
+            INSERT INTO jarvis_device_heartbeat_limits (device_id, last_request_at)
+            VALUES (?, ?)
+            ON CONFLICT(device_id) DO UPDATE SET
+                last_request_at = excluded.last_request_at
+            WHERE jarvis_device_heartbeat_limits.last_request_at <= excluded.last_request_at - 10
+            RETURNING device_id
+        """
+        self.assertEqual(
+            self.db.execute(statement, ("d-heartbeat", now)).fetchone()["device_id"],
+            "d-heartbeat",
+        )
+        self.assertIsNone(
+            self.db.execute(statement, ("d-heartbeat", now + 5)).fetchone()
+        )
+        self.assertEqual(
+            self.db.execute(statement, ("d-heartbeat", now + 10)).fetchone()["device_id"],
+            "d-heartbeat",
+        )
+
+    def test_device_permissions_schema_defaults_to_disabled(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-permissions", "owner", "Windows PC", "windows", "hash-p", now),
+        )
+        self.db.execute(
+            """INSERT INTO jarvis_device_permissions
+               (device_id, action, updated_at)
+               VALUES (?, ?, ?)""",
+            ("d-permissions", "apps.launch", now),
+        )
+        row = self.db.execute(
+            """SELECT enabled FROM jarvis_device_permissions
+               WHERE device_id = ? AND action = ?""",
+            ("d-permissions", "apps.launch"),
+        ).fetchone()
+        self.assertEqual(row["enabled"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
