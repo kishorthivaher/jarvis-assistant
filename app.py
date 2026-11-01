@@ -2383,6 +2383,42 @@ def _device_from_bearer():
     ).fetchone()
 
 
+@app.route("/api/devices/<device_id>/commands", methods=["GET"])
+@login_required
+def list_device_commands(device_id):
+    device = get_db().execute(
+        """
+        SELECT device_id FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+        """,
+        [device_id, _device_owner_id()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    rows = get_db().execute(
+        """
+        SELECT command_id, action, arguments_json, status, created_at,
+               expires_at, approved_at, claimed_at, completed_at,
+               result_code, result_summary
+        FROM jarvis_device_commands
+        WHERE device_id = ?
+        ORDER BY created_at DESC LIMIT 30
+        """,
+        [device_id],
+    ).fetchall()
+    commands = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["arguments"] = json.loads(item.pop("arguments_json"))
+        except (TypeError, ValueError):
+            item["arguments"] = {}
+            item.pop("arguments_json", None)
+        commands.append(item)
+    return jsonify({"success": True, "commands": commands})
+
+
 @app.route("/api/devices/<device_id>/commands", methods=["POST"])
 @login_required
 def create_device_command(device_id):
