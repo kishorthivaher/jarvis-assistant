@@ -2,7 +2,7 @@
 (function () {
   const byId = id => document.getElementById(id);
   const switchButton = byId('voiceModeSwitch');
-  const mic = byId('hudMic');
+  let mic = byId('hudMic');
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   let recognition = null;
@@ -15,10 +15,9 @@
   let restartTimer = null;
   let voiceInputLanguage = 'ta-IN';
   let lastRecognitionError = '';
-  // Keep a real microphone capture track open while this page is active.
-  // SpeechRecognition may restart internally; this stream keeps hardware capture alive between sessions.
-  let persistentMicStream = null;
-  let persistentMicStarting = false;
+  // Use the browser speech recognizer as the only microphone owner.
+  // A second getUserMedia stream can steal Android audio focus and interrupt playback.
+  let speechPlaybackActive = false;
 
   try {
     const savedVoiceLanguage = window.localStorage.getItem('jarvis-voice-input-language');
@@ -50,41 +49,6 @@
     }
   }
 
-  async function startPersistentMic() {
-    if (!wakeEnabled || document.hidden || persistentMicStream || persistentMicStarting) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    persistentMicStarting = true;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false
-      });
-      if (!wakeEnabled || document.hidden) {
-        stream.getTracks().forEach(track => track.stop());
-        return;
-      }
-      persistentMicStream = stream;
-      persistentMicStream.getAudioTracks().forEach(track => {
-        track.addEventListener('ended', () => {
-          persistentMicStream = null;
-          if (wakeEnabled && !document.hidden) window.setTimeout(startPersistentMic, 800);
-        });
-      });
-    } catch (error) {
-      // Recognition can still work if persistent capture is unavailable.
-      setStatus('MIC CAPTURE FALLBACK', 'Continuous capture could not start (' +
-        (error.name || 'unknown') + '). Browser speech recognition will continue.', 'MIC CAPTURE LIMITED');
-    } finally {
-      persistentMicStarting = false;
-    }
-  }
-
-  function stopPersistentMic() {
-    if (!persistentMicStream) return;
-    persistentMicStream.getTracks().forEach(track => track.stop());
-    persistentMicStream = null;
-  }
-
   function startRecognition() {
     if (!recognition || !wakeEnabled || listening || recognitionStarting || document.hidden) return;
     clearRestartTimer();
@@ -102,11 +66,19 @@
 
   function scheduleRestart(delay) {
     clearRestartTimer();
-    if (!wakeEnabled || document.hidden) return;
+    if (!wakeEnabled || document.hidden || speechPlaybackActive) return;
     restartTimer = window.setTimeout(() => {
       restartTimer = null;
       startRecognition();
     }, delay || 700);
+  }
+
+  function pauseRecognitionForSpeech() {
+    speechPlaybackActive = true;
+    clearRestartTimer();
+    if (recognition && listening) {
+      try { recognition.stop(); } catch (_) { listening = false; }
+    }
   }
 
   function findWakeWord(transcript) {
@@ -127,7 +99,7 @@
     if (!command || processing) return;
     awaitingCommand = false;
     processing = true;
-    clearRestartTimer();
+    pauseRecognitionForSpeech();
     setStatus('PROCESSING', 'JARVIS is preparing your response…', 'PROCESSING YOUR REQUEST');
 
     try {
@@ -146,9 +118,10 @@
       if (window.JarvisVoice) {
         assistantSpeaking = true;
         window.JarvisVoice.speak(reply, {
-          onStart: () => { assistantSpeaking = true; startRecognition(); setStatus('SPEAKING', 'JARVIS is replying…', reply); },
+          onStart: () => { assistantSpeaking = true; setStatus('SPEAKING', 'JARVIS is replying…', reply); },
           onEnd: () => {
             assistantSpeaking = false;
+            speechPlaybackActive = false;
             processing = false;
             setStatus(wakeEnabled ? 'WAKE WORD ACTIVE' : 'STANDING BY',
               wakeEnabled ? 'Sollunga Boss… say “Hey Jarvis” to call me.' : 'Enable wake word to use hands-free voice.',
@@ -157,17 +130,20 @@
           },
           onError: message => {
             assistantSpeaking = false;
+            speechPlaybackActive = false;
             processing = false;
             setStatus('VOICE ERROR', message, 'VOICE PLAYBACK ISSUE');
             scheduleRestart(700);
           }
         });
       } else {
+        speechPlaybackActive = false;
         processing = false;
         setStatus('STANDING BY', 'JARVIS voice player is unavailable', reply);
         scheduleRestart(700);
       }
     } catch (error) {
+      speechPlaybackActive = false;
       processing = false;
       setStatus('ERROR', error.message || 'Voice request failed.', 'VOICE REQUEST FAILED');
       scheduleRestart(1000);
@@ -265,17 +241,20 @@
 
         const wakeReply = 'Yes Boss? Sollunga.';
         if (window.JarvisVoice) {
+          pauseRecognitionForSpeech();
           assistantSpeaking = true;
           window.JarvisVoice.speak(wakeReply, {
-            onStart: () => { assistantSpeaking = true; startRecognition(); setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'); },
+            onStart: () => { assistantSpeaking = true; setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'); },
             onEnd: () => {
               assistantSpeaking = false;
+              speechPlaybackActive = false;
               processing = false;
               setStatus('LISTENING FOR COMMAND', 'Sollunga Boss… I am listening.', 'JARVIS IS READY');
               scheduleRestart(400);
             },
             onError: message => {
               assistantSpeaking = false;
+              speechPlaybackActive = false;
               processing = false;
               setStatus('LISTENING FOR COMMAND', message || 'Voice reply unavailable. Please speak your command.', 'JARVIS IS READY');
               scheduleRestart(400);
@@ -309,7 +288,7 @@
     recognition.onend = () => {
       listening = false;
       recognitionStarting = false;
-      if (wakeEnabled && !document.hidden) {
+      if (wakeEnabled && !document.hidden && !speechPlaybackActive) {
         if (lastRecognitionError && lastRecognitionError !== 'aborted') {
           const code = lastRecognitionError;
           const labels = {
@@ -354,22 +333,56 @@
   });
 
   function enableWakeWord() {
+    if (!recognition) return;
     wakeEnabled = true;
-    startPersistentMic();
     awaitingCommand = false;
     processing = false;
     lastRecognitionError = '';
-    setStatus('STARTING MICROPHONE', 'Starting the browser speech recognizer directly…', 'STARTING VOICE INPUT');
+    setStatus('STARTING MICROPHONE', 'Microphone starts only after you tap this button.', 'STARTING VOICE INPUT');
     startRecognition();
   }
 
-  // Start hands-free wake-word listening automatically when the page opens.
-  // The browser may ask the user to grant microphone permission.
-  if (recognition) {
-    window.setTimeout(() => {
-      if (!document.hidden) enableWakeWord();
-    }, 700);
+  function disableWakeWord() {
+    wakeEnabled = false;
+    awaitingCommand = false;
+    processing = false;
+    speechPlaybackActive = false;
+    clearRestartTimer();
+    if (window.JarvisVoice) window.JarvisVoice.stop();
+    if (recognition && listening) {
+      try { recognition.stop(); } catch (_) { listening = false; }
+    }
+    assistantSpeaking = false;
+    setStatus('STANDING BY', 'Tap Enable microphone when you want hands-free voice.', 'AT YOUR SERVICE, BOSS');
   }
+
+  // Mobile browsers require a user gesture. Never request the microphone on page load.
+  if (!mic) {
+    mic = document.createElement('button');
+    mic.type = 'button';
+    mic.id = 'hudMic';
+    mic.className = 'tool-button';
+    mic.textContent = '🎙 ENABLE MICROPHONE';
+    const languageLabel = document.querySelector('.hud-language-label');
+    if (languageLabel && languageLabel.parentNode) {
+      languageLabel.parentNode.insertBefore(mic, languageLabel.nextSibling);
+    } else {
+      const center = document.querySelector('.hud-center');
+      if (center) center.appendChild(mic);
+    }
+  }
+  if (mic) {
+    mic.addEventListener('click', () => {
+      if (wakeEnabled) disableWakeWord();
+      else enableWakeWord();
+    });
+  }
+
+  window.JarvisVoiceMode = {
+    start: enableWakeWord,
+    stop: disableWakeWord,
+    isActive: () => wakeEnabled
+  };
 
   document.querySelectorAll('[data-hud-prompt]').forEach(button => {
     button.addEventListener('click', () => askJarvis(button.dataset.hudPrompt));
@@ -379,19 +392,16 @@
     if (!recognition || !wakeEnabled) return;
     if (document.hidden) {
       clearRestartTimer();
-      stopPersistentMic();
       if (listening) {
         try { recognition.stop(); } catch (_) {}
       }
     } else {
-      startPersistentMic();
       scheduleRestart(300);
     }
   });
 
   window.addEventListener('beforeunload', () => {
     wakeEnabled = false;
-    stopPersistentMic();
     clearRestartTimer();
     if (recognition && listening) {
       try { recognition.stop(); } catch (_) {}
@@ -410,5 +420,6 @@
   });
   if (byId('view-voice-mode')) {
     observer.observe(byId('view-voice-mode'), {attributes: true, attributeFilter: ['class']});
+    if (!byId('view-voice-mode').classList.contains('active')) disableWakeWord();
   }
 })();
