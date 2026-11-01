@@ -156,6 +156,16 @@ def log_audit(action, target=None, status="success", details=None):
             status = "failed"
 
         safe_details = details if isinstance(details, dict) else {}
+        encoded_details = json.dumps(
+            safe_details, ensure_ascii=False
+        )
+        if len(encoded_details) > 4000:
+            # Keep the stored value valid JSON; slicing serialized JSON can
+            # leave a corrupt/truncated document that cannot be parsed later.
+            encoded_details = json.dumps({
+                "truncated": True,
+                "reason": "details_exceeded_storage_limit",
+            })
 
         get_db().execute("""
             INSERT INTO jarvis_audit_log (
@@ -166,7 +176,7 @@ def log_audit(action, target=None, status="success", details=None):
             action.strip()[:100],
             str(target)[:500] if target is not None else None,
             status,
-            json.dumps(safe_details, ensure_ascii=False)[:4000],
+            encoded_details,
             current_time().isoformat()
         ))
         return True
