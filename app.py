@@ -40,6 +40,19 @@ app.secret_key = SECRET_KEY
 
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
+# Bound incoming payloads before Flask parses JSON or form data. 64 KiB
+# comfortably accommodates the 10,000-character chat limit, including UTF-8.
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+
+
+@app.errorhandler(413)
+def request_entity_too_large(_error):
+    return jsonify({
+        "success": False,
+        "error": "Request body is too large."
+    }), 413
+
+
 def env_flag(name, default=False):
     """Parse deployment boolean settings without treating 'false' as true."""
     value = os.environ.get(name)
