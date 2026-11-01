@@ -302,14 +302,35 @@ async function sendMessage(text) {
       return;
     }
 
-    const data = await response.json();
+    let data = {};
+
+    try {
+      data = await response.json();
+    } catch (_parseError) {
+      // A proxy or server may return a non-JSON error page.
+    }
 
     if (!response.ok) {
-      throw new Error(data.reply || 'Server error');
+      const serverMessage =
+        typeof data.reply === 'string' && data.reply.trim()
+          ? data.reply
+          : typeof data.error === 'string' && data.error.trim()
+            ? data.error
+            : 'Server error (' + response.status + '). Please try again.';
+
+      addMessage(serverMessage, 'bot');
+
+      if (response.status === 429) {
+        loadUsage();
+      }
+
+      return;
     }
 
     const reply =
-      data.reply || 'Sorry Boss, response varala.';
+      typeof data.reply === 'string' && data.reply.trim()
+        ? data.reply
+        : 'Sorry Boss, response varala.';
 
     addMessage(reply, 'bot');
 
