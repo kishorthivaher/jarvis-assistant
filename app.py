@@ -447,6 +447,29 @@ def init_db():
             FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_commands (
+            command_id TEXT PRIMARY KEY,
+            device_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            arguments_json TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (
+                status IN ('pending_approval', 'queued', 'claimed', 'completed', 'failed', 'expired', 'cancelled')
+            ),
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            approved_at INTEGER,
+            claimed_at INTEGER,
+            completed_at INTEGER,
+            result_code TEXT,
+            result_summary TEXT,
+            FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_device_commands_claim
+        ON jarvis_device_commands(device_id, status, expires_at)
+    """)
 
     print("JARVIS database initialized.")
 
@@ -2332,6 +2355,278 @@ def update_device_permissions(device_id):
         "updated": {action: enabled for action, enabled in permissions.items()},
         "message": "Device permissions saved. Remote execution remains disabled until the command relay is enabled.",
     })
+
+
+def _device_command_relay_enabled():
+    return env_flag("JARVIS_DEVICE_COMMAND_RELAY_ENABLED", default=False)
+
+
+def _device_from_bearer():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return None
+    token = authorization[7:].strip()
+    if not token or len(token) > 200:
+        return None
+    token_hash = _device_secret_hash("device-token", token)
+    return get_db().execute(
+        """
+        SELECT device_id, owner_id, platform
+        FROM jarvis_devices
+        WHERE token_hash = ? AND revoked_at IS NULL
+        """,
+        [token_hash],
+    ).fetchone()
+
+
+@app.route("/api/devices/<device_id>/commands", methods=["POST"])
+@login_required
+def create_device_command(device_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    data = request_json_object()
+    action = data.get("action")
+    arguments = data.get("arguments", {})
+    device = get_db().execute(
+        """
+        SELECT platform FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+        """,
+        [device_id, _device_owner_id()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    valid, reason = validate_operation(device["platform"], action, arguments)
+    if not valid:
+        return jsonify({"success": False, "error": "Unsupported operation or invalid arguments.", "code": reason}), 400
+
+    grant = get_db().execute(
+        """
+        SELECT enabled FROM jarvis_device_permissions
+        WHERE device_id = ? AND action = ?
+        """,
+        [device_id, action],
+    ).fetchone()
+    if not grant or not bool(grant["enabled"]):
+        return jsonify({"success": False, "error": "This device has not been granted that capability."}), 403
+
+    now = unix_time()
+    command_id = secrets.token_urlsafe(24)
+    expires_at = now + 120
+    get_db().execute(
+        """
+        INSERT INTO jarvis_device_commands
+            (command_id, device_id, action, arguments_json, status, created_at, expires_at)
+        VALUES (?, ?, ?, ?, 'pending_approval', ?, ?)
+        """,
+        [command_id, device_id, action, json.dumps(arguments, separators=(",", ":"), sort_keys=True), now, expires_at],
+    )
+    log_audit(
+        "device_command_requested",
+        target=device_id,
+        status="pending_approval",
+        details={"command_id": command_id, "action": action},
+    )
+    return jsonify({
+        "success": True,
+        "command_id": command_id,
+        "status": "pending_approval",
+        "expires_at": expires_at,
+        "confirmation_required": True,
+        "message": "Review and explicitly approve this operation before the device can receive it.",
+    }), 202
+
+
+@app.route("/api/devices/<device_id>/commands/<command_id>/approve", methods=["POST"])
+@login_required
+def approve_device_command(device_id, command_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    now = unix_time()
+    db = get_db()
+    command = db.execute(
+        """
+        SELECT c.action, c.status, c.expires_at, d.platform
+        FROM jarvis_device_commands c
+        JOIN jarvis_devices d ON d.device_id = c.device_id
+        WHERE c.command_id = ? AND c.device_id = ? AND d.owner_id = ?
+          AND d.revoked_at IS NULL
+        """,
+        [command_id, device_id, _device_owner_id()],
+    ).fetchone()
+    if not command:
+        return jsonify({"success": False, "error": "Command not found."}), 404
+    if command["status"] != "pending_approval":
+        return jsonify({"success": False, "error": "Command is no longer awaiting approval."}), 409
+    if int(command["expires_at"]) <= now:
+        db.execute(
+            "UPDATE jarvis_device_commands SET status = 'expired' WHERE command_id = ? AND status = 'pending_approval'",
+            [command_id],
+        )
+        return jsonify({"success": False, "error": "Command has expired. Create a new request."}), 410
+
+    grant = db.execute(
+        """
+        SELECT enabled FROM jarvis_device_permissions
+        WHERE device_id = ? AND action = ?
+        """,
+        [device_id, command["action"]],
+    ).fetchone()
+    if not grant or not bool(grant["enabled"]):
+        return jsonify({"success": False, "error": "Capability grant was removed; command cannot be approved."}), 403
+
+    approved = db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'queued', approved_at = ?
+        WHERE command_id = ? AND device_id = ? AND status = 'pending_approval' AND expires_at > ?
+        RETURNING command_id
+        """,
+        [now, command_id, device_id, now],
+    ).fetchone()
+    if not approved:
+        return jsonify({"success": False, "error": "Command approval raced with expiry or cancellation."}), 409
+    log_audit(
+        "device_command_approved",
+        target=device_id,
+        status="success",
+        details={"command_id": command_id, "action": command["action"]},
+    )
+    return jsonify({"success": True, "command_id": command_id, "status": "queued"})
+
+
+@app.route("/api/device-agent/commands/claim", methods=["POST"])
+def claim_device_command():
+    if not _device_command_relay_enabled():
+        return jsonify({"success": False, "error": "Device command relay is disabled."}), 503
+    device = _device_from_bearer()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    now = unix_time()
+    db = get_db()
+    db.execute(
+        """
+        UPDATE jarvis_device_commands SET status = 'expired'
+        WHERE device_id = ? AND status = 'queued' AND expires_at <= ?
+        """,
+        [device["device_id"], now],
+    )
+    candidate = db.execute(
+        """
+        SELECT command_id, action, arguments_json
+        FROM jarvis_device_commands
+        WHERE device_id = ? AND status = 'queued' AND expires_at > ?
+        ORDER BY created_at ASC LIMIT 1
+        """,
+        [device["device_id"], now],
+    ).fetchone()
+    if not candidate:
+        return jsonify({"success": True, "command": None}), 200
+
+    grant = db.execute(
+        """
+        SELECT enabled FROM jarvis_device_permissions
+        WHERE device_id = ? AND action = ?
+        """,
+        [device["device_id"], candidate["action"]],
+    ).fetchone()
+    if not grant or not bool(grant["enabled"]):
+        db.execute(
+            """
+            UPDATE jarvis_device_commands SET status = 'cancelled'
+            WHERE command_id = ? AND status = 'queued'
+            """,
+            [candidate["command_id"]],
+        )
+        log_audit(
+            "device_command_blocked",
+            target=device["device_id"],
+            status="permission_revoked",
+            details={"command_id": candidate["command_id"], "action": candidate["action"]},
+        )
+        return jsonify({"success": True, "command": None}), 200
+
+    claimed = db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'claimed', claimed_at = ?
+        WHERE command_id = ? AND device_id = ? AND status = 'queued' AND expires_at > ?
+        RETURNING command_id
+        """,
+        [now, candidate["command_id"], device["device_id"], now],
+    ).fetchone()
+    if not claimed:
+        return jsonify({"success": True, "command": None}), 200
+
+    try:
+        arguments = json.loads(candidate["arguments_json"])
+    except (TypeError, ValueError):
+        db.execute(
+            "UPDATE jarvis_device_commands SET status = 'failed', completed_at = ?, result_code = 'invalid_payload' WHERE command_id = ? AND status = 'claimed'",
+            [now, candidate["command_id"]],
+        )
+        return jsonify({"success": False, "error": "Stored command payload is invalid."}), 500
+
+    log_audit(
+        "device_command_claimed",
+        target=device["device_id"],
+        status="success",
+        details={"command_id": candidate["command_id"], "action": candidate["action"]},
+    )
+    return jsonify({
+        "success": True,
+        "command": {
+            "command_id": candidate["command_id"],
+            "action": candidate["action"],
+            "arguments": arguments,
+            "expires_in_seconds": 120,
+        },
+        "execution_enabled": False,
+    })
+
+
+@app.route("/api/device-agent/commands/<command_id>/ack", methods=["POST"])
+def acknowledge_device_command(command_id):
+    if not _device_command_relay_enabled():
+        return jsonify({"success": False, "error": "Device command relay is disabled."}), 503
+    device = _device_from_bearer()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    data = request_json_object()
+    status = data.get("status")
+    result_code = data.get("result_code", "")
+    result_summary = data.get("result_summary", "")
+    if status not in {"completed", "failed"}:
+        return jsonify({"success": False, "error": "Invalid command result status."}), 400
+    if not isinstance(result_code, str) or not re.fullmatch(r"[a-z0-9_]{0,40}", result_code):
+        return jsonify({"success": False, "error": "Invalid result code."}), 400
+    if not isinstance(result_summary, str) or len(result_summary) > 500:
+        return jsonify({"success": False, "error": "Invalid result summary."}), 400
+
+    now = unix_time()
+    updated = get_db().execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = ?, completed_at = ?, result_code = ?, result_summary = ?
+        WHERE command_id = ? AND device_id = ? AND status = 'claimed' AND expires_at > ?
+        RETURNING command_id, action
+        """,
+        [status, now, result_code, result_summary, command_id, device["device_id"], now],
+    ).fetchone()
+    if not updated:
+        return jsonify({"success": False, "error": "Command is not claimable for acknowledgement."}), 409
+    log_audit(
+        "device_command_acknowledged",
+        target=device["device_id"],
+        status=status,
+        details={"command_id": command_id, "action": updated["action"], "result_code": result_code},
+    )
+    return jsonify({"success": True, "command_id": command_id, "status": status})
 
 
 @app.route("/api/device-agent/permissions", methods=["GET"])
