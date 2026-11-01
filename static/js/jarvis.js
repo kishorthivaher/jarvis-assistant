@@ -24,6 +24,7 @@ let historyMessages = [];
 let toastHandle = null;
 let automationTasks = [];
 let automationPollHandle = null;
+let pushRegistration = null;
 
 
 function showToast(message) {
@@ -445,6 +446,111 @@ async function updateAutomationTask(taskId, action) {
   }
 }
 
+function base64UrlToBytes(value) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/') +
+    '='.repeat((4 - value.length % 4) % 4);
+  return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+}
+
+function setPushStatus(message, enabled = false) {
+  const status = byId('pushStatus');
+  const button = byId('pushToggle');
+  if (status) status.textContent = message;
+  if (button) button.textContent = enabled ? 'Disable background alerts' : 'Enable background alerts';
+}
+
+async function registerPushService() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) ||
+      !('Notification' in window)) {
+    setPushStatus('This browser does not support background push notifications.');
+    return;
+  }
+  const configResponse = await apiFetch('/api/automation/push/config');
+  const config = await configResponse.json();
+  if (!configResponse.ok || !config.enabled || !config.public_key) {
+    setPushStatus('Server push settings need to be configured before enabling alerts.');
+    return;
+  }
+  pushRegistration = await navigator.serviceWorker.register('/service-worker.js');
+  const existing = await pushRegistration.pushManager.getSubscription();
+  if (existing) {
+    const response = await apiFetch('/api/automation/push/subscriptions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({subscription: existing.toJSON()})
+    });
+    if (!response.ok) throw new Error('Could not sync this device notification subscription.');
+    setPushStatus('Background alerts are enabled on this device.', true);
+  } else {
+    setPushStatus(Notification.permission === 'denied'
+      ? 'Notifications are blocked in browser settings.'
+      : 'Tap Enable background alerts and allow browser notifications.');
+  }
+}
+
+async function togglePushNotifications() {
+  const button = byId('pushToggle');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    if (!pushRegistration) {
+      pushRegistration = await navigator.serviceWorker.register('/service-worker.js');
+    }
+    const existing = await pushRegistration.pushManager.getSubscription();
+    if (existing) {
+      const response = await apiFetch('/api/automation/push/subscriptions', {
+        method: 'DELETE',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({endpoint: existing.endpoint})
+      });
+      if (!response.ok) throw new Error('Could not disable background alerts.');
+      await existing.unsubscribe();
+      setPushStatus('Background alerts are disabled on this device.');
+      return;
+    }
+
+    const configResponse = await apiFetch('/api/automation/push/config');
+    const config = await configResponse.json();
+    if (!configResponse.ok || !config.enabled || !config.public_key) {
+      throw new Error('Server push settings are not configured yet.');
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      setPushStatus('Notification permission was not granted.');
+      return;
+    }
+    const subscription = await pushRegistration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToBytes(config.public_key)
+    });
+    const response = await apiFetch('/api/automation/push/subscriptions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({subscription: subscription.toJSON()})
+    });
+    if (!response.ok) throw new Error('Could not save this device notification subscription.');
+    setPushStatus('Background alerts are enabled on this device.', true);
+    showToast('JARVIS background alerts enabled.');
+  } catch (error) {
+    showToast(error.message || 'Could not enable background alerts.');
+    setPushStatus(error.message || 'Background alerts could not be enabled.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (!event.data || event.data.type !== 'JARVIS_REMINDER') return;
+    const title = event.data.payload && event.data.payload.title || 'Reminder';
+    const body = event.data.payload && event.data.payload.body || '';
+    showToast(title + ': ' + body);
+    addMessage(title + ': ' + body, 'bot');
+    if ('speechSynthesis' in window) speakReply('Boss, reminder: ' + body);
+    loadAutomationTasks();
+  });
+}
+
 async function checkDueAutomation() {
   try {
     const response = await apiFetch('/api/automation/due', {method: 'POST'});
@@ -573,6 +679,7 @@ byId('mobileScrim').addEventListener('click', () => {
 byId('historySearch').addEventListener('input', () => renderHistoryList(historyMessages));
 byId('memoryForm').addEventListener('submit', saveMemory);
 byId('automationForm').addEventListener('submit', saveAutomationTask);
+byId('pushToggle').addEventListener('click', togglePushNotifications);
 
 form.addEventListener('submit', event => {
   event.preventDefault();
@@ -696,6 +803,7 @@ loadUsage();
 loadHistory();
 loadProviders();
 loadAutomationTasks();
+registerPushService().catch(error => console.error('Push setup check failed:', error));
 checkDueAutomation();
 if (typeof window.setInterval === 'function') {
   automationPollHandle = window.setInterval(checkDueAutomation, 30000);
