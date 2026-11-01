@@ -1,0 +1,29 @@
+# JARVIS Android
+
+Native Android client for the existing JARVIS Flask service.
+
+## Current first build
+
+- Kotlin + Jetpack Compose native Android interface
+- Existing six-digit JARVIS PIN login
+- Reuses the existing Flask `/auth/login`, `/history`, `/chat`, and `/auth/logout` routes
+- Conversation history and permanent memory remain in the existing Turso-backed backend
+- Microphone speech-to-text using the Android speech recognition service
+- Spoken AI replies using Android TextToSpeech
+- Session cookie persistence between app launches
+- HTTPS-only connection to the current Render service
+
+## Build in GitHub Actions
+
+Push to `android-native-app` or run **Build JARVIS Android APK** manually from the Actions tab. Download the `jarvis-android-debug-apk` artifact from a successful workflow run.
+
+The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
+
+## Current limitations
+
+- Voice input is activated by tapping the microphone; always-on wake-word listening is not included in this first build.
+- Speech recognition availability and Tamil voice quality depend on the Android device's installed speech and TTS services.
+- AI replies require the existing Render backend and its configured Groq quota.
+- Android app and backend must use the same existing JARVIS account/PIN.
+
+No backend files, Render settings, database records, or the `main` branch are changed by this Android client.
