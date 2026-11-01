@@ -30,3 +30,8 @@ This bootstrap does not execute remote commands, open applications, capture scre
 ## Constrained local executor (not remotely wired)
 
 `executor.py` currently supports only local device status, listing three fixed app IDs (`notepad`, `calculator`, `paint`), and launching those apps from Windows `System32` with `shell=False`. It rejects arbitrary app IDs and extra arguments. Screenshot, media, volume, lock, sleep, restart, and shutdown actions are not implemented. The executor is intentionally not connected to the remote command relay yet; the relay stays disabled by default until agent-side revalidation, idempotent claim/lease handling, and real-device security tests are complete.
+
+
+## Optional remote-operation protocol (disabled by default)
+
+The agent contains an opt-in poll/execute/ack loop. It runs only when the local machine has `JARVIS_ENABLE_REMOTE_EXECUTION=true`, and the server independently requires both `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`. All three switches default to off. Before running a claimed command the agent checks the command expiry, checks the current server-side capability snapshot again, and delegates to the constrained executor. Unsupported operations fail closed. Do not enable these flags on production or on an untrusted development device; this stage still needs real Windows testing, lease/recovery hardening, and security review.
