@@ -111,6 +111,10 @@ def request_json_object():
     return data if isinstance(data, dict) else {}
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "groq").strip().lower()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_MODEL = os.environ.get(
     "GROQ_MODEL",
     "llama-3.3-70b-versatile"
@@ -1848,12 +1852,132 @@ def get_today_usage():
 
 
 # =========================================================
+
+def release_usage_reservation(reserved_completion_tokens):
+    """Release a failed provider call's token reservation without hiding the attempt."""
+    if type(reserved_completion_tokens) is not int or reserved_completion_tokens <= 0:
+        return
+    get_db().execute("""
+        UPDATE api_usage
+        SET reserved_completion_tokens =
+            CASE
+                WHEN reserved_completion_tokens >= ? THEN reserved_completion_tokens - ?
+                ELSE 0
+            END
+        WHERE usage_date = ?
+    """, (
+        reserved_completion_tokens,
+        reserved_completion_tokens,
+        today_string()
+    ))
+
+
+def ask_gemini_messages(messages):
+    """Send the existing JARVIS conversation context to Gemini generateContent."""
+    if not GEMINI_API_KEY.strip():
+        raise RuntimeError("GEMINI_API_KEY is missing.")
+
+    system_parts = []
+    contents = []
+    for item in messages:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        if role == "system":
+            system_parts.append(content)
+        elif role in {"user", "assistant"}:
+            contents.append({
+                "role": "model" if role == "assistant" else "user",
+                "parts": [{"text": content}]
+            })
+
+    if not contents or contents[-1].get("role") != "user":
+        raise ValueError("Gemini requires a latest user message.")
+
+    reserved = reserve_usage_request()
+    payload = {
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": reserved
+        }
+    }
+    if system_parts:
+        payload["systemInstruction"] = {
+            "parts": [{"text": "\n\n".join(system_parts)}]
+        }
+
+    try:
+        response = requests.post(
+            f"{GEMINI_URL}/{GEMINI_MODEL}:generateContent",
+            headers={
+                "x-goog-api-key": GEMINI_API_KEY,
+                "Content-Type": "application/json"
+            },
+            json=payload,
+            timeout=45
+        )
+        response.raise_for_status()
+    except Exception:
+        try:
+            release_usage_reservation(reserved)
+        except Exception as release_error:
+            print("Gemini reservation release failed:", type(release_error).__name__)
+            try:
+                lock_daily_token_quota()
+            except Exception as lock_error:
+                print("Quota safety lock error:", type(lock_error).__name__)
+        raise
+
+    try:
+        result = response.json()
+        candidates = result.get("candidates")
+        if not isinstance(candidates, list) or not candidates:
+            raise ValueError("Gemini returned no response candidates.")
+        parts = candidates[0].get("content", {}).get("parts", [])
+        reply = "\n".join(
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ).strip()
+        usage = result.get("usageMetadata")
+        if not reply:
+            raise ValueError("Gemini returned no text content.")
+        if not isinstance(usage, dict):
+            raise ValueError("Gemini response omitted token usage.")
+        prompt_tokens = usage.get("promptTokenCount")
+        completion_tokens = usage.get("candidatesTokenCount")
+        total_tokens = usage.get("totalTokenCount")
+        if any(
+            type(value) is not int or value < 0
+            for value in (prompt_tokens, completion_tokens, total_tokens)
+        ):
+            raise ValueError("Gemini returned invalid token usage.")
+        if total_tokens < prompt_tokens + completion_tokens:
+            raise ValueError("Gemini token usage totals are inconsistent.")
+    except (KeyError, TypeError, ValueError) as error:
+        try:
+            lock_daily_token_quota()
+        except Exception as lock_error:
+            print("Quota safety lock error:", type(lock_error).__name__)
+        raise RuntimeError(
+            "Gemini response or usage metadata was invalid; daily token quota was locked for safety."
+        ) from error
+
+    record_usage(
+        prompt_tokens, completion_tokens, total_tokens, reserved
+    )
+    return reply
+
+
 # GROQ AI
 # =========================================================
 
 def ask_groq(user_message, session_id, system_prompt_extra=None):
-    if not GROQ_API_KEY:
-        raise Exception("GROQ_API_KEY is missing")
+    """Build shared JARVIS context and route it to the selected AI provider."""
 
     history = get_history(session_id)
     if (
@@ -1940,6 +2064,13 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
                 "content": item["content"]
             })
     messages.append({"role": "user", "content": user_message})
+
+    if AI_PROVIDER == "gemini":
+        return ask_gemini_messages(messages)
+    if AI_PROVIDER != "groq":
+        raise RuntimeError("AI_PROVIDER must be either 'groq' or 'gemini'.")
+    if not GROQ_API_KEY.strip():
+        raise RuntimeError("GROQ_API_KEY is missing.")
 
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
@@ -3032,19 +3163,27 @@ def chat():
 def dashboard_providers():
     """Expose provider readiness without revealing keys or environment values."""
     groq_ready = bool(GROQ_API_KEY.strip())
-    gemini_ready = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    gemini_ready = bool(GEMINI_API_KEY.strip())
+    selected_ready = (
+        groq_ready if AI_PROVIDER == "groq"
+        else gemini_ready if AI_PROVIDER == "gemini"
+        else False
+    )
+    active_provider = AI_PROVIDER.title() if selected_ready else "Unavailable"
     return jsonify({
-        "active_provider": "Groq" if groq_ready else "Unavailable",
+        "active_provider": active_provider,
         "providers": [
             {
                 "name": "Groq",
                 "configured": groq_ready,
-                "role": "Active chat provider" if groq_ready else "API key missing"
+                "role": "Selected chat provider" if AI_PROVIDER == "groq" and groq_ready
+                else "Available" if groq_ready else "API key missing"
             },
             {
                 "name": "Gemini",
                 "configured": gemini_ready,
-                "role": "Configured but not connected to the current chat route"
+                "role": "Selected chat provider" if AI_PROVIDER == "gemini" and gemini_ready
+                else "Available" if gemini_ready else "API key missing"
             }
         ]
     })
