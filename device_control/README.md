@@ -80,14 +80,16 @@ The initial pairing/heartbeat milestone was CI-verified. The command-relay code 
 - Owner requests are validated with `validate_operation()` against the target platform allowlist and current device grant. Arbitrary shell commands and extra arguments are rejected.
 - Every request starts as `pending_approval`; a separate authenticated same-origin owner action approves it. Approval checks expiry, device ownership/revocation, and the current capability grant again.
 - Agent claim and acknowledgement routes require the paired device bearer token. Claim rechecks the current capability grant and atomically transitions a queued command to `claimed`; stale or revoked grants are cancelled.
-- The relay endpoints are feature-flagged and remain disabled by default (`JARVIS_DEVICE_COMMAND_RELAY_ENABLED` defaults to false). The Windows agent still does not execute remote operations. Claimed payloads are not executable until a separately reviewed, constrained agent executor is implemented.
+- The relay endpoints are feature-flagged and remain disabled by default (`JARVIS_DEVICE_COMMAND_RELAY_ENABLED` defaults to false). The Windows agent now contains an opt-in poll/execute/ack loop, but all remote execution remains off by default. It requires the local `JARVIS_ENABLE_REMOTE_EXECUTION=true` plus both server flags `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`. The local executor only supports device status, listing the fixed app allowlist, and launching the three fixed System32 apps; all other actions fail closed.
 - Added route tests for allowlist validation, missing grants, explicit approval, and the default-off relay, plus SQLite schema tests for allowed command states.
 
 
 ## Current development checkpoint
 
-The command relay is only a server-side workflow foundation. It does not remotely execute any operation. `JARVIS_DEVICE_COMMAND_RELAY_ENABLED` must remain unset/false; do not enable it until the agent has a reviewed executor, idempotent claim/lease handling, and real-device security tests. The Windows agent currently only pairs, heartbeats, and synchronizes its capability grants. A separate local executor module now implements device status, an app-ID list, and launch of three fixed System32 apps with `shell=False`; it is not connected to the relay.
+The command relay and Windows agent protocol are implemented behind three independent opt-ins, all off by default. The local executor implements device status, an app-ID list, and launch of three fixed System32 apps with `shell=False`; unsupported actions fail closed. Do not enable the switches until real Windows device tests, claim/lease recovery hardening, and security review pass.
 
 
 - Added `agents/windows/executor.py`: local `device.status`, `apps.list`, and `apps.launch` for only `notepad`, `calculator`, and `paint`. It resolves fixed executables under System32, uses `shell=False`, and rejects arbitrary app IDs/extra arguments. All other actions fail closed.
 - Added executor unit tests and CI byte-compilation. This executor is deliberately not wired into command polling or remote execution.
+
+- The Windows agent can now optionally poll one approved command, validate its expiry, refresh the capability snapshot immediately before execution, execute only through the constrained local executor, and acknowledge a bounded result. Local and server feature flags default off. Added protocol tests for disabled mode, expiry, permission recheck, execution, and acknowledgement.
