@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -369,6 +370,28 @@ private fun JarvisApp() {
     LaunchedEffect(Unit) {
         authenticated = api.checkSession()
         if (authenticated == true) { loadHistory(); loadUsage() }
+    }
+
+    // Keep the native app in sync with messages sent from the website.
+    // Both clients use the same persistent JARVIS conversation identity.
+    LaunchedEffect(authenticated) {
+        if (authenticated == true) {
+            while (true) {
+                delay(5000)
+                if (!busy) {
+                    try {
+                        val latestMessages = api.history()
+                        if (latestMessages != messages.toList()) {
+                            messages.clear()
+                            messages.addAll(latestMessages)
+                        }
+                        usage = api.usage()
+                    } catch (_: Exception) {
+                        // A temporary network failure should not interrupt chat.
+                    }
+                }
+            }
+        }
     }
 
     fun sendMessage(value: String) {
@@ -723,6 +746,19 @@ private fun ChatScreen(
                 onValueChange = onDraftChange,
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Message JARVIS...", color = Muted) },
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    disabledTextColor = Muted,
+                    cursorColor = Cyan,
+                    focusedBorderColor = Cyan,
+                    unfocusedBorderColor = Muted,
+                    focusedContainerColor = Color(0xFF0B1425),
+                    unfocusedContainerColor = Color(0xFF0B1425),
+                    focusedPlaceholderColor = Muted,
+                    unfocusedPlaceholderColor = Muted
+                ),
                 maxLines = 4
             )
             IconButton(onClick = onSend, enabled = !busy && draft.isNotBlank()) {
