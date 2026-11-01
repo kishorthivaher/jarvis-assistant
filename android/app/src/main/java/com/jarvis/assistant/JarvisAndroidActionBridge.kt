@@ -41,7 +41,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         }
 
         val smsMatch = Regex(
-            """(?:send|text)\s+(?:a\s+)?(?:message|sms)\s+to\s+([+0-9][0-9\s-]{7,18})\s+(?:saying|message|that)\s+(.+)"""
+            """(?:send|text)\s+(?:a\s+)?(?:message|sms)\s+to\s+([+0-9][0-9\s-]{7,18})\s+(?:saying|message|that)\s+(.+)""", RegexOption.IGNORE_CASE
         ).find(text)
         if (smsMatch != null) {
             val number = smsMatch.groupValues[1].replace(Regex("""[\s-]"""), "")
@@ -52,7 +52,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         }
 
         val alarmMatch = Regex(
-            """(?:set\s+)?alarm(?:\s+(?:for|at))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"""
+            """(?:set\s+)?alarm(?:\s+(?:for|at))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?""", RegexOption.IGNORE_CASE
         ).find(text)
         if (alarmMatch != null) {
             var hour = alarmMatch.groupValues[1].toIntOrNull() ?: return null
@@ -65,7 +65,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         }
 
         val timerMatch = Regex(
-            """(?:set\s+)?timer\s+(?:for\s+)?(\d{1,3})\s*(seconds?|secs?|minutes?|mins?)"""
+            """(?:set\s+)?timer\s+(?:for\s+)?(\d{1,3})\s*(seconds?|secs?|minutes?|mins?)""", RegexOption.IGNORE_CASE
         ).find(text)
         if (timerMatch != null) {
             val amount = timerMatch.groupValues[1].toIntOrNull() ?: return null
@@ -106,11 +106,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         }
 
         try {
-            if (intent.resolveActivity(activity.packageManager) != null) {
-                activity.startActivity(intent)
-            } else {
-                Toast.makeText(activity, "No compatible app found for this action.", Toast.LENGTH_LONG).show()
-            }
+            activity.startActivity(intent)
         } catch (_: Exception) {
             Toast.makeText(activity, "Could not open the required Android app.", Toast.LENGTH_LONG).show()
         }
