@@ -49,8 +49,10 @@
     try {
       recognition.lang = voiceInputLanguage;
       recognition.start();
-    } catch (_) {
-      scheduleRestart(900);
+    } catch (error) {
+      setStatus('MIC START RETRY', 'Browser could not start the microphone (' +
+        (error.name || 'unknown') + '). Retrying…', 'MIC START FAILED');
+      scheduleRestart(1200);
     }
   }
 
@@ -209,7 +211,13 @@
         wakeEnabled = false;
         awaitingCommand = false;
         setStatus('MICROPHONE BLOCKED', 'Allow microphone access in your browser, then enable wake word again.', 'MICROPHONE ACCESS NEEDED');
-      } else if (code !== 'aborted' && code !== 'no-speech') {
+      } else if (code === 'no-speech') {
+        setStatus('LISTENING FOR WAKE WORD', 'Mic is on, but no clear speech was detected. Speak closer to the microphone.', 'NO SPEECH DETECTED');
+      } else if (code === 'audio-capture') {
+        setStatus('MICROPHONE ERROR', 'No microphone input found. Check Windows input device and browser permission.', 'MIC NOT FOUND');
+      } else if (code === 'network') {
+        setStatus('VOICE NETWORK ERROR', 'Browser speech recognition network failed. Check internet and try again.', 'RECOGNITION NETWORK ERROR');
+      } else if (code !== 'aborted') {
         setStatus('RECONNECTING', 'Voice recognition paused (' + code + '). Reconnecting…', 'RECONNECTING VOICE');
       }
     };
