@@ -228,9 +228,20 @@ def init_db():
             id INTEGER PRIMARY KEY CHECK (id = 1),
             pin_salt TEXT NOT NULL,
             pin_hash TEXT NOT NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            auth_epoch INTEGER NOT NULL DEFAULT 1
         )
     """)
+
+    # Existing security rows retain epoch 1 until the PIN is next changed.
+    try:
+        conn.execute("""
+            ALTER TABLE jarvis_security
+            ADD COLUMN auth_epoch INTEGER NOT NULL DEFAULT 1
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_otp (
@@ -265,9 +276,20 @@ def init_db():
             session_id TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             expires_at INTEGER NOT NULL,
-            revoked_at INTEGER
+            revoked_at INTEGER,
+            auth_epoch INTEGER NOT NULL DEFAULT 1
         )
     """)
+
+    # Old sessions receive epoch 1 and are invalidated after the next PIN change.
+    try:
+        conn.execute("""
+            ALTER TABLE jarvis_sessions
+            ADD COLUMN auth_epoch INTEGER NOT NULL DEFAULT 1
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_settings (
@@ -476,14 +498,22 @@ def create_server_session(session_id):
     now = unix_time()
     expires_at = now + int(app.permanent_session_lifetime.total_seconds())
     cleanup_server_sessions()
-    get_db().execute(
+    db = get_db()
+    security = db.execute(
+        "SELECT auth_epoch FROM jarvis_security WHERE id = 1"
+    ).fetchone()
+    if not security:
+        raise RuntimeError("JARVIS security state is not initialized.")
+    auth_epoch = int(security["auth_epoch"])
+    db.execute(
         """
         INSERT INTO jarvis_sessions (
-            token_hash, session_id, created_at, expires_at, revoked_at
+            token_hash, session_id, created_at, expires_at,
+            revoked_at, auth_epoch
         )
-        VALUES (?, ?, ?, ?, NULL)
+        VALUES (?, ?, ?, ?, NULL, ?)
         """,
-        [_session_token_hash(token), session_id, now, expires_at],
+        [_session_token_hash(token), session_id, now, expires_at, auth_epoch],
     )
     return token
 
@@ -493,11 +523,14 @@ def is_server_session_valid(token):
         token_hash = _session_token_hash(token)
         row = get_db().execute(
             """
-            SELECT token_hash
-            FROM jarvis_sessions
-            WHERE token_hash = ?
-              AND expires_at > ?
-              AND revoked_at IS NULL
+            SELECT sessions.token_hash
+            FROM jarvis_sessions AS sessions
+            JOIN jarvis_security AS security
+              ON security.id = 1
+             AND sessions.auth_epoch = security.auth_epoch
+            WHERE sessions.token_hash = ?
+              AND sessions.expires_at > ?
+              AND sessions.revoked_at IS NULL
             """,
             [token_hash, unix_time()],
         ).fetchone()
