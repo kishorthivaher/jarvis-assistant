@@ -155,6 +155,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(params[1], 1234)
 
     def test_server_session_is_invalidated_when_pin_auth_epoch_changes(self):
+        self.patches["is_server_session_valid"].stop()
         import sqlite3
         database = sqlite3.connect(":memory:")
         database.row_factory = sqlite3.Row
@@ -252,6 +253,8 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertNotEqual(params[1], "opaque-token")
 
     def test_sensitive_pages_include_browser_security_headers(self):
+        with self.client.session_transaction() as login_session:
+            login_session.clear()
         response = self.client.get("/login")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
