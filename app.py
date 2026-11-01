@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import math
+from urllib.parse import urlsplit
 
 from functools import wraps
 from datetime import datetime, timedelta
@@ -947,6 +948,35 @@ def auth_logout():
     if was_authenticated:
         log_audit("logout", status="success")
     return jsonify({"success": True})
+
+
+@app.before_request
+def block_cross_site_recovery_requests():
+    """Prevent cross-origin browser forms from triggering recovery emails."""
+    if request.endpoint != "auth_forgot":
+        return None
+
+    fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
+    if fetch_site == "cross-site":
+        return jsonify({
+            "success": False,
+            "message": "Cross-site recovery requests are not allowed."
+        }), 403
+
+    origin = request.headers.get("Origin")
+    if origin:
+        parsed_origin = urlsplit(origin)
+        if (
+            parsed_origin.scheme not in {"http", "https"}
+            or parsed_origin.netloc.lower() != request.host.lower()
+            or parsed_origin.scheme != request.scheme
+        ):
+            return jsonify({
+                "success": False,
+                "message": "Cross-origin recovery requests are not allowed."
+            }), 403
+
+    return None
 
 
 @app.route("/auth/forgot", methods=["POST"])
