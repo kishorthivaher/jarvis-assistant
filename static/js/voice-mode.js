@@ -372,6 +372,11 @@
     }
   }
   if (mic) {
+    if (!recognition) {
+      mic.disabled = true;
+      mic.textContent = 'VOICE INPUT UNAVAILABLE';
+      mic.title = 'Use a supported browser such as current Chrome.';
+    }
     mic.addEventListener('click', () => {
       if (wakeEnabled) disableWakeWord();
       else enableWakeWord();
