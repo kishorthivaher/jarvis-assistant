@@ -22,6 +22,13 @@ class ReminderCommandParserTests(unittest.TestCase):
         self.assertEqual(parsed["title"], "drink water")
         self.assertEqual(parsed["delay"], timedelta(minutes=2))
 
+    def test_tanglish_minutes_la_notification_command_is_parsed(self):
+        parsed = parse_reminder_command(
+            "JARVIS, 2 minutes la test notification kudu"
+        )
+        self.assertEqual(parsed["title"], "notification")
+        self.assertEqual(parsed["delay"], timedelta(minutes=2))
+
     def test_english_relative_reminder_is_parsed(self):
         parsed = parse_reminder_command(
             "Remind me to drink water in 2 minutes"
