@@ -378,6 +378,19 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.mocks["ask_groq"].assert_not_called()
 
+    def test_chat_rejects_oversized_http_body_before_json_parsing(self):
+        response = self.client.post(
+            "/chat",
+            data=b"x" * (64 * 1024 + 1),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(
+            response.get_json(),
+            {"success": False, "error": "Request body is too large."},
+        )
+        self.mocks["ask_groq"].assert_not_called()
+
     def test_chat_accepts_message_at_exact_limit(self):
         message = "x" * 10000
         response = self.client.post("/chat", json={"message": message})
