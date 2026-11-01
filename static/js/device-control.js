@@ -100,13 +100,159 @@
           });
           const note = document.createElement('p');
           note.className = 'device-permission-note';
-          note.textContent = 'These are capability grants only. Remote execution stays disabled until the secure agent relay is completed.';
+          note.textContent = 'Capability grants are checked again when an operation is approved and claimed. Every operation also needs a separate owner approval.';
           permissionPanel.appendChild(note);
           permissionsLoaded = true;
         } catch (error) {
           permissionPanel.textContent = error.message;
           setStatus(error.message, true);
         } finally { permissionsButton.disabled = false; }
+      });
+
+      const operationsButton = document.createElement('button');
+      operationsButton.type = 'button';
+      operationsButton.className = 'device-permissions-toggle';
+      operationsButton.textContent = 'Operations';
+      const operationsPanel = document.createElement('div');
+      operationsPanel.className = 'device-operations';
+      operationsPanel.hidden = true;
+
+      async function loadOperations() {
+        operationsPanel.replaceChildren();
+        const heading = document.createElement('strong');
+        heading.textContent = 'Remote operation requests';
+        operationsPanel.appendChild(heading);
+        try {
+          const [permissionData, commandData] = await Promise.all([
+            api('/api/devices/' + encodeURIComponent(device.device_id) + '/permissions'),
+            api('/api/devices/' + encodeURIComponent(device.device_id) + '/commands')
+          ]);
+          if (permissionData.platform !== 'windows') {
+            const pending = document.createElement('p');
+            pending.className = 'device-permission-note';
+            pending.textContent = 'Android command agent integration is still in development. You can manage its permissions here.';
+            operationsPanel.appendChild(pending);
+          } else {
+            const supported = ['device.status', 'apps.list', 'apps.launch'];
+            const granted = supported.filter(action =>
+              (permissionData.available_actions || []).includes(action) &&
+              permissionData.permissions && permissionData.permissions[action] === true
+            );
+            if (!granted.length) {
+              const note = document.createElement('p');
+              note.className = 'device-permission-note';
+              note.textContent = 'Grant at least one supported Windows capability in Permissions before requesting an operation.';
+              operationsPanel.appendChild(note);
+            } else {
+              const form = document.createElement('form');
+              form.className = 'device-operation-form';
+              const actionSelect = document.createElement('select');
+              actionSelect.setAttribute('aria-label', 'Operation');
+              granted.forEach(action => {
+                const option = document.createElement('option');
+                option.value = action;
+                option.textContent = action;
+                actionSelect.appendChild(option);
+              });
+              const appSelect = document.createElement('select');
+              appSelect.setAttribute('aria-label', 'Allowed app');
+              [['notepad', 'Notepad'], ['calculator', 'Calculator'], ['paint', 'Paint']].forEach(([id, label]) => {
+                const option = document.createElement('option');
+                option.value = id;
+                option.textContent = label;
+                appSelect.appendChild(option);
+              });
+              const syncAppVisibility = () => { appSelect.hidden = actionSelect.value !== 'apps.launch'; };
+              actionSelect.addEventListener('change', syncAppVisibility);
+              syncAppVisibility();
+              const request = document.createElement('button');
+              request.type = 'submit';
+              request.textContent = 'Request owner approval';
+              form.append(actionSelect, appSelect, request);
+              form.addEventListener('submit', async event => {
+                event.preventDefault();
+                request.disabled = true;
+                const action = actionSelect.value;
+                const argumentsValue = action === 'apps.launch' ? {app_id: appSelect.value} : {};
+                try {
+                  const result = await api('/api/devices/' + encodeURIComponent(device.device_id) + '/commands', {
+                    method: 'POST',
+                    body: JSON.stringify({action, arguments: argumentsValue})
+                  });
+                  setStatus('Operation request created. Approve it below within two minutes.');
+                  await loadOperations();
+                } catch (error) {
+                  setStatus(error.message, true);
+                  request.disabled = false;
+                }
+              });
+              operationsPanel.appendChild(form);
+            }
+          }
+
+          const historyHeading = document.createElement('strong');
+          historyHeading.textContent = 'Recent requests';
+          operationsPanel.appendChild(historyHeading);
+          const history = document.createElement('div');
+          history.className = 'device-command-history';
+          if (!Array.isArray(commandData.commands) || !commandData.commands.length) {
+            const empty = document.createElement('p');
+            empty.className = 'device-permission-note';
+            empty.textContent = 'No operation requests yet.';
+            history.appendChild(empty);
+          } else {
+            commandData.commands.forEach(command => {
+              const item = document.createElement('div');
+              item.className = 'device-command-item';
+              const description = document.createElement('span');
+              const argsText = command.arguments && command.arguments.app_id
+                ? ' · ' + command.arguments.app_id : '';
+              description.textContent = command.action + argsText + ' · ' + command.status.replaceAll('_', ' ');
+              item.appendChild(description);
+              if (command.status === 'pending_approval' && Number(command.expires_at) > Date.now() / 1000) {
+                const approve = document.createElement('button');
+                approve.type = 'button';
+                approve.textContent = 'Approve';
+                approve.addEventListener('click', async () => {
+                  approve.disabled = true;
+                  try {
+                    await api('/api/devices/' + encodeURIComponent(device.device_id) +
+                      '/commands/' + encodeURIComponent(command.command_id) + '/approve', {
+                      method: 'POST', body: '{}'
+                    });
+                    setStatus('Operation approved. It is now queued for the paired device.');
+                    await loadOperations();
+                  } catch (error) {
+                    setStatus(error.message, true);
+                    approve.disabled = false;
+                  }
+                });
+                item.appendChild(approve);
+              }
+              history.appendChild(item);
+            });
+          }
+          operationsPanel.appendChild(history);
+          const note = document.createElement('p');
+          note.className = 'device-permission-note';
+          note.textContent = 'Every request needs a separate approval and expires after two minutes. Actual execution remains disabled unless the local Windows agent and both server safety switches are explicitly enabled.';
+          operationsPanel.appendChild(note);
+        } catch (error) {
+          const message = document.createElement('p');
+          message.className = 'device-permission-note';
+          message.textContent = error.message;
+          operationsPanel.appendChild(message);
+          setStatus(error.message, true);
+        }
+      }
+
+      operationsButton.addEventListener('click', async () => {
+        operationsPanel.hidden = !operationsPanel.hidden;
+        if (!operationsPanel.hidden) {
+          operationsButton.disabled = true;
+          await loadOperations();
+          operationsButton.disabled = false;
+        }
       });
 
       const revoke = document.createElement('button');
@@ -119,8 +265,8 @@
           setStatus('Device access revoked.'); await loadDevices();
         } catch (error) { setStatus(error.message, true); revoke.disabled = false; }
       });
-      actions.append(state, permissionsButton, revoke);
-      card.append(main, actions, permissionPanel);
+      actions.append(state, permissionsButton, operationsButton, revoke);
+      card.append(main, actions, permissionPanel, operationsPanel);
       list.appendChild(card);
     });
   }
