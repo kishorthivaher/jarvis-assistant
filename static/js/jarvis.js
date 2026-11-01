@@ -93,6 +93,9 @@ function renderMessages(messages) {
 }
 
 function speakReply(text) {
+  if (recognition && isListening) {
+    try { recognition.stop(); } catch (_) { isListening = false; }
+  }
   if (!window.JarvisVoice) {
     setVoiceState('JARVIS STANDING BY', false);
     return;
@@ -576,6 +579,10 @@ async function checkDueAutomation() {
 async function sendMessage(text) {
   text = (text || '').trim();
   if (!text || send.disabled) return;
+  if (window.JarvisVoiceMode) window.JarvisVoiceMode.stop();
+  if (recognition && isListening) {
+    try { recognition.stop(); } catch (_) { isListening = false; }
+  }
   if (window.JarvisVoice) window.JarvisVoice.stop();
   addMessage(text, 'user');
   input.value = '';
@@ -644,6 +651,10 @@ function toggleTheme() {
 function showView(name) {
   const allowed = ['assistant', 'voice-mode', 'history', 'memory', 'usage', 'automation'];
   if (!allowed.includes(name)) return;
+  if (window.JarvisVoiceMode && name !== 'voice-mode') window.JarvisVoiceMode.stop();
+  if (name === 'voice-mode' && recognition && isListening) {
+    try { recognition.stop(); } catch (_) { isListening = false; }
+  }
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
   });
@@ -774,6 +785,7 @@ if (SpeechRecognition) {
     }
   };
   voiceButton.addEventListener('click', () => {
+    if (window.JarvisVoiceMode) window.JarvisVoiceMode.stop();
     if (isListening) {
       try { recognition.stop(); } catch (error) {
         isListening = false;
