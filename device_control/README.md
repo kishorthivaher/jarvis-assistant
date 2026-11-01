@@ -105,3 +105,16 @@ The command relay and Windows agent protocol are implemented behind three indepe
 - Added a per-device Operations panel to the website. For Windows, it exposes only `device.status`, `apps.list`, and `apps.launch` (with a fixed Notepad/Calculator/Paint app selector), and only when the corresponding capability is granted. Each request is listed with its status and requires a separate Approve action before it can be claimed. Android currently shows an integration-pending note.
 
 - Website Operations panel now allows the owner to request `device.status`, `apps.list`, or an allowlisted `apps.launch` on Windows, review recent command status, and explicitly approve a pending request. Server-side `GET /api/devices/{device_id}/commands` returns the owner's recent command history. The interface shows Android as pending native-agent integration.
+
+
+## Command lease recovery and cancellation
+
+- Each successful agent claim receives a 90-second server-side lease, persisted in `claim_lease_expires_at`.
+- The Windows agent refuses commands with missing/expired leases and also checks the command's own expiry.
+- Acknowledgements are accepted only while both the command expiry and claim lease are still valid.
+- If a device agent disappears after claiming, the next authenticated poll marks the stale claim `failed` with `claim_lease_expired`. It is deliberately **not re-queued**: an app launch might have happened immediately before a crash, so automatic replay could launch it twice.
+- Owners can cancel requests while they are awaiting approval or queued. Once a device has claimed a command, the UI/API reports that cancellation cannot guarantee stopping an operation already in progress.
+- Existing databases are migrated additively with `ALTER TABLE ... ADD COLUMN`; no device or command history is dropped.
+- Tests cover lease schema persistence, stale lease recovery, Windows-side lease rejection, owner cancellation, and rejection of cancellation after claim.
+
+This improves stuck-command recovery and avoids unsafe automatic retries. It does not replace physical-device tests or a security review. Keep all three remote-execution feature switches off until those checks are complete.
