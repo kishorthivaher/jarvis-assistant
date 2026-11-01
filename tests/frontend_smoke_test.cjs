@@ -80,9 +80,19 @@ function createHarness(fetchHandler = async () => makeResponse(200, {}), SpeechR
     getVoices() { return []; },
     speak(value) { this.spoken.push(value); }
   };
+  const voiceOutput = {
+    stop() { speech.cancel(); },
+    speak(text, callbacks = {}) {
+      speech.spoken.push({text});
+      if (callbacks.onStart) callbacks.onStart();
+      if (callbacks.onEnd) callbacks.onEnd();
+      return Promise.resolve(true);
+    }
+  };
   const window = {
     location: { replacements: [], replace(url) { this.replacements.push(url); } },
     speechSynthesis: speech,
+    JarvisVoice: voiceOutput,
     ...(SpeechRecognitionImpl ? { SpeechRecognition: SpeechRecognitionImpl } : {})
   };
   const document = {
