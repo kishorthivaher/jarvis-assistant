@@ -36,7 +36,7 @@ function showToast(message) {
 }
 
 function goToLogin() {
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (window.JarvisVoice) window.JarvisVoice.stop();
   if (chat) chat.replaceChildren();
   window.location.replace('/login');
 }
@@ -86,20 +86,18 @@ function renderMessages(messages) {
 }
 
 function speakReply(text) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = 'ta-IN';
-  speech.rate = 1;
-  speech.pitch = 1;
-  speech.volume = 1;
-  const voices = window.speechSynthesis.getVoices();
-  const tamilVoice = voices.find(voice => voice.lang.toLowerCase().startsWith('ta'));
-  if (tamilVoice) speech.voice = tamilVoice;
-  speech.onstart = () => setVoiceState('JARVIS SPEAKING', true);
-  speech.onend = () => setVoiceState('JARVIS STANDING BY', false);
-  speech.onerror = () => setVoiceState('JARVIS STANDING BY', false);
-  window.speechSynthesis.speak(speech);
+  if (!window.JarvisVoice) {
+    setVoiceState('JARVIS STANDING BY', false);
+    return;
+  }
+  window.JarvisVoice.speak(text, {
+    onStart: () => setVoiceState('JARVIS SPEAKING', true),
+    onEnd: () => setVoiceState('JARVIS STANDING BY', false),
+    onError: message => {
+      setVoiceState('JARVIS VOICE UNAVAILABLE', false);
+      showToast(message);
+    }
+  });
 }
 
 async function apiFetch(url, options = {}) {
@@ -546,7 +544,7 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     const body = event.data.payload && event.data.payload.body || '';
     showToast(title + ': ' + body);
     addMessage(title + ': ' + body, 'bot');
-    if ('speechSynthesis' in window) speakReply('Boss, reminder: ' + body);
+    speakReply('Boss, reminder: ' + body);
     loadAutomationTasks();
   });
 }
@@ -560,7 +558,7 @@ async function checkDueAutomation() {
     notifications.forEach(item => {
       showToast('Reminder: ' + item.title);
       addMessage('Reminder: ' + item.title, 'bot');
-      if ('speechSynthesis' in window) speakReply('Boss, reminder: ' + item.title);
+      speakReply('Boss, reminder: ' + item.title);
     });
     if (notifications.length) loadAutomationTasks();
   } catch (error) {
@@ -605,7 +603,7 @@ async function sendMessage(text) {
   } finally {
     send.disabled = false;
     input.focus();
-    if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+    if (!window.JarvisVoice) {
       setVoiceState('JARVIS STANDING BY', false);
     }
   }
