@@ -136,7 +136,7 @@ class WindowsAgentCommandTests(unittest.TestCase):
                 "command_id": "cmd-expired",
                 "action": "apps.launch",
                 "arguments": {"app_id": "notepad"},
-                "expires_at": int(time.time()) + 60,
+                "expires_at": int(time.time()) - 1,
                 "lease_expires_at": int(time.time()) + 90,
             },
         }
