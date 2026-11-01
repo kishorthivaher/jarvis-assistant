@@ -14,6 +14,9 @@ The additive schema is created by `init_db()` and documented in `schema.sql`. It
 
 The SQL schema and rate-limit/upsert/one-time-claim statements were checked against in-memory SQLite. A valid Windows device insert succeeded, an unsupported platform insert was rejected, and a consumed challenge could not be replayed. GitHub Actions passed on 2026-11-01: 309 Python tests, frontend syntax/runtime checks, Chromium browser tests, and 2 isolated non-production Turso integration tests.
 
+| GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
+| PUT | `/api/devices/{device_id}/permissions` | Same-origin owner updates explicit per-device capability grants; defaults remain disabled |
+
 ## Implemented API
 
 | Method | Endpoint | Purpose |
@@ -24,7 +27,7 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
 | POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen |
 
-The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, and revoke access. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.\n\n## Security requirements before enabling agents
+The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, revoke access, and manage per-device capability grants. The server persists grants in `jarvis_device_permissions`; all capabilities default to disabled. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.\n\n## Security requirements before enabling agents
 
 1. Pairing-code creation and device listing/revocation require the existing JARVIS server-side authenticated session.
 2. Pairing codes expire after five minutes and can be consumed once only.
@@ -38,4 +41,4 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. Windows and Android agent applications, secure token storage on agents, heartbeat rate limiting, authenticated command relay, persisted per-device grants, fresh owner-confirmation workflow, actual operation executors, and real-device end-to-end tests remain unimplemented. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. Windows and Android agent applications, secure token storage on agents, heartbeat rate limiting, authenticated command relay, fresh owner-confirmation workflow, actual operation executors, and real-device end-to-end tests remain unimplemented. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
