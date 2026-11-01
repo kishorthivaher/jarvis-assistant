@@ -117,7 +117,8 @@ function updateDashboard(data) {
   const completionTokens = Number(data.completion_tokens) || 0;
   const remainingRequests = Number(data.remaining_requests) || 0;
   const remainingTokens = Number(data.remaining_tokens) || 0;
-  const percentage = Math.max(0, Number(data.token_percentage) || 0);
+  const rawPercentage = Number(data.token_percentage);
+  const percentage = Number.isFinite(rawPercentage) ? Math.max(0, rawPercentage) : 0;
   const safePercent = Math.min(100, percentage);
 
   byId('requests').textContent = formatNumber(requests) + ' / ' + formatNumber(requestLimit);
