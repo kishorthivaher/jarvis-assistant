@@ -2334,6 +2334,45 @@ def update_device_permissions(device_id):
     })
 
 
+@app.route("/api/device-agent/permissions", methods=["GET"])
+def device_agent_permissions():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Device token required."}), 401
+    supplied_token = authorization[7:].strip()
+    if not supplied_token or len(supplied_token) > 200:
+        return jsonify({"success": False, "error": "Invalid device token."}), 401
+
+    token_hash = _device_secret_hash("device-token", supplied_token)
+    db = get_db()
+    device = db.execute(
+        """
+        SELECT device_id, platform FROM jarvis_devices
+        WHERE token_hash = ? AND revoked_at IS NULL
+        """,
+        [token_hash],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    actions = sorted(supported_actions(device["platform"]))
+    rows = db.execute(
+        "SELECT action, enabled FROM jarvis_device_permissions WHERE device_id = ?",
+        [device["device_id"]],
+    ).fetchall()
+    grants = {row["action"]: bool(row["enabled"]) for row in rows}
+    return jsonify({
+        "success": True,
+        "device_id": device["device_id"],
+        "platform": device["platform"],
+        "permissions": {action: grants.get(action, False) for action in actions},
+        "confirmation_required": sorted(
+            action for action in actions if requires_owner_confirmation(action)
+        ),
+        "remote_execution_enabled": False,
+    })
+
+
 @app.route("/api/device-agent/heartbeat", methods=["POST"])
 def device_agent_heartbeat():
     authorization = request.headers.get("Authorization", "")
