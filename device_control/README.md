@@ -87,7 +87,7 @@ The pairing/heartbeat, Windows lease recovery/cancellation, and server-side modu
 
 ## Current development checkpoint
 
-The command relay and Windows agent protocol are implemented behind three independent opt-ins, all off by default. The local executor implements device status, an app-ID list, and launch of three fixed System32 apps with `shell=False`; unsupported actions fail closed. Do not enable the switches until real Windows device tests, claim/lease recovery hardening, and security review pass.
+The command relay and Windows agent protocol are implemented behind three independent opt-ins, all off by default. The local executor implements device status, an app-ID list, and launch of three fixed System32 apps with `shell=False`; unsupported actions fail closed. Do not enable the switches until real Windows device tests and security review pass. Lease expiry and cancellation protections are implemented and covered by CI tests.
 
 
 - Added `agents/windows/executor.py`: local `device.status`, `apps.list`, and `apps.launch` for only `notepad`, `calculator`, and `paint`. It resolves fixed executables under System32, uses `shell=False`, and rejects arbitrary app IDs/extra arguments. All other actions fail closed.
