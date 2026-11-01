@@ -74,6 +74,31 @@ def pair(base_url, pairing_code, device_name=None):
     print("The device token was stored in Windows Credential Manager.")
 
 
+def sync_permissions(session, base_url):
+    response = session.get(
+        base_url + "/api/device-agent/permissions",
+        timeout=REQUEST_TIMEOUT,
+    )
+    if response.status_code == 401:
+        raise RuntimeError("Device access was revoked or the token is invalid.")
+    response.raise_for_status()
+    body = response.json()
+    if not body.get("success") or body.get("platform") != "windows":
+        raise RuntimeError("JARVIS returned an invalid permission snapshot.")
+    permissions = body.get("permissions")
+    if not isinstance(permissions, dict):
+        raise RuntimeError("JARVIS returned malformed device permissions.")
+    enabled = sorted(
+        action for action, granted in permissions.items() if granted is True
+    )
+    print(
+        "Permissions synced:",
+        len(enabled),
+        "enabled; remote execution remains disabled."
+    )
+    return permissions
+
+
 def run_agent(base_url):
     require_windows_credential_store()
     service = credential_service(base_url)
@@ -93,6 +118,7 @@ def run_agent(base_url):
             if response.status_code == 401:
                 raise RuntimeError("Device access was revoked or the token is invalid.")
             response.raise_for_status()
+            sync_permissions(session, base_url)
             print("Heartbeat OK:", time.strftime("%H:%M:%S"))
         except requests.RequestException as error:
             print("JARVIS connection unavailable:", type(error).__name__)
