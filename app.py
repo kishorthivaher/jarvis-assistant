@@ -1253,6 +1253,10 @@ def reserve_usage_request():
             raise UsageLimitExceeded(
                 "Daily request limit reached. Please try again tomorrow."
             )
+        if usage["total_tokens"] >= TOKEN_LIMIT:
+            raise UsageLimitExceeded(
+                "Daily token limit reached. Please try again tomorrow."
+            )
         if (
             usage["total_tokens"] + usage["reserved_completion_tokens"]
             + reservation > TOKEN_LIMIT
