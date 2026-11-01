@@ -2,7 +2,7 @@
 
 Development branch: `feature/universal-device-control`
 
-## Current stage: pairing, owner dashboard, per-device grants, Windows bootstrap, and a disabled-by-default approved command-relay foundation implemented; Android agent and constrained execution pending
+## Current stage: website device management, gated Windows command execution, lease recovery/cancellation, and Android pairing/foreground permission-sync client implemented; Android remote execution and physical-device testing pending
 
 The additive schema is created by `init_db()` and documented in `schema.sql`. It defines:
 
@@ -26,7 +26,7 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |
 | GET | `/api/devices/{device_id}/commands` | Owner views recent operation requests and their approval/execution status |
 | POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
-| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |
+| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |\n| POST | `/api/devices/{device_id}/commands/{command_id}/cancel` | Owner cancels an unclaimed pending/queued request; claimed operations cannot be forcibly stopped |
 | POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |
 | POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
 | GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
@@ -42,13 +42,13 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 4. Device tokens are high-entropy random values, shown once, and revocable by the owner.
 5. Agent endpoints accept only the device's bearer token; never accept browser session cookies as agent identity.
 6. Pairing-code claims are limited to 10 attempts per trusted client IP in a 10-minute window. Heartbeats are throttled atomically per device to one accepted request per 10 seconds.
-7. Never expose arbitrary shell execution, executable paths, or unauthenticated remote-control actions. The structured command relay is disabled unless `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` is explicitly configured.
+7. Never expose arbitrary shell execution, executable paths, or unauthenticated remote-control actions. The relay and executor are separately gated by server flags, with an additional local Windows opt-in.
 8. Every operation request enters `pending_approval`; a separate same-origin owner approval moves it to the queue. Capability grants are rechecked at approval and device claim. Requests expire after 120 seconds.
-9. The current agent does not execute claimed operations; the claim response explicitly reports `execution_enabled: false`. Production rollout remains blocked until a constrained executor, agent-side validation, device E2E tests, and security review pass.
+9. Windows execution is limited to a constrained local executor and requires three independent opt-ins: `JARVIS_ENABLE_REMOTE_EXECUTION=true` on the Windows device, `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true`, and `JARVIS_DEVICE_EXECUTOR_ENABLED=true` on the server. All default to false. Android currently pairs and syncs permissions only; it does not poll or execute remote commands. Production rollout remains blocked until physical-device E2E tests and security review pass.
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has secure pairing/heartbeat bootstrap using Windows Credential Manager, synchronizes its own capability grants, and includes a gated command poll/execute/ack path backed by a constrained local executor. Remote execution requires three separate opt-ins and remains disabled by default. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The remaining Windows milestones are claim/lease recovery, cancellation, and real-device security testing. The Android native agent and physical Windows/Android end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has secure pairing/heartbeat bootstrap using Windows Credential Manager, synchronizes its own capability grants, and includes a gated command poll/execute/ack path backed by a constrained local executor. Remote execution requires three separate opt-ins and remains disabled by default. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The Windows claim-lease recovery and owner cancellation milestones are implemented. Physical Windows/Android end-to-end tests remain pending. Android native pairing and foreground heartbeat/permission sync are now integrated; Android remote command polling/execution and background-agent lifecycle remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
 
 
 ## Progress snapshot (2026-11-01)
@@ -56,12 +56,12 @@ The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboar
 | Workstream | Status | Implemented |
 | --- | --- | --- |
 | Windows device agent | In progress | Secure pairing, Credential Manager token storage, throttled heartbeat, permission sync, opt-in command polling, and constrained local executor for status/list/three fixed app launches; remote execution remains off by default pending device tests |
-| Android device agent | Pending | Existing native project has not yet been safely integrated into this branch |
+| Android device agent | In progress | Native Kotlin pairing UI, AES-GCM token encryption with Android Keystore, and foreground-only 60-second heartbeat/permission sync; no Android remote execution yet |
 | Website paired-device management | Initial implementation complete | Pairing code, paired-device list/status, revoke, per-device permission controls |
-| Permission-based remote operations | Server workflow foundation complete | Allowlist validation, persisted grants, separate owner approval, 120-second expiry, bearer-authenticated claim/ack APIs; actual execution remains disabled |
+| Permission-based remote operations | In progress | Allowlist validation, persisted grants, separate owner approval, 120-second expiry, 90-second claim leases, stale-claim failure recovery, owner cancellation, and constrained Windows executor; remote execution remains default-off |
 | Real-device end-to-end testing | Pending | No physical Windows/Android device test completed |
 
-The initial pairing/heartbeat milestone was CI-verified. The command-relay code and tests passed CI on commit `4ce71e13b7a5d290f2629fc68cf212c679d096e0`; the latest documentation-only commit is also running the same workflow. Do not merge to `main` or deploy production until remote-operation security review and real-device tests pass.
+The pairing/heartbeat, Windows lease recovery/cancellation, and server-side module tests passed GitHub Actions on commit `ec997d268475ca58c98a8846b901ee995c6a0b88`. Android APK build validation is running on the latest native app commits; do not treat the APK as verified until its build workflow passes. Do not merge to `main` or deploy production until remote-operation security review and real-device tests pass.
 
 
 ### Latest incremental change
@@ -81,7 +81,7 @@ The initial pairing/heartbeat milestone was CI-verified. The command-relay code 
 - Owner requests are validated with `validate_operation()` against the target platform allowlist and current device grant. Arbitrary shell commands and extra arguments are rejected.
 - Every request starts as `pending_approval`; a separate authenticated same-origin owner action approves it. Approval checks expiry, device ownership/revocation, and the current capability grant again.
 - Agent claim and acknowledgement routes require the paired device bearer token. Claim rechecks the current capability grant and atomically transitions a queued command to `claimed`; stale or revoked grants are cancelled.
-- The relay endpoints are feature-flagged and remain disabled by default (`JARVIS_DEVICE_COMMAND_RELAY_ENABLED` defaults to false). The Windows agent now contains an opt-in poll/execute/ack loop, but all remote execution remains off by default. It requires the local `JARVIS_ENABLE_REMOTE_EXECUTION=true` plus both server flags `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`. The local executor only supports device status, listing the fixed app allowlist, and launching the three fixed System32 apps; all other actions fail closed.
+- The relay endpoints are feature-flagged and remain disabled by default (`JARVIS_DEVICE_COMMAND_RELAY_ENABLED` and `JARVIS_DEVICE_EXECUTOR_ENABLED` default to false). The Windows agent now contains an opt-in poll/execute/ack loop, but all remote execution remains off by default. It requires the local `JARVIS_ENABLE_REMOTE_EXECUTION=true` plus both server flags `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`. The local executor only supports device status, listing the fixed app allowlist, and launching the three fixed System32 apps; all other actions fail closed.
 - Added route tests for allowlist validation, missing grants, explicit approval, and the default-off relay, plus SQLite schema tests for allowed command states.
 
 
@@ -98,13 +98,13 @@ The command relay and Windows agent protocol are implemented behind three indepe
 
 ### Latest verification
 
-- Windows agent protocol tests cover local opt-in, server opt-in, expiry rejection, capability refresh, safe execution, and acknowledgement.
-- The full GitHub Actions workflow passed on `20cc14bae745b8c60a8cad9dab6027ad6692f134`.
+- Windows agent protocol tests cover local opt-in, server opt-in, command expiry, lease expiry, capability refresh, safe execution, and acknowledgement.
+- Full server/frontend/browser/Turso CI passed on `ec997d268475ca58c98a8846b901ee995c6a0b88`.
 - Physical Windows/Android end-to-end tests have not yet been performed. Keep all three execution flags disabled until a real Windows device test and security review are complete.
 
-- Added a per-device Operations panel to the website. For Windows, it exposes only `device.status`, `apps.list`, and `apps.launch` (with a fixed Notepad/Calculator/Paint app selector), and only when the corresponding capability is granted. Each request is listed with its status and requires a separate Approve action before it can be claimed. Android currently shows an integration-pending note.
+- Added a per-device Operations panel to the website. For Windows, it exposes only `device.status`, `apps.list`, and `apps.launch` (with a fixed Notepad/Calculator/Paint app selector), and only when the corresponding capability is granted. Each request is listed with its status and requires a separate Approve action before it can be claimed. Unclaimed requests can also be cancelled.
 
-- Website Operations panel now allows the owner to request `device.status`, `apps.list`, or an allowlisted `apps.launch` on Windows, review recent command status, and explicitly approve a pending request. Server-side `GET /api/devices/{device_id}/commands` returns the owner's recent command history. The interface shows Android as pending native-agent integration.
+- Website Operations panel now allows the owner to request `device.status`, `apps.list`, or an allowlisted `apps.launch` on Windows, review recent command status, and explicitly approve a pending request. Server-side `GET /api/devices/{device_id}/commands` returns the owner's recent command history. The Android native app now has a separate pairing and agent-status overlay.
 
 
 ## Command lease recovery and cancellation
@@ -118,3 +118,13 @@ The command relay and Windows agent protocol are implemented behind three indepe
 - Tests cover lease schema persistence, stale lease recovery, Windows-side lease rejection, owner cancellation, and rejection of cancellation after claim.
 
 This improves stuck-command recovery and avoids unsafe automatic retries. It does not replace physical-device tests or a security review. Keep all three remote-execution feature switches off until those checks are complete.
+
+
+## Android native agent (development branch)
+
+- Integrated the Kotlin/Compose Android client without merging the diverged `android-native-app` branch.
+- Removed the hardcoded production Render URL. The default debug backend is the Android emulator's local Flask host (`http://10.0.2.2:5000`); an explicit HTTPS development host can be supplied with `-PjarvisBaseUrl=...`. HTTP cleartext is enabled only in the debug manifest.
+- Added an 8-digit pairing dialog that calls the existing Android pairing endpoint.
+- Device bearer token is encrypted with AES-GCM using a non-exportable Android Keystore key; token values are never logged.
+- While the app is foregrounded, the agent sends a 60-second heartbeat and synchronizes only its own capability grants. It stops polling when the Activity pauses.
+- Android remote command polling, local operation execution, persistent background service, and physical-device tests remain pending. Android permissions currently default off.
