@@ -2628,7 +2628,7 @@ def _device_from_bearer():
     token_hash = _device_secret_hash("device-token", token)
     return get_db().execute(
         """
-        SELECT device_id, owner_id, platform, session_type, session_expires_at, is_owner_device
+        SELECT device_id, owner_id, platform
         FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
           AND (session_expires_at IS NULL OR session_expires_at > ?)
