@@ -74,6 +74,11 @@ def parse_reminder_command(message):
         " ", title, flags=re.IGNORECASE,
     )
     title = _BOILERPLATE_RE.sub(" ", title)
+    # Python's word-boundary tokenization is ASCII-oriented for these Tamil
+    # words, so remove Tamil command scaffolding explicitly.
+    for phrase in ("இன்னும்", "எனக்கு", "நினைவூட்டு", "நினைவூட்டல்",
+                   "நினைவுபடுத்து", "கொடு", "கொடுங்கள்"):
+        title = title.replace(phrase, " ")
     title = re.sub(r"[,:;.!?]+", " ", title)
     title = re.sub(r"\s+", " ", title).strip(" -")
     if not title:
