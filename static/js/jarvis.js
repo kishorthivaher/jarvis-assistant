@@ -1,199 +1,159 @@
-// ELEMENTS
+'use strict';
 
-const chat = document.getElementById('chat');
-const input = document.getElementById('message');
-const form = document.getElementById('form');
-const send = document.getElementById('send');
-
-const voiceButton = document.getElementById('voice');
-const stopVoiceButton = document.getElementById('stopVoice');
-const logoutButton = document.getElementById('logout');
+const byId = id => document.getElementById(id);
+const chat = byId('chat');
+const input = byId('message');
+const form = byId('form');
+const send = byId('send');
+const voiceButton = byId('voice');
+const stopVoiceButton = byId('stopVoice');
+const logoutButton = byId('logout');
+const voiceStage = byId('voiceStage');
+const voiceState = byId('voiceState');
+const toast = byId('toast');
 
 let recognition = null;
 let isListening = false;
+let historyMessages = [];
+let toastHandle = null;
 
-
-// SESSION EXPIRED HANDLER
+function showToast(message) {
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.add('show');
+  window.clearTimeout(toastHandle);
+  toastHandle = window.setTimeout(() => toast.classList.remove('show'), 3200);
+}
 
 function goToLogin() {
-
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-  }
-
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   window.location.replace('/login');
-
 }
 
+function formatNumber(value) {
+  const number = Number(value);
+  return (Number.isFinite(number) ? Math.max(0, number) : 0).toLocaleString('en-IN');
+}
 
-// LOGOUT
+function setVoiceState(state, active = false) {
+  if (voiceState) voiceState.textContent = state;
+  if (voiceStage) voiceStage.classList.toggle('active', active);
+}
 
-logoutButton.addEventListener('click', async () => {
+function addMessage(text, who) {
+  const element = document.createElement('div');
+  element.className = 'msg ' + who;
+  element.textContent = text;
 
-  if (!confirm('Boss, JARVIS-la irundhu logout pannalama?')) {
+  if (who === 'bot' && text.startsWith('Website: https://')) {
+    const url = text.slice(9).trim();
+    element.textContent = 'Website: ';
+    const link = document.createElement('a');
+    link.href = url;
+    link.textContent = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    element.appendChild(link);
+  }
+
+  chat.appendChild(element);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function renderMessages(messages) {
+  chat.replaceChildren();
+  if (!messages.length) {
+    addMessage('Vanakkam Boss! Naan JARVIS. Sollunga, enna help venum?', 'bot');
     return;
   }
-
-  logoutButton.disabled = true;
-  logoutButton.textContent = 'Logging out...';
-
-  try {
-
-    const response = await fetch('/auth/logout', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      cache: 'no-store'
-    });
-
-    if (response.status === 401) {
-      goToLogin();
-      return;
+  messages.forEach(item => {
+    if (item && typeof item.content === 'string' &&
+        (item.role === 'user' || item.role === 'assistant')) {
+      addMessage(item.content, item.role === 'user' ? 'user' : 'bot');
     }
-
-    if (!response.ok) {
-      throw new Error('Logout failed');
-    }
-
-    goToLogin();
-
-  } catch (error) {
-
-    console.error('Logout error:', error);
-
-    logoutButton.disabled = false;
-    logoutButton.textContent = 'Logout ↗';
-
-    alert('Logout failed. Please try again.');
-
-  }
-
-});
-
-
-// NUMBER FORMAT
-
-function formatNumber(number) {
-  const value = Number(number);
-  return (Number.isFinite(value) ? Math.max(0, value) : 0)
-    .toLocaleString('en-IN');
+  });
 }
 
+function speakReply(text) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = 'ta-IN';
+  speech.rate = 1;
+  speech.pitch = 1;
+  speech.volume = 1;
+  const voices = window.speechSynthesis.getVoices();
+  const tamilVoice = voices.find(voice => voice.lang.toLowerCase().startsWith('ta'));
+  if (tamilVoice) speech.voice = tamilVoice;
+  speech.onstart = () => setVoiceState('JARVIS SPEAKING', true);
+  speech.onend = () => setVoiceState('JARVIS STANDING BY', false);
+  speech.onerror = () => setVoiceState('JARVIS STANDING BY', false);
+  window.speechSynthesis.speak(speech);
+}
 
-// UPDATE USAGE DASHBOARD
+async function apiFetch(url, options = {}) {
+  const response = await fetch(url, {cache: 'no-store', ...options});
+  if (response.status === 401 || response.redirected) {
+    goToLogin();
+    throw new Error('Session expired');
+  }
+  return response;
+}
 
 function updateDashboard(data) {
-
   if (!data) return;
+  const requests = Number(data.requests) || 0;
+  const requestLimit = Number(data.request_limit) || 0;
+  const totalTokens = Number(data.total_tokens) || 0;
+  const tokenLimit = Number(data.token_limit) || 0;
+  const promptTokens = Number(data.prompt_tokens) || 0;
+  const completionTokens = Number(data.completion_tokens) || 0;
+  const remainingRequests = Number(data.remaining_requests) || 0;
+  const remainingTokens = Number(data.remaining_tokens) || 0;
+  const percentage = Math.max(0, Number(data.token_percentage) || 0);
+  const safePercent = Math.min(100, percentage);
 
-  document.getElementById('requests').textContent =
-    formatNumber(data.requests) + ' / ' +
-    formatNumber(data.request_limit);
+  byId('requests').textContent = formatNumber(requests) + ' / ' + formatNumber(requestLimit);
+  byId('tokens').textContent = formatNumber(totalTokens) + ' / ' + formatNumber(tokenLimit);
+  byId('remainingRequests').textContent = formatNumber(remainingRequests);
+  byId('remainingTokens').textContent = formatNumber(remainingTokens);
+  byId('promptTokens').textContent = formatNumber(promptTokens);
+  byId('completionTokens').textContent = formatNumber(completionTokens);
+  byId('percentage').textContent = percentage.toFixed(2) + '%';
+  byId('usageRing').style.background =
+    'conic-gradient(var(--accent) ' + (safePercent * 3.6) + 'deg, var(--line) 0deg)';
+  byId('usageDate').textContent = 'DATE: ' + (data.date || 'TODAY');
 
-  document.getElementById('tokens').textContent =
-    formatNumber(data.total_tokens) + ' / ' +
-    formatNumber(data.token_limit);
-
-  document.getElementById('remainingRequests').textContent =
-    formatNumber(data.remaining_requests);
-
-  document.getElementById('remainingTokens').textContent =
-    formatNumber(data.remaining_tokens);
-
-  document.getElementById('promptTokens').textContent =
-    formatNumber(data.prompt_tokens);
-
-  document.getElementById('completionTokens').textContent =
-    formatNumber(data.completion_tokens);
-
-  const rawPercentage = Number(data.token_percentage);
-  const percentage = Number.isFinite(rawPercentage)
-    ? Math.max(0, rawPercentage)
-    : 0;
-
-  document.getElementById('percentage').textContent =
-    percentage.toFixed(2) + '%';
-
-  document.getElementById('progress').style.width =
-    Math.min(100, percentage) + '%';
-
-  document.getElementById('usageDate').textContent =
-    'Date: ' + (data.date || 'Today') +
-    ' | Updated on page load and after each chat';
-
+  byId('analyticsRequests').textContent = formatNumber(requests);
+  byId('analyticsRequestLimit').textContent = 'of ' + formatNumber(requestLimit) + ' daily';
+  byId('analyticsTokens').textContent = formatNumber(totalTokens);
+  byId('analyticsTokenLimit').textContent = 'of ' + formatNumber(tokenLimit) + ' daily';
+  byId('analyticsPrompt').textContent = formatNumber(promptTokens);
+  byId('analyticsCompletion').textContent = formatNumber(completionTokens);
+  byId('analyticsPercent').textContent = percentage.toFixed(2) + '%';
+  byId('analyticsBar').style.width = safePercent + '%';
+  byId('analyticsDate').textContent = data.date || 'TODAY';
 }
-
-
-// FETCH USAGE
 
 async function loadUsage() {
-
   try {
-
-    const response = await fetch('/usage', {
-      cache: 'no-store'
-    });
-
-    if (response.status === 401 || response.redirected) {
-      goToLogin();
-      return;
-    }
-
-    if (!response.ok) return;
-
-    const data = await response.json();
-
-    updateDashboard(data);
-
+    const response = await apiFetch('/usage');
+    if (!response.ok) throw new Error('Usage unavailable');
+    updateDashboard(await response.json());
   } catch (error) {
-
     console.error('Usage loading error:', error);
-
   }
-
 }
 
-
-// LOAD SHARED CONVERSATION HISTORY
-
 async function loadHistory() {
-  // Prevent a new message racing with history restoration.
   send.disabled = true;
-
   try {
-    const response = await fetch('/history', {
-      cache: 'no-store'
-    });
-
-    if (response.status === 401 || response.redirected) {
-      goToLogin();
-      return;
-    }
-
-    if (!response.ok) {
-      throw new Error('Conversation history unavailable');
-    }
-
+    const response = await apiFetch('/history');
+    if (!response.ok) throw new Error('History unavailable');
     const data = await response.json();
-    const messages = Array.isArray(data.messages) ? data.messages : [];
-
-    if (messages.length > 0) {
-      chat.replaceChildren();
-
-      messages.forEach(item => {
-        if (
-          item &&
-          typeof item.content === 'string' &&
-          (item.role === 'user' || item.role === 'assistant')
-        ) {
-          addMessage(
-            item.content,
-            item.role === 'user' ? 'user' : 'bot'
-          );
-        }
-      });
-    }
+    historyMessages = Array.isArray(data.messages) ? data.messages : [];
+    renderMessages(historyMessages);
+    renderHistoryList(historyMessages);
   } catch (error) {
     console.error('History loading error:', error);
   } finally {
@@ -201,356 +161,379 @@ async function loadHistory() {
   }
 }
 
-
-// CHAT MESSAGES
-
-function addMessage(text, who) {
-
-  const el = document.createElement('div');
-
-  el.className = 'msg ' + who;
-
-  el.textContent = text;
-
-  if (who === 'bot' && text.startsWith('Website: https://')) {
-
-    const url = text.slice(9).trim();
-
-    el.textContent = 'Website: ';
-
-    const a = document.createElement('a');
-
-    a.href = url;
-    a.textContent = url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-
-    el.appendChild(a);
-
-  }
-
-  chat.appendChild(el);
-
-  chat.scrollTop = chat.scrollHeight;
-
-}
-
-
-// JARVIS VOICE REPLY
-
-function speakReply(text) {
-
-  if (!('speechSynthesis' in window)) {
+function renderHistoryList(messages) {
+  const list = byId('historyList');
+  const query = (byId('historySearch').value || '').trim().toLowerCase();
+  const filtered = messages.filter(item =>
+    item && typeof item.content === 'string' &&
+    (!query || item.content.toLowerCase().includes(query) ||
+      String(item.role).toLowerCase().includes(query))
+  );
+  byId('historyCount').textContent = filtered.length + ' MESSAGES';
+  list.replaceChildren();
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = query ? 'No matching messages found.' : 'No conversation history yet.';
+    list.appendChild(empty);
     return;
   }
-
-  window.speechSynthesis.cancel();
-
-  const speech = new SpeechSynthesisUtterance(text);
-
-  speech.lang = 'ta-IN';
-  speech.rate = 1;
-  speech.pitch = 1;
-  speech.volume = 1;
-
-  const voices = window.speechSynthesis.getVoices();
-
-  const tamilVoice = voices.find(voice =>
-    voice.lang.toLowerCase().startsWith('ta')
-  );
-
-  if (tamilVoice) {
-    speech.voice = tamilVoice;
-  }
-
-  window.speechSynthesis.speak(speech);
-
+  filtered.slice().reverse().forEach(item => {
+    const row = document.createElement('article');
+    row.className = 'history-item';
+    const role = document.createElement('div');
+    role.className = 'history-role' + (item.role === 'user' ? ' user-role' : '');
+    role.textContent = item.role === 'user' ? 'YOU' : 'JARVIS';
+    const content = document.createElement('div');
+    content.className = 'history-content';
+    content.textContent = item.content;
+    row.append(role, content);
+    list.appendChild(row);
+  });
 }
 
+async function loadProviders() {
+  try {
+    const response = await apiFetch('/api/dashboard/providers');
+    if (!response.ok) throw new Error('Provider status unavailable');
+    const data = await response.json();
+    byId('activeProvider').textContent = data.active_provider || 'Unavailable';
+    byId('sidebarProvider').textContent = data.active_provider || 'Unavailable';
+    const active = data.active_provider && data.active_provider !== 'Unavailable';
+    byId('sidebarProviderDot').classList.toggle('offline', !active);
 
-// SEND MESSAGE TO GROQ
+    const list = byId('providerList');
+    list.replaceChildren();
+    (Array.isArray(data.providers) ? data.providers : []).forEach(provider => {
+      const row = document.createElement('div');
+      row.className = 'provider-row';
+      const details = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'provider-name';
+      name.textContent = provider.name || 'AI provider';
+      const role = document.createElement('div');
+      role.className = 'provider-role';
+      role.textContent = provider.role || '';
+      details.append(name, role);
+      const status = document.createElement('span');
+      status.className = 'provider-status' + (provider.configured ? '' : ' offline');
+      status.textContent = provider.configured ? 'CONFIGURED' : 'NOT SET';
+      row.append(details, status);
+      list.appendChild(row);
+    });
+  } catch (error) {
+    byId('activeProvider').textContent = 'Unavailable';
+    byId('sidebarProvider').textContent = 'Unavailable';
+    byId('sidebarProviderDot').classList.add('offline');
+    byId('providerList').textContent = 'Provider status could not be loaded.';
+    console.error('Provider status error:', error);
+  }
+}
+
+async function loadMemories() {
+  const list = byId('memoryList');
+  list.innerHTML = '<div class="empty-state">Loading saved memories…</div>';
+  try {
+    const response = await apiFetch('/api/dashboard/memories');
+    if (!response.ok) throw new Error('Memory list unavailable');
+    const data = await response.json();
+    const memories = Array.isArray(data.memories) ? data.memories : [];
+    byId('memoryCount').textContent = memories.length + ' MEMORIES';
+    list.replaceChildren();
+    if (!memories.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No saved memories yet. Add the first one above.';
+      list.appendChild(empty);
+      return;
+    }
+    memories.forEach(memory => {
+      const row = document.createElement('article');
+      row.className = 'memory-item';
+      const copy = document.createElement('div');
+      copy.className = 'memory-copy';
+      const key = document.createElement('div');
+      key.className = 'memory-key';
+      key.textContent = memory.key;
+      const value = document.createElement('div');
+      value.className = 'memory-value';
+      value.textContent = memory.value;
+      copy.append(key, value);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'delete-memory';
+      remove.textContent = 'Delete';
+      remove.addEventListener('click', () => deleteMemory(memory.key));
+      row.append(copy, remove);
+      list.appendChild(row);
+    });
+  } catch (error) {
+    list.innerHTML = '<div class="empty-state">Could not load saved memories.</div>';
+    console.error('Memory loading error:', error);
+  }
+}
+
+async function saveMemory(event) {
+  event.preventDefault();
+  const key = byId('memoryKey').value.trim();
+  const value = byId('memoryValue').value.trim();
+  if (!key || !value) return;
+  try {
+    const response = await apiFetch('/api/dashboard/memories', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({key, value})
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'Save failed');
+    byId('memoryForm').reset();
+    showToast('Memory saved successfully.');
+    loadMemories();
+  } catch (error) {
+    showToast(error.message || 'Memory could not be saved.');
+  }
+}
+
+async function deleteMemory(key) {
+  if (!window.confirm('Delete the memory "' + key + '"? This cannot be undone.')) return;
+  try {
+    const response = await apiFetch('/api/dashboard/memories', {
+      method: 'DELETE',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({key})
+    });
+    const data = await response.json();
+    if (!response.ok || !data.deleted) throw new Error(data.error || 'Delete failed');
+    showToast('Selected memory deleted.');
+    loadMemories();
+  } catch (error) {
+    showToast(error.message || 'Memory could not be deleted.');
+  }
+}
 
 async function sendMessage(text) {
-
   text = (text || '').trim();
-
   if (!text || send.disabled) return;
-
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-  }
-
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   addMessage(text, 'user');
-
   input.value = '';
-
   send.disabled = true;
-
+  setVoiceState('JARVIS PROCESSING', true);
   try {
-
-    const response = await fetch('/chat', {
-
+    const response = await apiFetch('/chat', {
       method: 'POST',
-
-      headers: {
-        'Content-Type': 'application/json'
-      },
-
-      body: JSON.stringify({
-        message: text
-      })
-
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message: text})
     });
-
-    if (response.status === 401 || response.redirected) {
-      goToLogin();
-      return;
-    }
-
     let data = {};
-
-    try {
-      data = await response.json();
-    } catch (_parseError) {
-      // A proxy or server may return a non-JSON error page.
-    }
-
+    try { data = await response.json(); } catch (_error) {}
     if (!response.ok) {
-      const serverMessage =
-        typeof data.reply === 'string' && data.reply.trim()
-          ? data.reply
-          : typeof data.error === 'string' && data.error.trim()
-            ? data.error
-            : 'Server error (' + response.status + '). Please try again.';
-
-      addMessage(serverMessage, 'bot');
-
-      if (response.status === 429) {
-        loadUsage();
-      }
-
+      const message = data.reply || data.error || 'Server error (' + response.status + ').';
+      addMessage(message, 'bot');
+      if (response.status === 429) loadUsage();
       return;
     }
-
-    const reply =
-      typeof data.reply === 'string' && data.reply.trim()
-        ? data.reply
-        : 'Sorry Boss, response varala.';
-
+    const reply = typeof data.reply === 'string' && data.reply.trim()
+      ? data.reply : 'Sorry Boss, response varala.';
     addMessage(reply, 'bot');
-
     speakReply(reply);
-
-    if (data.usage) {
-      updateDashboard(data.usage);
-    } else {
-      loadUsage();
-    }
-
+    if (data.usage) updateDashboard(data.usage);
+    else loadUsage();
+    loadHistoryForPanel();
   } catch (error) {
-
-    addMessage(
-      'Boss, connection issue. Konjam neram kazhichu try pannunga.',
-      'bot'
-    );
-
+    if (error.message !== 'Session expired') {
+      addMessage('Boss, connection issue. Konjam neram kazhichu try pannunga.', 'bot');
+    }
     console.error('Chat error:', error);
-
   } finally {
-
     send.disabled = false;
-
     input.focus();
-
+    if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+      setVoiceState('JARVIS STANDING BY', false);
+    }
   }
-
 }
 
+async function loadHistoryForPanel() {
+  try {
+    const response = await apiFetch('/history');
+    if (!response.ok) return;
+    const data = await response.json();
+    historyMessages = Array.isArray(data.messages) ? data.messages : [];
+    renderHistoryList(historyMessages);
+  } catch (error) {
+    console.error('History refresh error:', error);
+  }
+}
 
-// TEXT MESSAGE FORM
+function setTheme(theme) {
+  const selected = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = selected;
+  try { localStorage.setItem('jarvis-theme', selected); } catch (_error) {}
+  const symbol = selected === 'dark' ? '☼' : '☾';
+  byId('themeToggle').textContent = symbol;
+  byId('mobileThemeToggle').textContent = symbol;
+}
+
+function toggleTheme() {
+  setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+}
+
+function showView(name) {
+  const allowed = ['assistant', 'history', 'memory', 'usage'];
+  if (!allowed.includes(name)) return;
+  document.querySelectorAll('.view-panel').forEach(panel => {
+    panel.classList.toggle('active', panel.id === 'view-' + name);
+  });
+  document.querySelectorAll('.nav-item').forEach(button => {
+    button.classList.toggle('active', button.dataset.view === name);
+  });
+  const titles = {
+    assistant: ['Good to see you, Boss.', 'Your intelligence system is ready when you are.'],
+    history: ['Chat history.', 'Find a moment from your recent conversations.'],
+    memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
+    usage: ['System analytics.', 'A clear view of today’s AI usage.']
+  };
+  byId('pageTitle').textContent = titles[name][0];
+  byId('pageSubtitle').textContent = titles[name][1];
+  if (name === 'memory') loadMemories();
+  if (name === 'history') renderHistoryList(historyMessages);
+  if (name === 'usage') loadUsage();
+  byId('sidebar').classList.remove('open');
+  byId('mobileScrim').classList.remove('show');
+}
+
+document.querySelectorAll('.nav-item').forEach(button => {
+  button.addEventListener('click', () => showView(button.dataset.view));
+});
+
+byId('themeToggle').addEventListener('click', toggleTheme);
+byId('mobileThemeToggle').addEventListener('click', toggleTheme);
+byId('menuToggle').addEventListener('click', () => {
+  byId('sidebar').classList.toggle('open');
+  byId('mobileScrim').classList.toggle('show');
+});
+byId('mobileScrim').addEventListener('click', () => {
+  byId('sidebar').classList.remove('open');
+  byId('mobileScrim').classList.remove('show');
+});
+byId('historySearch').addEventListener('input', () => renderHistoryList(historyMessages));
+byId('memoryForm').addEventListener('submit', saveMemory);
 
 form.addEventListener('submit', event => {
-
   event.preventDefault();
-
   sendMessage(input.value);
-
 });
-
-
-// QUICK BUTTONS
-
 document.querySelectorAll('[data-msg]').forEach(button => {
-
-  button.addEventListener('click', () => {
-
-    sendMessage(button.dataset.msg);
-
-  });
-
+  button.addEventListener('click', () => sendMessage(button.dataset.msg));
 });
 
+logoutButton.addEventListener('click', async () => {
+  if (!window.confirm('Boss, JARVIS-la irundhu logout pannalama?')) return;
+  logoutButton.disabled = true;
+  logoutButton.textContent = 'Signing out…';
+  try {
+    const response = await fetch('/auth/logout', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      cache: 'no-store'
+    });
+    if (response.status === 401) { goToLogin(); return; }
+    if (!response.ok) throw new Error('Logout failed');
+    goToLogin();
+  } catch (error) {
+    logoutButton.disabled = false;
+    logoutButton.textContent = 'Sign out ↗';
+    showToast('Logout failed. Please try again.');
+    console.error('Logout error:', error);
+  }
+});
 
-// VOICE RECOGNITION
-
-const SpeechRecognition =
-  window.SpeechRecognition ||
-  window.webkitSpeechRecognition;
-
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SpeechRecognition) {
-
   recognition = new SpeechRecognition();
-
   recognition.lang = 'ta-IN';
-
   recognition.interimResults = false;
-
   recognition.continuous = false;
-
   recognition.onstart = () => {
-
     isListening = true;
-
-    voiceButton.textContent = '🔴 Listening...';
-
+    voiceButton.textContent = '● Listening…';
     voiceButton.classList.add('listening');
-
+    setVoiceState('LISTENING TO BOSS', true);
   };
-
   recognition.onresult = event => {
-
-    const transcript = event && event.results &&
-      event.results[0] && event.results[0][0] &&
-      event.results[0][0].transcript;
-
+    const transcript = event && event.results && event.results[0] &&
+      event.results[0][0] && event.results[0][0].transcript;
     if (typeof transcript !== 'string' || !transcript.trim()) {
-      addMessage(
-        'Voice not clear. Mic pakkathula clear-ah pesi try pannunga.',
-        'bot'
-      );
+      addMessage('Voice not clear. Mic pakkathula clear-ah pesi try pannunga.', 'bot');
       return;
     }
-
     input.value = transcript;
-
     sendMessage(transcript);
-
   };
-
   recognition.onerror = event => {
-
-    const errorCode = event && event.error
-      ? event.error
-      : 'unknown';
-
-    const errorMessages = {
+    const code = event && event.error ? event.error : 'unknown';
+    const messages = {
       'not-allowed': 'Microphone permission denied. Browser site settings-la microphone allow pannunga.',
-      'service-not-allowed': 'Voice service blocked. Browser permissions and network check pannunga.',
-      'audio-capture': 'Microphone detect aagala. Microphone connect pannirukkingala check pannunga.',
+      'service-not-allowed': 'Voice service blocked. Check browser permissions and network.',
+      'audio-capture': 'Microphone detect aagala. Check your microphone.',
       'no-speech': 'Voice detect aagala. Mic pakkathula clear-ah pesi try pannunga.',
-      'network': 'Voice recognition-ku network problem. Internet check pannitu try pannunga.',
+      'network': 'Voice recognition network problem. Internet check pannunga.',
       'aborted': 'Voice listening stopped.',
       'language-not-supported': 'Tamil voice recognition indha browser-la support aagala.'
     };
-
-    const message = errorMessages[errorCode] ||
-      'Voice recognition failed (' + errorCode + '). Please try again.';
-
-    if (errorCode !== 'aborted') {
-      addMessage(message, 'bot');
-    }
-
+    if (code !== 'aborted') addMessage(messages[code] || 'Voice recognition failed (' + code + ').', 'bot');
   };
-
   recognition.onend = () => {
-
     isListening = false;
-
-    voiceButton.textContent = '🎙 Voice';
-
+    voiceButton.textContent = '◉ Voice input';
     voiceButton.classList.remove('listening');
-
+    if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+      setVoiceState('JARVIS STANDING BY', false);
+    }
   };
-
   voiceButton.addEventListener('click', () => {
-
     if (isListening) {
-
-      try {
-        recognition.stop();
-      } catch (error) {
-        console.error('Voice stop error:', error);
+      try { recognition.stop(); } catch (error) {
         isListening = false;
-        voiceButton.textContent = '🎙 Voice';
+        voiceButton.textContent = '◉ Voice input';
         voiceButton.classList.remove('listening');
+        setVoiceState('JARVIS STANDING BY', false);
       }
-
       return;
-
     }
-
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-
-    try {
-
-      recognition.start();
-
-    } catch (error) {
-
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    try { recognition.start(); } catch (error) {
       isListening = false;
-      voiceButton.textContent = '🎙 Voice';
-      voiceButton.classList.remove('listening');
-      addMessage(
-        'Voice could not start. Check microphone permission and try again.',
-        'bot'
-      );
-      console.error('Voice start error:', error);
-
+      setVoiceState('JARVIS STANDING BY', false);
+      addMessage('Voice could not start. Check microphone permission and try again.', 'bot');
     }
-
   });
-
 } else {
-
   voiceButton.disabled = true;
-
-  voiceButton.textContent = 'Voice Not Supported';
-
-  voiceButton.title =
-    'Voice recognition is not supported in this browser';
-
+  voiceButton.textContent = 'Voice not supported';
+  voiceButton.title = 'Voice recognition is not supported in this browser';
 }
 
-
-// STOP SPEAKING BUTTON
-
 stopVoiceButton.addEventListener('click', () => {
-
-  if ('speechSynthesis' in window) {
-
-    window.speechSynthesis.cancel();
-
-  }
-
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   if (recognition && isListening) {
-
-    try {
-      recognition.stop();
-    } catch (error) {
-      console.error('Voice stop error:', error);
+    try { recognition.stop(); } catch (error) {
       isListening = false;
-      voiceButton.textContent = '🎙 Voice';
       voiceButton.classList.remove('listening');
     }
-
   }
-
+  setVoiceState('JARVIS STANDING BY', false);
 });
 
+byId('footerYear').textContent = new Date().getFullYear();
+byId('topDate').textContent = new Date().toLocaleDateString('en-IN', {
+  weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+}).toUpperCase();
 
-// INITIAL DASHBOARD AND CONVERSATION LOAD
-
+let savedTheme = 'dark';
+try { savedTheme = localStorage.getItem('jarvis-theme') || 'dark'; } catch (_error) {}
+setTheme(savedTheme);
 loadUsage();
 loadHistory();
+loadProviders();
