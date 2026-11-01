@@ -13,8 +13,8 @@ def main() -> int:
     model = (os.environ.get("GEMINI_MODEL") or "gemini-3.8-flash").strip()
 
     if not api_key:
-        print("FAIL: GEMINI_API_KEY GitHub Actions secret is not configured.")
-        return 2
+        print("SKIP: GEMINI_API_KEY GitHub Actions secret is not configured.")
+        return 0
     if not model:
         print("FAIL: GEMINI_MODEL is empty.")
         return 2
