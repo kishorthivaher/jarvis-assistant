@@ -22,21 +22,21 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; trusted-client-IP 10-attempt/10-minute limit |
 | GET | `/api/devices` | Authenticated owner lists active paired devices |
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
-| POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen |
+| POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen (10-second per-device throttle) |\n| GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |\n| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |\n| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |\n| POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |\n| POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
 | GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
 | PUT | `/api/devices/{device_id}/permissions` | Same-origin owner updates explicit per-device capability grants; defaults remain disabled |
 
 The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, revoke access, and manage per-device capability grants. The server persists grants in `jarvis_device_permissions`; all capabilities default to disabled. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.\n\n## Security requirements before enabling agents
 
-1. Pairing-code creation and device listing/revocation require the existing JARVIS server-side authenticated session.
+1. Pairing-code creation, command requests/approval, and device listing/revocation require the existing JARVIS server-side authenticated session.
 2. Pairing codes expire after five minutes and can be consumed once only.
 3. Pairing codes and device tokens are stored only as keyed hashes.
 4. Device tokens are high-entropy random values, shown once, and revocable by the owner.
 5. Agent endpoints accept only the device's bearer token; never accept browser session cookies as agent identity.
-6. Pairing-code claims are limited to 10 attempts per trusted client IP in a 10-minute window. Heartbeat rate limiting remains a pre-production requirement.
-7. Do not expose arbitrary shell execution, generic command queues, or unauthenticated remote-control actions.
-8. Destructive actions require a separate owner confirmation flow and an auditable record.
-9. Production rollout remains blocked until device-agent end-to-end tests, heartbeat rate limiting, and a security review pass.
+6. Pairing-code claims are limited to 10 attempts per trusted client IP in a 10-minute window. Heartbeats are throttled atomically per device to one accepted request per 10 seconds.
+7. Never expose arbitrary shell execution, executable paths, or unauthenticated remote-control actions. The structured command relay is disabled unless `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` is explicitly configured.
+8. Every operation request enters `pending_approval`; a separate same-origin owner approval moves it to the queue. Capability grants are rechecked at approval and device claim. Requests expire after 120 seconds.
+9. The current agent does not execute claimed operations; the claim response explicitly reports `execution_enabled: false`. Production rollout remains blocked until a constrained executor, agent-side validation, device E2E tests, and security review pass.
 
 ## Remaining work
 
@@ -65,3 +65,13 @@ Latest verified development commit before this snapshot: `192272b5ee4cc60af8f73a
 
 - Added `GET /api/device-agent/permissions`; it authenticates the device bearer token and returns only that device's platform-scoped grants, with ungranted actions defaulting to false.
 - Windows agent now syncs the permission snapshot after each successful heartbeat and explicitly reports that remote execution remains disabled.
+
+
+## Command relay foundation (2026-11-01)
+
+- Added `jarvis_device_commands` with explicit states, per-command expiry, owner approval timestamp, claim timestamp, and bounded result fields.
+- Owner requests are validated with `validate_operation()` against the target platform allowlist and current device grant. Arbitrary shell commands and extra arguments are rejected.
+- Every request starts as `pending_approval`; a separate authenticated same-origin owner action approves it. Approval checks expiry, device ownership/revocation, and the current capability grant again.
+- Agent claim and acknowledgement routes require the paired device bearer token. Claim rechecks the current capability grant and atomically transitions a queued command to `claimed`; stale or revoked grants are cancelled.
+- The relay endpoints are feature-flagged and remain disabled by default (`JARVIS_DEVICE_COMMAND_RELAY_ENABLED` defaults to false). The Windows agent still does not execute remote operations. Claimed payloads are not executable until a separately reviewed, constrained agent executor is implemented.
+- Added route tests for allowlist validation, missing grants, explicit approval, and the default-off relay, plus SQLite schema tests for allowed command states.
