@@ -206,6 +206,26 @@ test('Chromium restores only user and assistant conversation history', async () 
 });
 
 
+
+test('Flask + Chromium rejects invalid PIN and protects private routes', async () => {
+  const page = await browser.newPage();
+  await page.goto(`${backendUrl}/login`);
+
+  await page.locator('#loginPin').fill('123');
+  await page.getByRole('button', { name: 'UNLOCK JARVIS' }).click();
+  await page.getByText('Enter a valid 6-digit PIN.', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/login');
+
+  await page.locator('#loginPin').fill('000000');
+  await page.getByRole('button', { name: 'UNLOCK JARVIS' }).click();
+  await page.getByText('Incorrect PIN.', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/login');
+
+  await page.goto(`${backendUrl}/usage`);
+  await page.waitForURL(`${backendUrl}/login`);
+  await page.close();
+});
+
 test('Flask + Chromium completes real login, chat, history, and logout flow', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const pageErrors = [];
