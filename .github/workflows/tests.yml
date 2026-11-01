@@ -17,7 +17,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     environment: TURSO_TEST_DATABASE_URL
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -35,6 +35,15 @@ jobs:
       - name: Run frontend runtime smoke tests
         run: |
           node --test tests/frontend_smoke_test.cjs
+
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run Chromium browser tests
+        run: |
+          node --test tests/frontend_browser_test.cjs
 
       - name: Set up Python
         uses: actions/setup-python@v7
