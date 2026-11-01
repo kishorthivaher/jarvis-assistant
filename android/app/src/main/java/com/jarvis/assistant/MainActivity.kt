@@ -17,6 +17,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -200,6 +202,19 @@ private class PersistentCookieJar(context: android.content.Context) : CookieJar 
     }
 }
 
+private data class UsageStats(
+    val date: String,
+    val requests: Int,
+    val requestLimit: Int,
+    val remainingRequests: Int,
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val totalTokens: Int,
+    val tokenLimit: Int,
+    val remainingTokens: Int,
+    val percentage: Double
+)
+
 private class JarvisApi(context: android.content.Context) {
     private val cookieJar = PersistentCookieJar(context)
     private val client = OkHttpClient.Builder()
@@ -250,6 +265,22 @@ private class JarvisApi(context: android.content.Context) {
         }
     }
 
+    suspend fun usage(): UsageStats {
+        val result = request("/usage")
+        return UsageStats(
+            date = result.optString("date", "Today"),
+            requests = result.optInt("requests"),
+            requestLimit = result.optInt("request_limit"),
+            remainingRequests = result.optInt("remaining_requests"),
+            promptTokens = result.optInt("prompt_tokens"),
+            completionTokens = result.optInt("completion_tokens"),
+            totalTokens = result.optInt("total_tokens"),
+            tokenLimit = result.optInt("token_limit"),
+            remainingTokens = result.optInt("remaining_tokens"),
+            percentage = result.optDouble("token_percentage")
+        )
+    }
+
     suspend fun chat(message: String): String {
         val result = request("/chat", JSONObject().put("message", message))
         return result.optString("reply", "JARVIS could not return a reply.")
@@ -272,6 +303,7 @@ private fun JarvisApp() {
     var draft by remember { mutableStateOf("") }
     var listening by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<Pair<String, String>>() }
+    var usage by remember { mutableStateOf<UsageStats?>(null) }
 
     val tts = remember {
         TextToSpeech(context) { status ->
@@ -292,6 +324,13 @@ private fun JarvisApp() {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-reply")
     }
 
+    fun loadUsage() {
+        scope.launch {
+            try { usage = api.usage() }
+            catch (e: Exception) { error = e.message ?: "Usage information unavailable." }
+        }
+    }
+
     fun loadHistory() {
         scope.launch {
             try {
@@ -307,7 +346,7 @@ private fun JarvisApp() {
 
     LaunchedEffect(Unit) {
         authenticated = api.checkSession()
-        if (authenticated == true) loadHistory()
+        if (authenticated == true) { loadHistory(); loadUsage() }
     }
 
     fun sendMessage(value: String) {
@@ -322,6 +361,7 @@ private fun JarvisApp() {
                 val reply = api.chat(text)
                 messages.add("assistant" to reply)
                 speak(reply)
+                loadUsage()
             } catch (e: Exception) {
                 error = e.message ?: "Connection problem. Please try again."
             } finally { busy = false }
@@ -391,7 +431,10 @@ private fun JarvisApp() {
                     busy = busy,
                     listening = listening,
                     error = error,
+                    usage = usage,
                     onSend = { sendMessage(draft) },
+                    onQuickAction = { sendMessage(it) },
+                    onStopSpeaking = { tts.stop() },
                     onVoice = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             speechPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -461,7 +504,10 @@ private fun ChatScreen(
     busy: Boolean,
     listening: Boolean,
     error: String,
+    usage: UsageStats?,
     onSend: () -> Unit,
+    onQuickAction: (String) -> Unit,
+    onStopSpeaking: () -> Unit,
     onVoice: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -482,6 +528,17 @@ private fun ChatScreen(
                 Text("ONLINE · YOUR PERSONAL AI", color = Cyan, fontSize = 10.sp)
             }
             TextButtonCompat(onClick = onLogout)
+        }
+        UsageDashboard(usage)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            QuickActionButton("Time", "time", onQuickAction)
+            QuickActionButton("Date", "today date enna", onQuickAction)
+            QuickActionButton("Calculator", "calculate 10 + 20", onQuickAction)
+            QuickActionButton("YouTube", "open youtube", onQuickAction)
+            Button(onClick = onStopSpeaking, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF17243A), contentColor = Color.White)) { Text("Stop Speaking", fontSize = 11.sp, maxLines = 1) }
         }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
@@ -534,6 +591,67 @@ private fun ChatScreen(
 }
 
 @Composable
+@Composable
+private fun UsageDashboard(usage: UsageStats?) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("⚡ API USAGE DASHBOARD", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text("● LIVE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        if (usage == null) {
+            Text("Loading usage...", color = Muted, fontSize = 12.sp)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UsageTile("Today's Requests", "${usage.requests} / ${usage.requestLimit}", Modifier.weight(1f))
+                UsageTile("Today's Tokens", "${usage.totalTokens} / ${usage.tokenLimit}", Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UsageTile("Remaining Requests", usage.remainingRequests.toString(), Modifier.weight(1f))
+                UsageTile("Remaining Tokens", usage.remainingTokens.toString(), Modifier.weight(1f))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Daily Token Usage", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Text("${"%.2f".format(Locale.US, usage.percentage)}%", color = Cyan, fontSize = 11.sp)
+            }
+            Box(Modifier.fillMaxWidth().height(8.dp).background(Color(0xFF26334A), CircleShape)) {
+                Box(
+                    Modifier.fillMaxWidth((usage.percentage / 100.0).coerceIn(0.0, 1.0).toFloat())
+                        .height(8.dp).background(Cyan, CircleShape)
+                )
+            }
+            Text(
+                "Date: ${usage.date}  •  Prompt: ${usage.promptTokens}  •  Completion: ${usage.completionTokens}",
+                color = Muted, fontSize = 10.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun UsageTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.background(Color(0xFF0B1425), RoundedCornerShape(10.dp)).padding(9.dp)
+    ) {
+        Text(label, color = Muted, fontSize = 9.sp)
+        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun QuickActionButton(label: String, command: String, onClick: (String) -> Unit) {
+    Button(
+        onClick = { onClick(command) },
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF17243A), contentColor = Color.White)
+    ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+}
+
 private fun TextButtonCompat(onClick: () -> Unit) {
     androidx.compose.material3.TextButton(onClick = onClick) {
         Text("LOGOUT", color = Muted, fontSize = 10.sp)
