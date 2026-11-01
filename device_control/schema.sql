@@ -39,3 +39,11 @@ CREATE TABLE IF NOT EXISTS jarvis_device_permissions (
     PRIMARY KEY (device_id, action),
     FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
 );
+
+
+-- Heartbeat throttle: one accepted heartbeat per device every 10 seconds.
+CREATE TABLE IF NOT EXISTS jarvis_device_heartbeat_limits (
+    device_id TEXT PRIMARY KEY,
+    last_request_at INTEGER NOT NULL,
+    FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+);
