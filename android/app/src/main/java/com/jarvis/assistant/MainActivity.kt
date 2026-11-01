@@ -97,7 +97,6 @@ class MainActivity : ComponentActivity() {
                     var approvalSession by remember { mutableStateOf("temporary") }
                     var approvalDurationHours by remember { mutableStateOf("2") }
                     var generatedPairingCode by remember { mutableStateOf("") }
-                    var pairingSecondsLeft by remember { mutableStateOf(0) }
                     val currentAgentStatus by agentStatus
                     val currentPermissionSummary by permissionSummary
                     val currentIsOwnerMobile by isOwnerMobile
@@ -206,8 +205,10 @@ class MainActivity : ComponentActivity() {
                                         showApprovalDialog = true
                                     }) { Text("Approve new device") }
                                 }
-                                Button(onClick = { showPairDialog = true }) {
-                                    Text(if (deviceAgent.isPaired()) "Re-pair device" else "Pair owner mobile")
+                                if (!deviceAgent.isPaired()) {
+                                    Button(onClick = { showPairDialog = true }) {
+                                        Text("Pair owner mobile")
+                                    }
                                 }
                             }
                         } else {
@@ -329,7 +330,7 @@ class MainActivity : ComponentActivity() {
                                             fontSize = 24.sp
                                         )
                                         Text(
-                                            "Expires in ${pairingSecondsLeft}s. Enter it only on your own selected device.",
+                                            "This one-time code expires in 5 minutes. Enter it only on your own selected device.",
                                             color = Color(0xFFB8C9D9),
                                             fontSize = 11.sp
                                         )
@@ -357,7 +358,6 @@ class MainActivity : ComponentActivity() {
                                                         )
                                                     }
                                                     generatedPairingCode = result.code
-                                                    pairingSecondsLeft = result.expiresInSeconds
                                                     agentStatus.value = "Pairing code created by owner mobile."
                                                 } catch (error: Exception) {
                                                     agentStatus.value = error.message?.take(100)
