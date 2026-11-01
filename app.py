@@ -460,6 +460,7 @@ def init_db():
             expires_at INTEGER NOT NULL,
             approved_at INTEGER,
             claimed_at INTEGER,
+            claim_lease_expires_at INTEGER,
             completed_at INTEGER,
             result_code TEXT,
             result_summary TEXT,
@@ -470,6 +471,17 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_jarvis_device_commands_claim
         ON jarvis_device_commands(device_id, status, expires_at)
     """)
+
+    # Add the command claim lease column to existing installations without
+    # dropping or rebuilding the command table.
+    try:
+        conn.execute("""
+            ALTER TABLE jarvis_device_commands
+            ADD COLUMN claim_lease_expires_at INTEGER
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
 
     print("JARVIS database initialized.")
 
@@ -2399,8 +2411,8 @@ def list_device_commands(device_id):
     rows = get_db().execute(
         """
         SELECT command_id, action, arguments_json, status, created_at,
-               expires_at, approved_at, claimed_at, completed_at,
-               result_code, result_summary
+               expires_at, approved_at, claimed_at, claim_lease_expires_at,
+               completed_at, result_code, result_summary
         FROM jarvis_device_commands
         WHERE device_id = ?
         ORDER BY created_at DESC LIMIT 30
@@ -2538,6 +2550,58 @@ def approve_device_command(device_id, command_id):
     return jsonify({"success": True, "command_id": command_id, "status": "queued"})
 
 
+@app.route("/api/devices/<device_id>/commands/<command_id>/cancel", methods=["POST"])
+@login_required
+def cancel_device_command(device_id, command_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    now = unix_time()
+    db = get_db()
+    cancelled = db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'cancelled', completed_at = ?,
+            result_code = 'owner_cancelled',
+            result_summary = 'Cancelled by device owner before claim.'
+        WHERE command_id = ? AND device_id = ?
+          AND status IN ('pending_approval', 'queued')
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE jarvis_devices.device_id = jarvis_device_commands.device_id
+                AND owner_id = ? AND revoked_at IS NULL
+          )
+        RETURNING action
+        """,
+        [now, command_id, device_id, _device_owner_id()],
+    ).fetchone()
+    if not cancelled:
+        owned = db.execute(
+            """
+            SELECT c.status FROM jarvis_device_commands c
+            JOIN jarvis_devices d ON d.device_id = c.device_id
+            WHERE c.command_id = ? AND c.device_id = ?
+              AND d.owner_id = ? AND d.revoked_at IS NULL
+            """,
+            [command_id, device_id, _device_owner_id()],
+        ).fetchone()
+        if not owned:
+            return jsonify({"success": False, "error": "Command not found."}), 404
+        return jsonify({
+            "success": False,
+            "error": "Only unclaimed requests can be cancelled. A claimed operation may already be running.",
+            "status": owned["status"],
+        }), 409
+
+    log_audit(
+        "device_command_cancelled",
+        target=device_id,
+        status="success",
+        details={"command_id": command_id, "action": cancelled["action"]},
+    )
+    return jsonify({"success": True, "command_id": command_id, "status": "cancelled"})
+
+
 @app.route("/api/device-agent/commands/claim", methods=["POST"])
 def claim_device_command():
     if not _device_command_relay_enabled() or not _device_executor_enabled():
@@ -2548,6 +2612,19 @@ def claim_device_command():
 
     now = unix_time()
     db = get_db()
+    # Expired leases are terminal, not automatically re-queued: an app launch
+    # may have happened just before the agent crashed, so replay is unsafe.
+    db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'failed', completed_at = ?, result_code = 'claim_lease_expired',
+            result_summary = 'Agent lease expired before acknowledgement; automatic replay prevented.'
+        WHERE device_id = ? AND status = 'claimed'
+          AND claim_lease_expires_at IS NOT NULL
+          AND claim_lease_expires_at <= ?
+        """,
+        [now, device["device_id"], now],
+    )
     db.execute(
         """
         UPDATE jarvis_device_commands SET status = 'expired'
@@ -2593,11 +2670,11 @@ def claim_device_command():
     claimed = db.execute(
         """
         UPDATE jarvis_device_commands
-        SET status = 'claimed', claimed_at = ?
+        SET status = 'claimed', claimed_at = ?, claim_lease_expires_at = ?
         WHERE command_id = ? AND device_id = ? AND status = 'queued' AND expires_at > ?
         RETURNING command_id
         """,
-        [now, candidate["command_id"], device["device_id"], now],
+        [now, now + 90, candidate["command_id"], device["device_id"], now],
     ).fetchone()
     if not claimed:
         return jsonify({"success": True, "command": None}), 200
@@ -2624,6 +2701,7 @@ def claim_device_command():
             "action": candidate["action"],
             "arguments": arguments,
             "expires_at": int(candidate["expires_at"]),
+            "lease_expires_at": now + 90,
         },
         "execution_enabled": True,
     })
@@ -2653,10 +2731,11 @@ def acknowledge_device_command(command_id):
         """
         UPDATE jarvis_device_commands
         SET status = ?, completed_at = ?, result_code = ?, result_summary = ?
-        WHERE command_id = ? AND device_id = ? AND status = 'claimed' AND expires_at > ?
+        WHERE command_id = ? AND device_id = ? AND status = 'claimed'
+          AND expires_at > ? AND claim_lease_expires_at > ?
         RETURNING command_id, action
         """,
-        [status, now, result_code, result_summary, command_id, device["device_id"], now],
+        [status, now, result_code, result_summary, command_id, device["device_id"], now, now],
     ).fetchone()
     if not updated:
         return jsonify({"success": False, "error": "Command is not claimable for acknowledgement."}), 409
