@@ -56,9 +56,8 @@ class DevicePairingRouteTests(unittest.TestCase):
             "/api/devices/pairing",
             headers={"Origin": "http://localhost"},
             json={
-                "target_platform": "windows",
-                "session_type": "temporary",
-                "duration_hours": 2,
+                "target_platform": "android",
+                "session_type": "owner",
             },
         )
         self.assertEqual(response.status_code, 200)
@@ -73,17 +72,17 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertNotEqual(insert[1][0], body["pairing_code"])
         self.assertEqual(insert[1][1], "test-owner-id")
 
-    def test_temporary_session_requires_owner_selected_duration(self):
+    def test_website_cannot_create_additional_device_sessions(self):
         response = self.client.post(
             "/api/devices/pairing",
             headers={"Origin": "http://localhost"},
             json={
                 "target_platform": "windows",
                 "session_type": "temporary",
-                "duration_hours": 0,
+                "duration_hours": 2,
             },
         )
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(self.db_calls, [])
 
     def test_owner_mobile_session_is_android_only(self):
@@ -119,6 +118,82 @@ class DevicePairingRouteTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 409)
+        self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
+
+    def test_owner_mobile_token_can_create_temporary_pairing(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "owner-mobile-1",
+                    "owner_id": "test-owner-id",
+                }
+            elif "SELECT 1 FROM jarvis_devices" in sql:
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer owner-mobile-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 3,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertRegex(body["pairing_code"], r"^[0-9]{8}$")
+        self.assertEqual(body["expires_in_seconds"], 300)
+        insert = next(
+            call for call in self.db_calls
+            if "INSERT INTO jarvis_device_pairings" in call[0]
+        )
+        self.assertEqual(insert[1][1], "test-owner-id")
+        self.assertEqual(insert[1][4], "temporary")
+        self.assertEqual(insert[1][6], "windows")
+        self.assertNotEqual(insert[1][0], body["pairing_code"])
+
+    def test_non_owner_device_cannot_create_pairing(self):
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer regular-device-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "permanent",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
+
+    def test_owner_mobile_rejects_invalid_temporary_duration(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "owner-mobile-1",
+                    "owner_id": "test-owner-id",
+                }
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer owner-mobile-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 721,
+            },
+        )
+        self.assertEqual(response.status_code, 400)
         self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
 
     def test_pairing_creation_rejects_cross_origin_request(self):
