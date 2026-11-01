@@ -87,7 +87,8 @@ function createHarness(fetchHandler = async () => makeResponse(200, {}), SpeechR
       if (callbacks.onStart) callbacks.onStart();
       if (callbacks.onEnd) callbacks.onEnd();
       return Promise.resolve(true);
-    }
+    },
+    isSpeaking() { return false; }
   };
   const window = {
     location: { replacements: [], replace(url) { this.replacements.push(url); } },
