@@ -24,7 +24,8 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
 | POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen (10-second per-device throttle) |
 | GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |
-| GET | `/api/devices/{device_id}/commands` | Owner views recent operation requests and their approval/execution status |\n| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
+| GET | `/api/devices/{device_id}/commands` | Owner views recent operation requests and their approval/execution status |
+| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
 | POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |
 | POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |
 | POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
