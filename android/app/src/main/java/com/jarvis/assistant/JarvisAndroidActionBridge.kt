@@ -26,6 +26,8 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         class Call(val number: String) : PendingAction("Place call?", "Open the phone dialer for $number?")
         class Sms(val number: String, val body: String) :
             PendingAction("Prepare message?", "Open your SMS app with this message to $number:\n\n$body")
+        class Email(val address: String, val subject: String, val body: String) :
+            PendingAction("Prepare email?", "Open your email app to:\n$address\n\nSubject: $subject\n\n" + (body.ifBlank { "(No message body)" }) + "\n\nJARVIS will not send it automatically.")
         class Alarm(val hour: Int, val minute: Int) :
             PendingAction("Set alarm?", "Open Clock to set an alarm for %02d:%02d.".format(hour, minute))
         class Timer(val seconds: Int) :
@@ -49,6 +51,19 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
 
     private fun parseCommand(raw: String): PendingAction? {
         val text = raw.trim()
+
+        val emailMatch = Regex(
+            """(?:send|compose|write|email)\\s+(?:an?\\s+)?email\\s+to\\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,})(?:\\s+subject\\s+(.+?))?(?:\\s+(?:saying|with\\s+body|body)\\s+(.+))?$""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (emailMatch != null) {
+            val address = emailMatch.groupValues[1].trim()
+            val subject = emailMatch.groupValues[2].trim().take(160)
+            val body = emailMatch.groupValues[3].trim().take(4000)
+            if (address.length <= 254 && !address.contains("..")) {
+                return PendingAction.Email(address, subject, body)
+            }
+        }
 
         val callMatch = Regex("""(?:call|dial|phone)\s+(?:number\s+)?([+0-9][0-9\s-]{7,18})""", RegexOption.IGNORE_CASE).find(text)
         if (callMatch != null) {
@@ -165,6 +180,18 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             scheduleReminderOrRequestPermission(action)
             return
         }
+        if (action is PendingAction.Email) {
+            val emailIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${action.address}")).apply {
+                putExtra(Intent.EXTRA_SUBJECT, action.subject)
+                putExtra(Intent.EXTRA_TEXT, action.body)
+            }
+            try {
+                activity.startActivity(Intent.createChooser(emailIntent, "Choose email app"))
+            } catch (_: Exception) {
+                Toast.makeText(activity, "No email app is available on this device.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (action is PendingAction.DeletePhoto) {
             try {
                 val picker = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
@@ -200,7 +227,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS alarm")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             }
-            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker, is PendingAction.DeletePhoto -> return
+            is PendingAction.ContactCall, is PendingAction.Reminder, is PendingAction.FilePicker, is PendingAction.DeletePhoto, is PendingAction.Email -> return
             is PendingAction.Timer -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, action.seconds)
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS timer")
