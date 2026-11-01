@@ -910,7 +910,8 @@ def extract_preference(message):
         category = match.group(1).lower()
         value = match.group(2).strip()
         key = PREFERENCE_CATEGORIES.get(category)
-        if key and value:
+        # Avoid accepting the word "is" itself as a missing preference value.
+        if key and value and value.casefold() != "is":
             return key, value
 
     pattern_without_is = (
