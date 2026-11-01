@@ -12,6 +12,8 @@
   let processing = false;
   let restartTimer = null;
   let voiceInputLanguage = 'ta-IN';
+  let lastRecognitionError = '';
+  let microphoneCheckInProgress = false;
 
   try {
     const savedVoiceLanguage = window.localStorage.getItem('jarvis-voice-input-language');
@@ -133,7 +135,7 @@
   if (SpeechRecognition) {
     recognition = new SpeechRecognition();
     recognition.lang = voiceInputLanguage;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.continuous = true;
     // Ask the browser for several recognition hypotheses. The first transcript
     // can omit or mishear a wake phrase, especially with Indian English accents.
@@ -141,15 +143,24 @@
 
     recognition.onstart = () => {
       listening = true;
-      setStatus(awaitingCommand ? 'LISTENING FOR COMMAND' : 'LISTENING FOR WAKE WORD',
-        awaitingCommand ? 'Jarvis activated. Sollunga Boss…' : 'Say “Jarvis”, “Hey Jarvis” or “Hello Jarvis”.',
-        awaitingCommand ? 'JARVIS IS READY' : 'WAITING FOR WAKE WORD');
+      lastRecognitionError = '';
+      setStatus(awaitingCommand ? 'LISTENING FOR COMMAND' : 'MICROPHONE READY · SPEAK NOW',
+        awaitingCommand ? 'Jarvis activated. Sollunga Boss…' : 'Microphone session started. Speak now; live words will appear here.',
+        awaitingCommand ? 'JARVIS IS READY' : 'WAITING FOR YOUR SPEECH');
     };
 
     recognition.onresult = event => {
       for (let index = event.resultIndex || 0; index < event.results.length; index += 1) {
         const result = event.results[index];
-        if (!result.isFinal) continue;
+        if (!result.isFinal) {
+          const liveText = result[0] && result[0].transcript ? result[0].transcript.trim() : '';
+          if (liveText) {
+            if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'HEARING: ' + liveText;
+            setStatus('HEARING YOUR VOICE', 'Live recognition: “' + liveText.slice(0, 70) + '”', 'VOICE INPUT RECEIVED');
+          }
+          continue;
+        }
+        lastRecognitionError = '';
 
         // Check every browser-provided hypothesis. Some speech engines omit
         // "Hey Jarvis" from the first transcript but include it in an alternative.
@@ -221,6 +232,7 @@
 
     recognition.onerror = event => {
       const code = event && event.error ? event.error : 'unknown';
+      lastRecognitionError = code;
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         wakeEnabled = false;
         awaitingCommand = false;
@@ -239,10 +251,23 @@
     recognition.onend = () => {
       listening = false;
       if (wakeEnabled && !processing && !document.hidden) {
-        setStatus(awaitingCommand ? 'LISTENING FOR COMMAND' : 'WAKE WORD ACTIVE',
-          awaitingCommand ? 'Jarvis activated. Sollunga Boss…' : 'Say “Hey Jarvis” whenever you need me.',
-          awaitingCommand ? 'JARVIS IS READY' : 'WAITING FOR WAKE WORD');
-        scheduleRestart(650);
+        if (lastRecognitionError && lastRecognitionError !== 'aborted') {
+          const code = lastRecognitionError;
+          const labels = {
+            'no-speech': ['NO SPEECH DETECTED', 'Microphone session ended without receiving speech. Check the selected input device and speak closer.'],
+            'audio-capture': ['MICROPHONE ERROR', 'The browser could not capture audio from your microphone. Check Windows input device settings.'],
+            'network': ['VOICE NETWORK ERROR', 'Chrome speech recognition could not reach its recognition service. Check network access.'],
+            'not-allowed': ['MICROPHONE BLOCKED', 'Microphone permission was denied. Allow microphone access for this site.'],
+            'service-not-allowed': ['VOICE SERVICE BLOCKED', 'The browser speech recognition service is unavailable or blocked.']
+          };
+          const detail = labels[code] || ['VOICE RECOGNITION ERROR', 'Recognition stopped (' + code + '). Retrying…'];
+          setStatus(detail[0], detail[1], code.toUpperCase());
+        } else {
+          setStatus(awaitingCommand ? 'LISTENING FOR COMMAND' : 'WAKE WORD ACTIVE',
+            awaitingCommand ? 'Jarvis activated. Sollunga Boss…' : 'Say “Hey Jarvis” whenever you need me.',
+            awaitingCommand ? 'JARVIS IS READY' : 'WAITING FOR YOUR SPEECH');
+        }
+        scheduleRestart(1000);
       } else if (!processing && !wakeEnabled) {
         setStatus('STANDING BY', 'Enable wake word to use hands-free voice.', 'AT YOUR SERVICE, BOSS');
       }
@@ -269,6 +294,49 @@
     });
   });
 
+  async function enableWakeWordWithMicCheck() {
+    if (microphoneCheckInProgress) return;
+    microphoneCheckInProgress = true;
+    setStatus('CHECKING MICROPHONE', 'Requesting microphone access and checking for an audio input device…', 'CHECKING MICROPHONE');
+    let stream = null;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('MIC_CHECK_UNAVAILABLE');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({audio: {
+        echoCancellation: true, noiseSuppression: true, autoGainControl: true
+      }});
+      const tracks = stream.getAudioTracks();
+      if (!tracks.length || tracks.every(track => track.readyState !== 'live')) {
+        throw new Error('NO_LIVE_AUDIO_TRACK');
+      }
+      stream.getTracks().forEach(track => track.stop());
+      stream = null;
+      wakeEnabled = true;
+      awaitingCommand = false;
+      processing = false;
+      setStatus('MICROPHONE READY', 'Microphone access confirmed. Starting speech recognition…', 'MICROPHONE CHECK PASSED');
+      startRecognition();
+    } catch (error) {
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      const name = error && error.name ? error.name : String(error.message || error);
+      const messages = {
+        'NotAllowedError': 'Microphone permission is blocked. Allow microphone access for this site in Chrome settings.',
+        'PermissionDeniedError': 'Microphone permission is blocked. Allow microphone access for this site in Chrome settings.',
+        'NotFoundError': 'No microphone was found. Connect or enable a microphone in Windows Sound settings.',
+        'DevicesNotFoundError': 'No microphone was found. Connect or enable a microphone in Windows Sound settings.',
+        'NotReadableError': 'The microphone is busy or unavailable to Chrome. Close other apps using it and retry.',
+        'TrackStartError': 'Chrome could not start the microphone. Check Windows input settings and other apps.',
+        'MIC_CHECK_UNAVAILABLE': 'This browser cannot run the microphone pre-check. Try the latest Chrome version.',
+        'NO_LIVE_AUDIO_TRACK': 'Chrome opened no live microphone input. Check your Windows input device.'
+      };
+      wakeEnabled = false;
+      setStatus('MICROPHONE CHECK FAILED', messages[name] || ('Microphone check failed (' + name + ').'), 'MIC CHECK FAILED');
+    } finally {
+      microphoneCheckInProgress = false;
+    }
+  }
+
   if (mic && recognition) {
     mic.addEventListener('click', () => {
       if (wakeEnabled) {
@@ -285,11 +353,7 @@
       }
 
       if (window.JarvisVoice) window.JarvisVoice.stop();
-      wakeEnabled = true;
-      awaitingCommand = false;
-      processing = false;
-      setStatus('STARTING', 'Allow microphone permission if your browser asks.', 'STARTING WAKE WORD');
-      startRecognition();
+      enableWakeWordWithMicCheck();
     });
   }
 
