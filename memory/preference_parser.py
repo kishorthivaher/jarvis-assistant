@@ -55,7 +55,7 @@ def extract_favorite_preference(message):
         return None
 
     category = match.group(1).casefold()
-    value = match.group(2).strip().strip(" \\t.,!?;:")
+    value = match.group(2).strip().strip(" \t.,!?;:")
     if not value or value.casefold() in QUESTION_ONLY_VALUES:
         return None
     if len(value) > 200:
