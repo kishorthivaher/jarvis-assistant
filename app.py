@@ -2030,11 +2030,16 @@ def dashboard_memories():
         return jsonify({"success": True})
 
     # Delete only the explicitly selected key; never clear the full memory table.
-    result = get_db().execute(
+    db = get_db()
+    existing = db.execute(
+        "SELECT 1 AS found FROM personal_memory WHERE memory_key = ? LIMIT 1",
+        (key,)
+    ).fetchone()
+    db.execute(
         "DELETE FROM personal_memory WHERE memory_key = ?",
         (key,)
     )
-    deleted = getattr(result, "rowcount", 0) > 0
+    deleted = existing is not None
     log_audit(
         "dashboard_memory_delete",
         target=key,
