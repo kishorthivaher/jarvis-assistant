@@ -22,6 +22,9 @@ let recognition = null;
 let isListening = false;
 let historyMessages = [];
 let toastHandle = null;
+let automationTasks = [];
+let automationPollHandle = null;
+
 
 function showToast(message) {
   if (!toast) return;
@@ -321,6 +324,144 @@ async function deleteMemory(key) {
   }
 }
 
+function formatTaskDate(timestamp) {
+  const date = new Date(Number(timestamp) * 1000);
+  return Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString('en-IN', {
+    dateStyle: 'medium', timeStyle: 'short'
+  });
+}
+
+function renderAutomationTasks(tasks) {
+  const list = byId('automationList');
+  if (!list) return;
+  automationTasks = Array.isArray(tasks) ? tasks : [];
+  const visible = automationTasks.filter(task => task && task.status !== 'cancelled');
+  byId('automationCount').textContent = visible.length + ' TASKS';
+  list.replaceChildren();
+  if (!visible.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'No reminders yet. Create your first task above.';
+    list.appendChild(empty);
+    return;
+  }
+  visible.forEach(task => {
+    const row = document.createElement('article');
+    row.className = 'automation-item';
+    const copy = document.createElement('div');
+    copy.className = 'automation-copy';
+    const title = document.createElement('strong');
+    title.className = 'automation-title';
+    title.textContent = task.title;
+    const meta = document.createElement('div');
+    meta.className = 'automation-meta';
+    const repeat = task.recurrence === 'daily' ? 'DAILY' :
+      task.recurrence === 'weekly' ? 'WEEKLY' : 'ONCE';
+    meta.textContent = formatTaskDate(task.due_at) + ' · ' + repeat + ' · ' +
+      String(task.status || 'pending').toUpperCase();
+    copy.append(title, meta);
+    row.appendChild(copy);
+    if (task.status === 'pending' || task.status === 'notified') {
+      const actions = document.createElement('div');
+      actions.className = 'automation-actions';
+      const complete = document.createElement('button');
+      complete.type = 'button';
+      complete.className = 'automation-complete';
+      complete.textContent = 'Complete';
+      complete.addEventListener('click', () => updateAutomationTask(task.task_id, 'complete'));
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'automation-cancel';
+      cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', () => updateAutomationTask(task.task_id, 'cancel'));
+      actions.append(complete, cancel);
+      row.appendChild(actions);
+    }
+    list.appendChild(row);
+  });
+}
+
+async function loadAutomationTasks() {
+  try {
+    const response = await apiFetch('/api/automation/tasks');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Reminders unavailable');
+    renderAutomationTasks(data.tasks);
+  } catch (error) {
+    if (error.message !== 'Session expired') showToast(error.message || 'Could not load reminders.');
+  }
+}
+
+async function saveAutomationTask(event) {
+  event.preventDefault();
+  const title = byId('automationTitle').value.trim();
+  const localDue = byId('automationDue').value;
+  if (!title || !localDue) {
+    showToast('Enter a reminder title and date/time.');
+    return;
+  }
+  const due = new Date(localDue);
+  if (Number.isNaN(due.getTime())) {
+    showToast('Choose a valid date and time.');
+    return;
+  }
+  const button = byId('automationSave');
+  button.disabled = true;
+  try {
+    const response = await apiFetch('/api/automation/tasks', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title,
+        due_at: due.toISOString(),
+        recurrence: byId('automationRecurrence').value
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not save reminder.');
+    byId('automationForm').reset();
+    showToast('Reminder saved successfully.');
+    await loadAutomationTasks();
+  } catch (error) {
+    if (error.message !== 'Session expired') showToast(error.message || 'Could not save reminder.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function updateAutomationTask(taskId, action) {
+  try {
+    const response = await apiFetch('/api/automation/tasks/' + encodeURIComponent(taskId), {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Task update failed.');
+    showToast(action === 'complete' ? 'Task marked complete.' : 'Reminder cancelled.');
+    await loadAutomationTasks();
+  } catch (error) {
+    if (error.message !== 'Session expired') showToast(error.message || 'Task update failed.');
+  }
+}
+
+async function checkDueAutomation() {
+  try {
+    const response = await apiFetch('/api/automation/due', {method: 'POST'});
+    if (!response.ok) return;
+    const data = await response.json();
+    const notifications = Array.isArray(data.notifications) ? data.notifications : [];
+    notifications.forEach(item => {
+      showToast('Reminder: ' + item.title);
+      addMessage('Reminder: ' + item.title, 'bot');
+      if ('speechSynthesis' in window) speakReply('Boss, reminder: ' + item.title);
+    });
+    if (notifications.length) loadAutomationTasks();
+  } catch (error) {
+    if (error.message !== 'Session expired') console.error('Reminder check failed:', error);
+  }
+}
+
 async function sendMessage(text) {
   text = (text || '').trim();
   if (!text || send.disabled) return;
@@ -390,7 +531,7 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'history', 'memory', 'usage'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
@@ -402,13 +543,15 @@ function showView(name) {
     assistant: ['Good to see you, Boss.', 'Your intelligence system is ready when you are.'],
     history: ['Chat history.', 'Find a moment from your recent conversations.'],
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
-    usage: ['System analytics.', 'A clear view of today’s AI usage.']
+    usage: ['System analytics.', 'A clear view of today’s AI usage.'],
+    automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.']
   };
   byId('pageTitle').textContent = titles[name][0];
   byId('pageSubtitle').textContent = titles[name][1];
   if (name === 'memory') loadMemories();
   if (name === 'history') renderHistoryList(historyMessages);
   if (name === 'usage') loadUsage();
+  if (name === 'automation') loadAutomationTasks();
   byId('sidebar').classList.remove('open');
   byId('mobileScrim').classList.remove('show');
 }
@@ -429,6 +572,7 @@ byId('mobileScrim').addEventListener('click', () => {
 });
 byId('historySearch').addEventListener('input', () => renderHistoryList(historyMessages));
 byId('memoryForm').addEventListener('submit', saveMemory);
+byId('automationForm').addEventListener('submit', saveAutomationTask);
 
 form.addEventListener('submit', event => {
   event.preventDefault();
@@ -551,3 +695,8 @@ setTheme(savedTheme);
 loadUsage();
 loadHistory();
 loadProviders();
+loadAutomationTasks();
+checkDueAutomation();
+if (typeof window.setInterval === 'function') {
+  automationPollHandle = window.setInterval(checkDueAutomation, 30000);
+}
