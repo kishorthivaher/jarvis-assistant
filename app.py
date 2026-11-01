@@ -998,7 +998,14 @@ def block_cross_site_auth_requests():
 
     origin = request.headers.get("Origin")
     if origin:
-        parsed_origin = urlsplit(origin)
+        try:
+            parsed_origin = urlsplit(origin)
+        except ValueError:
+            return jsonify({
+                "success": False,
+                "message": "Invalid authentication request Origin."
+            }), 403
+
         # Render terminates public TLS and forwards requests to the
         # application over HTTP. Compare browser Origin against the public
         # scheme in production rather than Flask's internal WSGI scheme.
@@ -1008,6 +1015,11 @@ def block_cross_site_auth_requests():
         if (
             parsed_origin.scheme != expected_scheme
             or parsed_origin.netloc.lower() != request.host.lower()
+            or parsed_origin.username is not None
+            or parsed_origin.password is not None
+            or parsed_origin.path
+            or parsed_origin.query
+            or parsed_origin.fragment
         ):
             return jsonify({
                 "success": False,
