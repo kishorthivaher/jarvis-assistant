@@ -697,4 +697,6 @@ loadHistory();
 loadProviders();
 loadAutomationTasks();
 checkDueAutomation();
-automationPollHandle = window.setInterval(checkDueAutomation, 30000);
+if (typeof window.setInterval === 'function') {
+  automationPollHandle = window.setInterval(checkDueAutomation, 30000);
+}
