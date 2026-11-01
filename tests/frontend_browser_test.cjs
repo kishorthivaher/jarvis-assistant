@@ -255,7 +255,7 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
 
   await page.locator('#message').fill('Hello from real Flask');
   await page.locator('#form').evaluate(form => form.requestSubmit());
-  await page.getByText('E2E assistant reply: Hello from real Flask', {
+  await page.locator('#chat').getByText('E2E assistant reply: Hello from real Flask', {
     exact: true
   }).waitFor();
 
