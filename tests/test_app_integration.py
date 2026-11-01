@@ -738,35 +738,44 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             "Search the internet for latest AI news today "
             "and give me 5 results with links."
         )
-        self.assertIsNone(jarvis_app.local_command(prompt))
+        self.patches["local_command"].stop()
+        try:
+            self.assertIsNone(jarvis_app.local_command(prompt))
+        finally:
+            self.mocks["local_command"] = self.patches["local_command"].start()
 
     def test_local_command_still_handles_direct_date_and_time_requests(self):
-        with patch.object(
-            jarvis_app, "current_time",
-            return_value=jarvis_app.datetime(2026, 11, 1, 14, 30, tzinfo=jarvis_app.IST)
-        ):
-            self.assertEqual(
-                jarvis_app.local_command("What's today's date?"),
-                "Today's date is 01-11-2026, Boss."
-            )
-            self.assertEqual(
-                jarvis_app.local_command("What time is it?"),
-                "Current time is 02:30 PM, Boss."
-            )
+        self.patches["local_command"].stop()
+        try:
+            with patch.object(
+                jarvis_app, "current_time",
+                return_value=jarvis_app.datetime(2026, 11, 1, 14, 30, tzinfo=jarvis_app.IST)
+            ):
+                self.assertEqual(
+                    jarvis_app.local_command("What's today's date?"),
+                    "Today's date is 01-11-2026, Boss."
+                )
+                self.assertEqual(
+                    jarvis_app.local_command("What time is it?"),
+                    "Current time is 02:30 PM, Boss."
+                )
+        finally:
+            self.mocks["local_command"] = self.patches["local_command"].start()
 
     def test_chat_routes_search_with_today_to_web_search_before_ai(self):
         prompt = (
             "Search the internet for latest AI news today "
             "and give me 5 results with links."
         )
-        with patch.object(
-            jarvis_app, "local_command",
-            side_effect=jarvis_app.local_command
-        ), patch.object(
-            jarvis_app, "process_explicit_web_search",
-            return_value="Boss, search results are ready."
-        ) as search:
-            response = self.client.post("/chat", json={"message": prompt})
+        self.patches["local_command"].stop()
+        try:
+            with patch.object(
+                jarvis_app, "process_explicit_web_search",
+                return_value="Boss, search results are ready."
+            ) as search:
+                response = self.client.post("/chat", json={"message": prompt})
+        finally:
+            self.mocks["local_command"] = self.patches["local_command"].start()
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
