@@ -87,5 +87,27 @@ class DeviceControlSchemaTests(unittest.TestCase):
         )
 
 
+    def test_device_permissions_schema_defaults_to_disabled(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-permissions", "owner", "Windows PC", "windows", "hash-p", now),
+        )
+        self.db.execute(
+            """INSERT INTO jarvis_device_permissions
+               (device_id, action, updated_at)
+               VALUES (?, ?, ?)""",
+            ("d-permissions", "apps.launch", now),
+        )
+        row = self.db.execute(
+            """SELECT enabled FROM jarvis_device_permissions
+               WHERE device_id = ? AND action = ?""",
+            ("d-permissions", "apps.launch"),
+        ).fetchone()
+        self.assertEqual(row["enabled"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
