@@ -162,6 +162,8 @@ class JarvisAndroidDeviceAgent(context: Context) {
         ) throw IOException("JARVIS returned a permission snapshot for a different device.")
         val freshPermissions = permissionBody.optJSONObject("permissions") ?: JSONObject()
         val result = when {
+            !AndroidOperationPolicy.isAllowed(action, arguments) ->
+                OperationResult(false, "unsupported_android_operation", "This Android agent supports read-only status and app listing only.")
             !permissionBody.optBoolean("success") ->
                 OperationResult(false, "permission_sync_failed", "Could not refresh Android permissions.")
             knownPermissions[action] != true || !freshPermissions.optBoolean(action, false) ->
