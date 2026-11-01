@@ -18,6 +18,24 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,8 +60,14 @@ private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
 
 class MainActivity : ComponentActivity() {
     private var actionBridge: JarvisAndroidActionBridge? = null
+    private lateinit var deviceAgent: JarvisAndroidDeviceAgent
+    private val agentStatus = mutableStateOf("Android device not paired")
+    private val permissionSummary = mutableStateOf("No device permissions synced")
+    private var agentLoop: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deviceAgent = JarvisAndroidDeviceAgent(applicationContext)
         window.statusBarColor = AndroidColor.rgb(7, 17, 31)
         window.navigationBarColor = AndroidColor.rgb(7, 17, 31)
         window.decorView.systemUiVisibility = 0
@@ -64,6 +88,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+                    var showPairDialog by remember { mutableStateOf(false) }
+                    var pairingCode by remember { mutableStateOf("") }
+                    val currentAgentStatus by agentStatus
+                    val currentPermissionSummary by permissionSummary
 
                     val micPermissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission()
@@ -80,92 +108,163 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (permissionResolved) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { context ->
-                                WebView(context).apply {
-                                    activeWebView = this
-                                    setBackgroundColor(AndroidColor.rgb(7, 17, 31))
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.databaseEnabled = true
-                                    settings.mediaPlaybackRequiresUserGesture = false
-                                    settings.javaScriptCanOpenWindowsAutomatically = false
-                                    settings.allowFileAccess = false
-                                    settings.allowContentAccess = false
-                                    settings.loadsImagesAutomatically = true
-                                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    CookieManager.getInstance().setAcceptCookie(true)
-                                    val bridge = JarvisAndroidActionBridge(this@MainActivity)
-                                    actionBridge = bridge
-                                    addJavascriptInterface(bridge, "JarvisAndroid")
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (permissionResolved) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { context ->
+                                    WebView(context).apply {
+                                        activeWebView = this
+                                        setBackgroundColor(AndroidColor.rgb(7, 17, 31))
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.databaseEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        CookieManager.getInstance().setAcceptCookie(true)
+                                        val bridge = JarvisAndroidActionBridge(this@MainActivity)
+                                        actionBridge = bridge
+                                        addJavascriptInterface(bridge, "JarvisAndroid")
 
-                                    webChromeClient = object : WebChromeClient() {
-                                        override fun onPermissionRequest(request: PermissionRequest) {
-                                            runOnUiThread {
-                                                val wantsAudio = request.resources.contains(
-                                                    PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                                                )
-                                                val hasMicPermission =
-                                                    ContextCompat.checkSelfPermission(
-                                                        this@MainActivity,
-                                                        Manifest.permission.RECORD_AUDIO
-                                                    ) == PackageManager.PERMISSION_GRANTED
-
-                                                if (wantsAudio && hasMicPermission) {
-                                                    request.grant(
-                                                        arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                                        webChromeClient = object : WebChromeClient() {
+                                            override fun onPermissionRequest(request: PermissionRequest) {
+                                                runOnUiThread {
+                                                    val wantsAudio = request.resources.contains(
+                                                        PermissionRequest.RESOURCE_AUDIO_CAPTURE
                                                     )
-                                                } else {
-                                                    request.deny()
+                                                    val hasMicPermission =
+                                                        ContextCompat.checkSelfPermission(
+                                                            this@MainActivity,
+                                                            Manifest.permission.RECORD_AUDIO
+                                                        ) == PackageManager.PERMISSION_GRANTED
+
+                                                    if (wantsAudio && hasMicPermission) {
+                                                        request.grant(
+                                                            arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                                                        )
+                                                    } else {
+                                                        request.deny()
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    webViewClient = object : WebViewClient() {
-                                        override fun shouldOverrideUrlLoading(
-                                            view: WebView?,
-                                            request: WebResourceRequest?
-                                        ): Boolean {
-                                            val host = request?.url?.host ?: return true
-                                            return host != JARVIS_HOST
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean {
+                                                val host = request?.url?.host ?: return true
+                                                return host != JARVIS_HOST
+                                            }
+
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                super.onPageFinished(view, url)
+                                                if (url?.startsWith(JARVIS_BASE_URL) == true &&
+                                                    url.contains("/login").not()
+                                                ) {
+                                                    view?.evaluateJavascript(VOICE_ACCESS_PAGE_SCRIPT, null)
+                                                }
+                                            }
                                         }
 
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            super.onPageFinished(view, url)
-                                            if (url?.startsWith(JARVIS_BASE_URL) == true &&
-                                                url.contains("/login").not()
-                                            ) {
-                                                view?.evaluateJavascript(VOICE_ACCESS_PAGE_SCRIPT, null)
+                                        loadUrl(VOICE_ACCESS_URL)
+                                    }
+                                },
+                                update = { view -> activeWebView = view }
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .background(Color(0xEE102238), RoundedCornerShape(12.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text("ANDROID DEVICE", color = Color(0xFF35C8F4), fontSize = 10.sp)
+                                Text(currentAgentStatus, color = Color.White, fontSize = 11.sp)
+                                Text(currentPermissionSummary, color = Color(0xFFB8C9D9), fontSize = 9.sp)
+                                Button(onClick = { showPairDialog = true }) {
+                                    Text(if (deviceAgent.isPaired()) "Re-pair device" else "Pair Android device")
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF07111F)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CircularProgressIndicator(color = Color(0xFF35C8F4))
+                                    Text(
+                                        text = "Starting JARVIS Voice Assistant…",
+                                        color = Color(0xFFB8C9D9),
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (showPairDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showPairDialog = false },
+                            title = { Text("Pair Android device") },
+                            text = {
+                                Column {
+                                    Text("Create a one-time code in the JARVIS website Devices page, then enter it here.")
+                                    OutlinedTextField(
+                                        value = pairingCode,
+                                        onValueChange = { value ->
+                                            pairingCode = value.filter { it.isDigit() }.take(8)
+                                        },
+                                        label = { Text("8-digit pairing code") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    val code = pairingCode
+                                    if (!Regex("^[0-9]{8}$").matches(code)) {
+                                        agentStatus.value = "Enter the 8-digit pairing code"
+                                    } else {
+                                        showPairDialog = false
+                                        pairingCode = ""
+                                        lifecycleScope.launch {
+                                            agentStatus.value = "Pairing Android device…"
+                                            try {
+                                                val deviceId = withContext(Dispatchers.IO) {
+                                                    deviceAgent.pair(code)
+                                                }
+                                                val sync = withContext(Dispatchers.IO) {
+                                                    deviceAgent.heartbeatAndSync()
+                                                }
+                                                agentStatus.value = "Paired: " + deviceId.take(8)
+                                                val enabled = sync.permissions.filterValues { it }.keys.sorted()
+                                                permissionSummary.value = if (enabled.isEmpty()) {
+                                                    "All remote capabilities disabled"
+                                                } else {
+                                                    "Granted: " + enabled.joinToString(", ").take(100)
+                                                }
+                                            } catch (error: Exception) {
+                                                agentStatus.value = error.message?.take(100)
+                                                    ?: "Android pairing failed"
                                             }
                                         }
                                     }
-
-                                    loadUrl(VOICE_ACCESS_URL)
-                                }
+                                }) { Text("Pair securely") }
                             },
-                            update = { view -> activeWebView = view }
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color(0xFF07111F)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            androidx.compose.foundation.layout.Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                CircularProgressIndicator(color = Color(0xFF35C8F4))
-                                Text(
-                                    text = "Starting JARVIS Voice Assistant…",
-                                    color = Color(0xFFB8C9D9),
-                                    fontSize = 14.sp
-                                )
+                            dismissButton = {
+                                TextButton(onClick = { showPairDialog = false }) { Text("Cancel") }
                             }
-                        }
+                        )
                     }
 
                     BackHandler(enabled = activeWebView?.canGoBack() == true) {
