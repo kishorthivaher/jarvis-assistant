@@ -152,5 +152,79 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(self.db_calls, [])
 
 
+    def test_get_device_permissions_defaults_everything_to_disabled(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT platform FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"platform": "windows"}
+            elif "SELECT action, enabled FROM jarvis_device_permissions" in sql:
+                result.fetchall.return_value = [
+                    {"action": "apps.launch", "enabled": 1}
+                ]
+            else:
+                result.fetchone.return_value = None
+                result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.get("/api/devices/device-test/permissions")
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertTrue(body["permissions"]["apps.launch"])
+        self.assertFalse(body["permissions"]["system.shutdown"])
+        self.assertIn("system.shutdown", body["confirmation_required"])
+
+    def test_update_device_permissions_accepts_only_platform_allowlist(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = {"platform": "windows"}
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.put(
+            "/api/devices/device-test/permissions",
+            headers={"Origin": "http://localhost"},
+            json={"permissions": {"apps.launch": True, "system.shutdown": False}},
+        )
+        self.assertEqual(response.status_code, 200)
+        writes = [
+            call for call in self.db_calls
+            if "INSERT INTO jarvis_device_permissions" in call[0]
+        ]
+        self.assertEqual(len(writes), 2)
+        self.assertEqual(writes[0][1][1:3], ["apps.launch", 1])
+        self.assertEqual(writes[1][1][1:3], ["system.shutdown", 0])
+
+    def test_update_device_permissions_rejects_unknown_actions(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = {"platform": "android"}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.put(
+            "/api/devices/device-test/permissions",
+            headers={"Origin": "http://localhost"},
+            json={"permissions": {"system.shutdown": True}},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(any(
+            "INSERT INTO jarvis_device_permissions" in call[0]
+            for call in self.db_calls
+        ))
+
+    def test_update_device_permissions_rejects_cross_origin(self):
+        response = self.client.put(
+            "/api/devices/device-test/permissions",
+            headers={"Origin": "https://attacker.example"},
+            json={"permissions": {"apps.launch": True}},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.db_calls, [])
+
 if __name__ == "__main__":
     unittest.main()
