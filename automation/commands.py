@@ -36,7 +36,8 @@ _BOILERPLATE_RE = re.compile(
     r"\b(?:jarvis|boss|please|set|create|add|make|a|an|the|"
     r"reminder|remind|me|to|for|in|after|later|from|now|"
     r"enaku|enakku|ennaku|nu|kodu|koduu|kodunga|pannu|pannunga|"
-    r"innum|ippo|oru|one)\b",
+    r"innum|ippo|oru|one|இன்னும்|எனக்கு|நினைவூட்டு|நினைவூட்டல்|"
+    r"நினைவுபடுத்து|கொடு|கொடுங்கள்)\b",
     re.IGNORECASE,
 )
 
