@@ -827,8 +827,37 @@ def auth_reset_pin():
 
     try:
         if not update_pin(new_pin):
-            log_audit("pin_reset", status="failed", details={"reason": "update_failed"})
-            return jsonify({"success": False, "message": "PIN update failed."}), 500
+            # The database write may have committed even if its follow-up
+            # verification failed. Revoke every device session fail-closed
+            # so an uncertain PIN reset cannot leave old sessions active.
+            sessions_revoked = revoke_all_server_sessions()
+            session.clear()
+            log_audit(
+                "pin_reset",
+                status="failed",
+                details={
+                    "reason": (
+                        "update_unconfirmed_sessions_revoked"
+                        if sessions_revoked
+                        else "update_unconfirmed_sessions_not_revoked"
+                    )
+                }
+            )
+            if not sessions_revoked:
+                return jsonify({
+                    "success": False,
+                    "message": (
+                        "PIN update could not be confirmed and existing "
+                        "sessions could not be revoked. Please contact support."
+                    )
+                }), 503
+            return jsonify({
+                "success": False,
+                "message": (
+                    "PIN update could not be confirmed. Existing device "
+                    "sessions were revoked; please log in again and verify the PIN."
+                )
+            }), 503
 
         # PIN is changed; explicitly report if existing sessions cannot be revoked.
         if not revoke_all_server_sessions():
