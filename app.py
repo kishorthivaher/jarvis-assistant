@@ -1558,8 +1558,63 @@ def reminder_command(message):
 
 
 def process_ai_reminder_action(reply):
-    """Backward-compatible wrapper for validated AI automation actions."""
-    return process_ai_automation_action(reply, get_db(), IST)
+    """Execute validated create actions locally; delegate management actions."""
+    if not isinstance(reply, str):
+        return reply
+    match = re.search(
+        r"<JARVIS_ACTION>\\s*(\\{.*?\\})\\s*</JARVIS_ACTION>",
+        reply, re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return reply
+    try:
+        action = json.loads(match.group(1))
+    except (TypeError, ValueError):
+        return "Boss, reminder details clear-a varala. Enna reminder, eppo venum-nu sollunga."
+    if not isinstance(action, dict):
+        return "Boss, reminder request-ai safe-a process panna mudiyala."
+    if action.get("action") != "create_reminder":
+        return process_ai_automation_action(reply, get_db(), IST)
+
+    title = action.get("title")
+    due_at = action.get("due_at")
+    recurrence = action.get("recurrence", "none")
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 160:
+        return "Boss, enna vishayathukku reminder venum-nu sollunga."
+    if not isinstance(due_at, str) or len(due_at) > 64:
+        return "Boss, reminder eppo venum-nu exact-a sollunga."
+    if recurrence not in {"none", "daily", "weekly"}:
+        recurrence = "none"
+    try:
+        due_time = datetime.fromisoformat(due_at.strip().replace("Z", "+00:00"))
+        if due_time.tzinfo is None:
+            raise ValueError("Reminder time must include a timezone.")
+        task = AutomationManager(get_db()).create_task(
+            title.strip(), due_time.isoformat(), recurrence
+        )
+        log_audit(
+            "automation_task_create", target=task["task_id"],
+            status="success", details={"source": "ai_multilingual_chat"},
+        )
+    except ValueError:
+        return (
+            "Boss, andha time valid future time-a illa. "
+            "Konjam vera date/time sollunga."
+        )
+    except Exception as error:
+        print("AI reminder action failed:", type(error).__name__)
+        log_audit("automation_task_create", status="failed")
+        return "Sorry Boss, reminder save panna mudiyala. Konjam neram kazhichu try pannunga."
+    due_label = due_time.astimezone(IST).strftime("%d %b %Y, %I:%M %p")
+    recurrence_label = (
+        " daily" if recurrence == "daily"
+        else " weekly" if recurrence == "weekly" else ""
+    )
+    return (
+        f"Okay Boss! {task['title']} reminder{recurrence_label} set panniten. "
+        f"Time: {due_label} IST. Dashboard open irundha voice alert varum; "
+        "background notification-ku browser push enable pannirukkanum."
+    )
 
 
 # =========================================================
