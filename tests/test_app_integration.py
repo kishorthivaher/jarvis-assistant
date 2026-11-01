@@ -80,6 +80,21 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(response.get_json()["success"])
 
+    def test_successful_otp_verification_creates_single_use_reset_grant(self):
+        client = jarvis_app.app.test_client()
+        with patch.object(jarvis_app, "verify_otp_code", return_value=True), \
+             patch.object(
+                 jarvis_app, "create_pin_reset_authorization",
+                 return_value="opaque-reset-grant"
+             ) as create_grant:
+            response = client.post("/auth/verify-otp", json={"otp": "123456"})
+        self.assertEqual(response.status_code, 200)
+        create_grant.assert_called_once_with()
+        with client.session_transaction() as session:
+            self.assertEqual(
+                session["pin_reset_authorization"], "opaque-reset-grant"
+            )
+
     def test_login_creates_server_side_session_record(self):
         client = jarvis_app.app.test_client()
         with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
@@ -233,11 +248,42 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             response.get_data(as_text=True)
         )
 
+    def test_pin_reset_authorization_is_single_use_and_expires(self):
+        import sqlite3
+        database = sqlite3.connect(":memory:")
+        database.row_factory = sqlite3.Row
+        database.execute("""
+            CREATE TABLE jarvis_reset_authorizations (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                token_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+        """)
+        try:
+            with patch.object(jarvis_app, "get_db", return_value=database), \
+                 patch.object(jarvis_app, "unix_time", return_value=1000):
+                token = jarvis_app.create_pin_reset_authorization()
+                self.assertTrue(
+                    jarvis_app.consume_pin_reset_authorization(token)
+                )
+                self.assertFalse(
+                    jarvis_app.consume_pin_reset_authorization(token)
+                )
+
+                expired_token = jarvis_app.create_pin_reset_authorization()
+            with patch.object(jarvis_app, "get_db", return_value=database), \
+                 patch.object(jarvis_app, "unix_time", return_value=1300):
+                self.assertFalse(
+                    jarvis_app.consume_pin_reset_authorization(expired_token)
+                )
+        finally:
+            database.close()
+
     def test_reset_pin_revokes_all_existing_device_sessions(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as session:
-            session["pin_reset_authorized_until"] = 2000
-        with patch.object(jarvis_app, "unix_time", return_value=1000), \
+            session["pin_reset_authorization"] = "test-reset-grant"
+        with patch.object(jarvis_app, "consume_pin_reset_authorization", return_value=True), \
              patch.object(jarvis_app, "update_pin", return_value=True), \
              patch.object(jarvis_app, "revoke_all_server_sessions", return_value=True) as revoke:
             response = client.post("/auth/reset-pin", json={"pin": "654321"})
@@ -247,8 +293,8 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_reset_pin_reports_when_device_session_revocation_fails(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as session:
-            session["pin_reset_authorized_until"] = 2000
-        with patch.object(jarvis_app, "unix_time", return_value=1000), \
+            session["pin_reset_authorization"] = "test-reset-grant"
+        with patch.object(jarvis_app, "consume_pin_reset_authorization", return_value=True), \
              patch.object(jarvis_app, "update_pin", return_value=True), \
              patch.object(jarvis_app, "revoke_all_server_sessions", return_value=False):
             response = client.post("/auth/reset-pin", json={"pin": "654321"})
@@ -258,8 +304,8 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_unconfirmed_pin_reset_revokes_sessions_and_clears_authorization(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as session:
-            session["pin_reset_authorized_until"] = 2000
-        with patch.object(jarvis_app, "unix_time", return_value=1000), \
+            session["pin_reset_authorization"] = "test-reset-grant"
+        with patch.object(jarvis_app, "consume_pin_reset_authorization", return_value=True), \
              patch.object(jarvis_app, "update_pin", return_value=False), \
              patch.object(
                  jarvis_app, "revoke_all_server_sessions", return_value=True
@@ -269,7 +315,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertIn("sessions were revoked", response.get_json()["message"])
         revoke.assert_called_once_with()
         with client.session_transaction() as session:
-            self.assertNotIn("pin_reset_authorized_until", session)
+            self.assertNotIn("pin_reset_authorization", session)
 
     def test_shared_conversation_id_is_persisted_and_independent_of_secret_key(self):
         # This test must exercise the real shared_conversation_id function,
@@ -305,16 +351,17 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_reset_pin_rejects_malformed_session_expiry_without_server_error(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as session:
-            session["pin_reset_authorized_until"] = "not-a-timestamp"
-        with patch.object(jarvis_app, "unix_time", return_value=1000):
-            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+            session["pin_reset_authorization"] = 12345
+        response = client.post("/auth/reset-pin", json={"pin": "654321"})
         self.assertEqual(response.status_code, 401)
 
     def test_reset_pin_authorization_expires_at_exact_boundary(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as session:
-            session["pin_reset_authorized_until"] = 1000
-        with patch.object(jarvis_app, "unix_time", return_value=1000):
+            session["pin_reset_authorization"] = "expired-reset-grant"
+        with patch.object(
+            jarvis_app, "consume_pin_reset_authorization", return_value=False
+        ):
             response = client.post("/auth/reset-pin", json={"pin": "654321"})
         self.assertEqual(response.status_code, 401)
 
