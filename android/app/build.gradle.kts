@@ -18,7 +18,7 @@ android {
     ) { "jarvisBaseUrl must be HTTPS or a local development host." }
 
     defaultConfig {
-        buildConfigField("String", "JARVIS_BASE_URL", "\\"$jarvisBaseUrl\\"")
+        buildConfigField("String", "JARVIS_BASE_URL", "\"$jarvisBaseUrl\"")
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 35
