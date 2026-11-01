@@ -2,7 +2,7 @@
 
 Development branch: `feature/universal-device-control`
 
-## Current stage: website device management, gated Windows command execution, lease recovery/cancellation, and Android pairing/foreground permission-sync client implemented; Android remote execution and physical-device testing pending
+## Current stage: website device management, gated Windows command execution, lease recovery/cancellation, and Android pairing, foreground/background permission-sync client implemented; Android remote execution and physical-device testing pending
 
 The additive schema is created by `init_db()` and documented in `schema.sql`. It defines:
 
