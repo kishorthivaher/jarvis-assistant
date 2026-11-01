@@ -969,14 +969,25 @@ def preference_question(message):
     return None
 
 
+MEMORY_CONTEXT_MAX_CHARS = 6000
+
+
 def build_memory_context():
+    """Build a bounded prompt context from saved, untrusted memory values."""
     memories = get_memories()
     if not memories:
         return "No saved memories yet."
-    return "\n".join(
+
+    context = "\n".join(
         f"- {key}: {value}"
         for key, value in memories.items()
+        if isinstance(key, str) and value is not None
     )
+    if len(context) <= MEMORY_CONTEXT_MAX_CHARS:
+        return context
+
+    marker = "\n[Additional saved memories omitted to keep the prompt bounded.]"
+    return context[:MEMORY_CONTEXT_MAX_CHARS - len(marker)].rstrip() + marker
 
 
 # =========================================================
