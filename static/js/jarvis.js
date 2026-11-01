@@ -12,6 +12,12 @@ const voiceStage = byId('voiceStage');
 const voiceState = byId('voiceState');
 const toast = byId('toast');
 
+function toggleClass(element, name, enabled) {
+  if (!element || !element.classList) return;
+  if (enabled) element.classList.add(name);
+  else element.classList.remove(name);
+}
+
 let recognition = null;
 let isListening = false;
 let historyMessages = [];
@@ -37,7 +43,7 @@ function formatNumber(value) {
 
 function setVoiceState(state, active = false) {
   if (voiceState) voiceState.textContent = state;
-  if (voiceStage) voiceStage.classList.toggle('active', active);
+  toggleClass(voiceStage, 'active', active);
 }
 
 function addMessage(text, who) {
@@ -202,7 +208,7 @@ async function loadProviders() {
     byId('activeProvider').textContent = data.active_provider || 'Unavailable';
     byId('sidebarProvider').textContent = data.active_provider || 'Unavailable';
     const active = data.active_provider && data.active_provider !== 'Unavailable';
-    byId('sidebarProviderDot').classList.toggle('offline', !active);
+    toggleClass(byId('sidebarProviderDot'), 'offline', !active);
 
     const list = byId('providerList');
     list.replaceChildren();
@@ -350,7 +356,6 @@ async function sendMessage(text) {
   } finally {
     send.disabled = false;
     input.focus();
-    input.focus();
     if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
       setVoiceState('JARVIS STANDING BY', false);
     }
@@ -386,10 +391,10 @@ function showView(name) {
   const allowed = ['assistant', 'history', 'memory', 'usage'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
-    panel.classList.toggle('active', panel.id === 'view-' + name);
+    toggleClass(panel, 'active', panel.id === 'view-' + name);
   });
   document.querySelectorAll('.nav-item').forEach(button => {
-    button.classList.toggle('active', button.dataset.view === name);
+    toggleClass(button, 'active', button.dataset.view === name);
   });
   const titles = {
     assistant: ['Good to see you, Boss.', 'Your intelligence system is ready when you are.'],
