@@ -733,7 +733,6 @@ private fun ChatScreen(
 }
 
 @Composable
-@Composable
 private fun UsageDashboard(usage: UsageStats?) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
