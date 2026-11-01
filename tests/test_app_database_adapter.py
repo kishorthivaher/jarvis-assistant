@@ -120,6 +120,7 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             "ALTER TABLE API_USAGE ADD COLUMN RESERVED_COMPLETION_TOKENS",
             "ALTER TABLE JARVIS_SECURITY ADD COLUMN AUTH_EPOCH",
             "ALTER TABLE JARVIS_SESSIONS ADD COLUMN AUTH_EPOCH",
+            "ALTER TABLE JARVIS_DEVICE_COMMANDS ADD COLUMN CLAIM_LEASE_EXPIRES_AT",
         )
         self.assertTrue(all(s.startswith(allowed_prefixes) for s in statements))
         self.assertFalse(any(
