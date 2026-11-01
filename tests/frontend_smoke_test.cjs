@@ -63,7 +63,7 @@ function makeResponse(status, body, options = {}) {
   };
 }
 
-function createHarness(fetchHandler = async () => makeResponse(200, {})) {
+function createHarness(fetchHandler = async () => makeResponse(200, {}), SpeechRecognitionImpl = null) {
   const ids = [
     'chat', 'message', 'form', 'send', 'voice', 'stopVoice', 'logout',
     'requests', 'tokens', 'remainingRequests', 'remainingTokens',
@@ -82,7 +82,8 @@ function createHarness(fetchHandler = async () => makeResponse(200, {})) {
   };
   const window = {
     location: { replacements: [], replace(url) { this.replacements.push(url); } },
-    speechSynthesis: speech
+    speechSynthesis: speech,
+    ...(SpeechRecognitionImpl ? { SpeechRecognition: SpeechRecognitionImpl } : {})
   };
   const document = {
     getElementById(id) {
@@ -193,6 +194,61 @@ test('message rendering treats user content as text, not executable markup', () 
   assert.equal(rendered.children.length, 0);
 });
 
+
+
+test('voice recognition reports microphone permission errors clearly', async () => {
+  class FakeSpeechRecognition {
+    constructor() { FakeSpeechRecognition.instance = this; }
+    start() { this.started = true; }
+    stop() { this.stopped = true; }
+  }
+
+  const harness = createHarness(undefined, FakeSpeechRecognition);
+  harness.elements.voice.listeners.click();
+  assert.equal(FakeSpeechRecognition.instance.started, true);
+
+  FakeSpeechRecognition.instance.onerror({ error: 'not-allowed' });
+  const botMessages = harness.elements.chat.children.filter(
+    item => item.className === 'msg bot'
+  );
+  assert.match(botMessages.at(-1).textContent, /Microphone permission denied/i);
+});
+
+test('voice recognition start exceptions restore the button and show guidance', () => {
+  class FakeSpeechRecognition {
+    constructor() { FakeSpeechRecognition.instance = this; }
+    start() { throw new Error('recognition already started'); }
+    stop() {}
+  }
+
+  const harness = createHarness(undefined, FakeSpeechRecognition);
+  harness.elements.voice.listeners.click();
+
+  assert.equal(harness.elements.voice.textContent, '🎙 Voice');
+  assert.equal(harness.elements.voice.classes.has('listening'), false);
+  const botMessages = harness.elements.chat.children.filter(
+    item => item.className === 'msg bot'
+  );
+  assert.match(botMessages.at(-1).textContent, /Voice could not start/i);
+});
+
+test('voice recognition end event always resets listening UI', () => {
+  class FakeSpeechRecognition {
+    constructor() { FakeSpeechRecognition.instance = this; }
+    start() { this.onstart(); }
+    stop() { this.stopped = true; }
+  }
+
+  const harness = createHarness(undefined, FakeSpeechRecognition);
+  const recognition = FakeSpeechRecognition.instance;
+  harness.elements.voice.listeners.click();
+  assert.equal(harness.elements.voice.textContent, '🔴 Listening...');
+  assert.equal(harness.elements.voice.classes.has('listening'), true);
+
+  recognition.onend();
+  assert.equal(harness.elements.voice.textContent, '🎙 Voice');
+  assert.equal(harness.elements.voice.classes.has('listening'), false);
+});
 
 test('successful chat replies render, speak, and update dashboard usage', async () => {
   const harness = createHarness(async url => {
