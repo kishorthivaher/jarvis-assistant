@@ -47,7 +47,7 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has secure pairing/heartbeat bootstrap using Windows Credential Manager, synchronizes its own capability grants, and includes a gated command poll/execute/ack path backed by a constrained local executor. Remote execution requires three separate opt-ins and remains disabled by default. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The next Windows milestone is a reviewed constrained executor with local app-ID allowlisting, idempotent command handling, cancellation/lease recovery, and agent-side revalidation immediately before execution. The Android native agent, real operation executors, fresh owner-confirmation workflow, and real-device end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has secure pairing/heartbeat bootstrap using Windows Credential Manager, synchronizes its own capability grants, and includes a gated command poll/execute/ack path backed by a constrained local executor. Remote execution requires three separate opt-ins and remains disabled by default. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The remaining Windows milestones are claim/lease recovery, cancellation, and real-device security testing. The Android native agent and physical Windows/Android end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
 
 
 ## Progress snapshot (2026-11-01)
@@ -71,7 +71,7 @@ The initial pairing/heartbeat milestone was CI-verified. The command-relay code 
 - Added route and SQLite schema tests for accepted, throttled, and window-reset heartbeat behavior.
 
 - Added `GET /api/device-agent/permissions`; it authenticates the device bearer token and returns only that device's platform-scoped grants, with ungranted actions defaulting to false.
-- Windows agent now syncs the permission snapshot after each successful heartbeat and explicitly reports that remote execution remains disabled.
+- Windows agent syncs its permission snapshot after each successful heartbeat; optional command execution requires all three feature flags.
 
 
 ## Command relay foundation (2026-11-01)
@@ -90,7 +90,7 @@ The command relay and Windows agent protocol are implemented behind three indepe
 
 
 - Added `agents/windows/executor.py`: local `device.status`, `apps.list`, and `apps.launch` for only `notepad`, `calculator`, and `paint`. It resolves fixed executables under System32, uses `shell=False`, and rejects arbitrary app IDs/extra arguments. All other actions fail closed.
-- Added executor unit tests and CI byte-compilation. This executor is deliberately not wired into command polling or remote execution.
+- Added executor unit tests and CI byte-compilation. The agent's opt-in poll/execute/ack loop uses this constrained executor.
 
 - The Windows agent can now optionally poll one approved command, validate its expiry, refresh the capability snapshot immediately before execution, execute only through the constrained local executor, and acknowledge a bounded result. Local and server feature flags default off. Added protocol tests for disabled mode, expiry, permission recheck, execution, and acknowledgement.
 
