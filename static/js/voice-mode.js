@@ -10,6 +10,7 @@
   let wakeEnabled = false;
   let awaitingCommand = false;
   let processing = false;
+  let assistantSpeaking = false;
   let restartTimer = null;
   let voiceInputLanguage = 'ta-IN';
   let lastRecognitionError = '';
@@ -45,7 +46,7 @@
   }
 
   function startRecognition() {
-    if (!recognition || !wakeEnabled || listening || processing || document.hidden) return;
+    if (!recognition || !wakeEnabled || listening || (processing && !assistantSpeaking) || document.hidden) return;
     clearRestartTimer();
     try {
       recognition.lang = voiceInputLanguage;
@@ -59,7 +60,7 @@
 
   function scheduleRestart(delay) {
     clearRestartTimer();
-    if (!wakeEnabled || processing || document.hidden) return;
+    if (!wakeEnabled || (processing && !assistantSpeaking) || document.hidden) return;
     restartTimer = window.setTimeout(() => {
       restartTimer = null;
       startRecognition();
@@ -85,9 +86,6 @@
     awaitingCommand = false;
     processing = true;
     clearRestartTimer();
-    if (recognition && listening) {
-      try { recognition.stop(); } catch (_) {}
-    }
     setStatus('PROCESSING', 'JARVIS is preparing your response…', 'PROCESSING YOUR REQUEST');
 
     try {
@@ -104,9 +102,11 @@
       setStatus('SPEAKING', 'JARVIS is replying…', reply);
 
       if (window.JarvisVoice) {
+        assistantSpeaking = true;
         window.JarvisVoice.speak(reply, {
-          onStart: () => setStatus('SPEAKING', 'JARVIS is replying…', reply),
+          onStart: () => { assistantSpeaking = true; setStatus('SPEAKING', 'JARVIS is replying…', reply); },
           onEnd: () => {
+            assistantSpeaking = false;
             processing = false;
             setStatus(wakeEnabled ? 'WAKE WORD ACTIVE' : 'STANDING BY',
               wakeEnabled ? 'Sollunga Boss… say “Hey Jarvis” to call me.' : 'Enable wake word to use hands-free voice.',
@@ -114,6 +114,7 @@
             scheduleRestart(500);
           },
           onError: message => {
+            assistantSpeaking = false;
             processing = false;
             setStatus('VOICE ERROR', message, 'VOICE PLAYBACK ISSUE');
             scheduleRestart(700);
@@ -178,6 +179,21 @@
         // Show the transcript used by the wake-word matcher in the HUD.
         if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'HEARD: ' + recognizedTranscript;
 
+        if (assistantSpeaking) {
+          const interruptWake = findWakeWord(recognizedTranscript);
+          if (!interruptWake) continue;
+          const interruptCommand = (recognizedTranscript.slice(0, interruptWake.index) + ' ' + recognizedTranscript.slice(interruptWake.index + interruptWake.length)).replace(/^\s+|\s+$/g, '').trim();
+          if (window.JarvisVoice) window.JarvisVoice.stop();
+          assistantSpeaking = false;
+          processing = false;
+          if (interruptCommand) askJarvis(interruptCommand);
+          else {
+            awaitingCommand = true;
+            setStatus('LISTENING FOR COMMAND', 'JARVIS paused. Speak your command.', 'I AM LISTENING');
+          }
+          return;
+        }
+        if (processing) continue;
         if (awaitingCommand) {
           if (byId('hudLastResponse')) byId('hudLastResponse').textContent = 'You: ' + transcript;
           askJarvis(transcript);
@@ -202,21 +218,21 @@
         awaitingCommand = true;
         processing = true;
         clearRestartTimer();
-        if (recognition && listening) {
-          try { recognition.stop(); } catch (_) {}
-        }
         setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?');
 
         const wakeReply = 'Yes Boss? Sollunga.';
         if (window.JarvisVoice) {
+          assistantSpeaking = true;
           window.JarvisVoice.speak(wakeReply, {
-            onStart: () => setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'),
+            onStart: () => { assistantSpeaking = true; setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'); },
             onEnd: () => {
+              assistantSpeaking = false;
               processing = false;
               setStatus('LISTENING FOR COMMAND', 'Sollunga Boss… I am listening.', 'JARVIS IS READY');
               scheduleRestart(400);
             },
             onError: message => {
+              assistantSpeaking = false;
               processing = false;
               setStatus('LISTENING FOR COMMAND', message || 'Voice reply unavailable. Please speak your command.', 'JARVIS IS READY');
               scheduleRestart(400);
@@ -249,7 +265,7 @@
 
     recognition.onend = () => {
       listening = false;
-      if (wakeEnabled && !processing && !document.hidden) {
+      if (wakeEnabled && (!processing || assistantSpeaking) && !document.hidden) {
         if (lastRecognitionError && lastRecognitionError !== 'aborted') {
           const code = lastRecognitionError;
           const labels = {
