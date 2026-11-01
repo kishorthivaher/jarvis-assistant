@@ -56,7 +56,7 @@ class AIFallbackTests(unittest.TestCase):
             "Hello", "session-1", system_prompt_extra=None,
             reserved_completion_tokens=700
         )
-        self.release.assert_not_called()
+        self.release_mock.assert_not_called()
 
     def test_missing_groq_key_uses_gemini_directly(self):
         with patch.object(jarvis_app, "GROQ_API_KEY", ""), patch.object(
@@ -163,7 +163,7 @@ class AIFallbackTests(unittest.TestCase):
             with self.assertRaises(jarvis_app.requests.HTTPError):
                 jarvis_app.ask_gemini("Hello", "session-1")
 
-        self.release.assert_not_called()
+        self.release_mock.assert_not_called()
 
 
 if __name__ == "__main__":
