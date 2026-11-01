@@ -1,9 +1,15 @@
 package com.jarvis.assistant
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.webkit.JavascriptInterface
@@ -25,7 +31,11 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             PendingAction("Start timer?", "Open Clock to start a timer for ${seconds / 60} minutes and ${seconds % 60} seconds.")
         class ContactCall(val name: String) :
             PendingAction("Choose contact?", "Open your contacts and select $name. JARVIS will then open the dialer for your confirmation.")
+        class Reminder(val delayMillis: Long, val message: String, val delayLabel: String) :
+            PendingAction("Set reminder?", "Notify you in $delayLabel:\n\n$message")
     }
+
+    private var pendingReminder: PendingAction.Reminder? = null
 
     @JavascriptInterface
     fun handleVoiceCommand(command: String) {
@@ -73,8 +83,27 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         if (timerMatch != null) {
             val amount = timerMatch.groupValues[1].toIntOrNull() ?: return null
             val unit = timerMatch.groupValues[2]
-            val seconds = amount * if (unit.startsWith("min")) 60 else 1
+            val seconds = amount * if (unit.startsWith("min", ignoreCase = true)) 60 else 1
             if (seconds in 1..86400) return PendingAction.Timer(seconds)
+        }
+
+        val reminderMatch = Regex(
+            """remind\s+me\s+in\s+(\d{1,5})\s*(seconds?|secs?|minutes?|mins?|hours?)\s+to\s+(.+)""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (reminderMatch != null) {
+            val amount = reminderMatch.groupValues[1].toLongOrNull() ?: return null
+            val unit = reminderMatch.groupValues[2].lowercase()
+            val message = reminderMatch.groupValues[3].trim().take(500)
+            val multiplier = when {
+                unit.startsWith("hour") -> 3_600_000L
+                unit.startsWith("min") -> 60_000L
+                else -> 1_000L
+            }
+            val delay = amount * multiplier
+            if (delay in 1_000L..604_800_000L && message.isNotBlank()) {
+                return PendingAction.Reminder(delay, message, "$amount $unit")
+            }
         }
 
         val contactMatch = Regex("""(?:call|dial|phone)\s+([A-Za-z][A-Za-z .'-]{1,59})""", RegexOption.IGNORE_CASE).find(text)
@@ -109,6 +138,11 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             }
             return
         }
+        if (action is PendingAction.Reminder) {
+            scheduleReminderOrRequestPermission(action)
+            return
+        }
+
         val intent = when (action) {
             is PendingAction.Call -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${action.number}"))
             is PendingAction.Sms -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${action.number}")).apply {
@@ -120,7 +154,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS alarm")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             }
-            is PendingAction.ContactCall -> return
+            is PendingAction.ContactCall, is PendingAction.Reminder -> return
             is PendingAction.Timer -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, action.seconds)
                 putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS timer")
@@ -134,6 +168,51 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             Toast.makeText(activity, "Could not open the required Android app.", Toast.LENGTH_LONG).show()
         }
     }
+
+    private fun scheduleReminderOrRequestPermission(reminder: PendingAction.Reminder) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingReminder = reminder
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_POST_NOTIFICATIONS)
+            return
+        }
+        scheduleReminder(reminder)
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray) {
+        if (requestCode != REQUEST_POST_NOTIFICATIONS) return
+        val reminder = pendingReminder
+        pendingReminder = null
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && reminder != null) {
+            scheduleReminder(reminder)
+        } else {
+            Toast.makeText(activity, "Notification permission denied. Reminder was not scheduled.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun scheduleReminder(reminder: PendingAction.Reminder) {
+        try {
+            val intent = Intent(activity, JarvisReminderReceiver::class.java).apply {
+                putExtra(JarvisReminderReceiver.EXTRA_MESSAGE, reminder.message)
+            }
+            val requestCode = (System.currentTimeMillis() and 0x7fffffff).toInt()
+            val pendingIntent = PendingIntent.getBroadcast(
+                activity, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarmManager = activity.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + reminder.delayMillis,
+                pendingIntent
+            )
+            Toast.makeText(activity, "JARVIS reminder scheduled.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(activity, "Could not schedule the reminder.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQUEST_PICK_CONTACT || resultCode != Activity.RESULT_OK) return
         val contactUri = data?.data ?: return
@@ -157,5 +236,6 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
 
     companion object {
         private const val REQUEST_PICK_CONTACT = 7412
+        private const val REQUEST_POST_NOTIFICATIONS = 7413
     }
 }
