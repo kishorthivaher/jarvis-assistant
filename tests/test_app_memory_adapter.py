@@ -64,6 +64,27 @@ class AppMemoryAdapterTests(unittest.TestCase):
             self.assertFalse(jarvis_app.save_memory("favorite_food", "Dosa"))
             self.assertEqual(jarvis_app.get_memories(), {})
 
+    def test_build_memory_context_preserves_short_memories(self):
+        memories = {
+            "favorite_food": "Dosa",
+            "user_name": "Boss",
+        }
+        with patch.object(jarvis_app, "get_memories", return_value=memories):
+            self.assertEqual(
+                jarvis_app.build_memory_context(),
+                "- favorite_food: Dosa\n- user_name: Boss",
+            )
+
+    def test_build_memory_context_is_bounded_and_marks_omitted_memories(self):
+        oversized = {"long_note": "x" * (jarvis_app.MEMORY_CONTEXT_MAX_CHARS + 500)}
+        with patch.object(jarvis_app, "get_memories", return_value=oversized):
+            context = jarvis_app.build_memory_context()
+
+        self.assertLessEqual(len(context), jarvis_app.MEMORY_CONTEXT_MAX_CHARS)
+        self.assertTrue(context.endswith(
+            "[Additional saved memories omitted to keep the prompt bounded.]"
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
