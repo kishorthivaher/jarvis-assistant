@@ -167,7 +167,32 @@
         }
 
         awaitingCommand = true;
+        processing = true;
+        clearRestartTimer();
+        if (recognition && listening) {
+          try { recognition.stop(); } catch (_) {}
+        }
         setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?');
+
+        const wakeReply = 'Yes Boss? Sollunga.';
+        if (window.JarvisVoice) {
+          window.JarvisVoice.speak(wakeReply, {
+            onStart: () => setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'),
+            onEnd: () => {
+              processing = false;
+              setStatus('LISTENING FOR COMMAND', 'Sollunga Boss… I am listening.', 'JARVIS IS READY');
+              scheduleRestart(400);
+            },
+            onError: message => {
+              processing = false;
+              setStatus('LISTENING FOR COMMAND', message || 'Voice reply unavailable. Please speak your command.', 'JARVIS IS READY');
+              scheduleRestart(400);
+            }
+          });
+        } else {
+          processing = false;
+          scheduleRestart(400);
+        }
       }
     };
 
