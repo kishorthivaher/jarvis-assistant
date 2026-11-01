@@ -7,6 +7,7 @@
 
   let recognition = null;
   let listening = false;
+  let recognitionStarting = false;
   let wakeEnabled = false;
   let awaitingCommand = false;
   let processing = false;
@@ -46,12 +47,14 @@
   }
 
   function startRecognition() {
-    if (!recognition || !wakeEnabled || listening || (processing && !assistantSpeaking) || document.hidden) return;
+    if (!recognition || !wakeEnabled || listening || recognitionStarting || document.hidden) return;
     clearRestartTimer();
     try {
       recognition.lang = voiceInputLanguage;
+      recognitionStarting = true;
       recognition.start();
     } catch (error) {
+      recognitionStarting = false;
       setStatus('MIC START RETRY', 'Browser could not start the microphone (' +
         (error.name || 'unknown') + '). Retrying…', 'MIC START FAILED');
       scheduleRestart(1200);
@@ -60,7 +63,7 @@
 
   function scheduleRestart(delay) {
     clearRestartTimer();
-    if (!wakeEnabled || (processing && !assistantSpeaking) || document.hidden) return;
+    if (!wakeEnabled || document.hidden) return;
     restartTimer = window.setTimeout(() => {
       restartTimer = null;
       startRecognition();
@@ -142,6 +145,7 @@
     recognition.maxAlternatives = 5;
 
     recognition.onstart = () => {
+      recognitionStarting = false;
       listening = true;
       lastRecognitionError = '';
       setStatus(awaitingCommand ? 'LISTENING FOR COMMAND' : 'MICROPHONE READY · SPEAK NOW',
@@ -265,7 +269,8 @@
 
     recognition.onend = () => {
       listening = false;
-      if (wakeEnabled && (!processing || assistantSpeaking) && !document.hidden) {
+      recognitionStarting = false;
+      if (wakeEnabled && !document.hidden) {
         if (lastRecognitionError && lastRecognitionError !== 'aborted') {
           const code = lastRecognitionError;
           const labels = {
@@ -337,7 +342,7 @@
       if (listening) {
         try { recognition.stop(); } catch (_) {}
       }
-    } else if (!processing) {
+    } else {
       scheduleRestart(300);
     }
   });
