@@ -33,6 +33,7 @@ function showToast(message) {
 
 function goToLogin() {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (chat) chat.replaceChildren();
   window.location.replace('/login');
 }
 
@@ -465,7 +466,7 @@ if (SpeechRecognition) {
   recognition.continuous = false;
   recognition.onstart = () => {
     isListening = true;
-    voiceButton.textContent = '● Listening…';
+    voiceButton.textContent = '🔴 Listening...';
     voiceButton.classList.add('listening');
     setVoiceState('LISTENING TO BOSS', true);
   };
