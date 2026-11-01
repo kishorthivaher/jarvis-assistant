@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         deviceAgent = JarvisAndroidDeviceAgent(applicationContext)
+        if (deviceAgent.isPaired()) JarvisDeviceSyncWorker.schedule(applicationContext)
         window.statusBarColor = AndroidColor.rgb(7, 17, 31)
         window.navigationBarColor = AndroidColor.rgb(7, 17, 31)
         window.decorView.systemUiVisibility = 0
@@ -246,6 +247,7 @@ class MainActivity : ComponentActivity() {
                                                 val sync = withContext(Dispatchers.IO) {
                                                     deviceAgent.heartbeatAndSync()
                                                 }
+                                                JarvisDeviceSyncWorker.schedule(applicationContext)
                                                 agentStatus.value = "Paired: " + deviceId.take(8)
                                                 val enabled = sync.permissions.filterValues { it }.keys.sorted()
                                                 permissionSummary.value = if (enabled.isEmpty()) {
