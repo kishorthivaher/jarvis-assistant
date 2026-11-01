@@ -55,6 +55,11 @@ class DevicePairingRouteTests(unittest.TestCase):
         response = self.client.post(
             "/api/devices/pairing",
             headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 2,
+            },
         )
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
@@ -67,6 +72,54 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIsNotNone(insert)
         self.assertNotEqual(insert[1][0], body["pairing_code"])
         self.assertEqual(insert[1][1], "test-owner-id")
+
+    def test_temporary_session_requires_owner_selected_duration(self):
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 0,
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.db_calls, [])
+
+    def test_owner_mobile_session_is_android_only(self):
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "windows",
+                "session_type": "owner",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.db_calls, [])
+
+    def test_existing_session_slot_blocks_another_pairing_code(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT 1 FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"occupied": 1}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "windows",
+                "session_type": "permanent",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
 
     def test_pairing_creation_rejects_cross_origin_request(self):
         response = self.client.post(
@@ -88,7 +141,12 @@ class DevicePairingRouteTests(unittest.TestCase):
             if "INSERT INTO jarvis_device_pairing_limits" in sql:
                 result.fetchone.return_value = {"attempts": 1}
             elif "DELETE FROM jarvis_device_pairings" in sql:
-                result.fetchone.return_value = {"owner_id": "test-owner-id"}
+                result.fetchone.return_value = {
+                "owner_id": "test-owner-id",
+                "session_type": "permanent",
+                "session_expires_at": None,
+                "target_platform": "windows",
+            }
             else:
                 result.fetchone.return_value = None
             result.fetchall.return_value = []
