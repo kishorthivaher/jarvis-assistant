@@ -87,6 +87,34 @@ class DeviceControlSchemaTests(unittest.TestCase):
         )
 
 
+    def test_heartbeat_throttle_schema_is_per_device(self):
+        now = int(time.time())
+        self.db.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, device_name, platform, token_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("d-heartbeat", "owner", "Windows PC", "windows", "hash-h", now),
+        )
+        statement = """
+            INSERT INTO jarvis_device_heartbeat_limits (device_id, last_request_at)
+            VALUES (?, ?)
+            ON CONFLICT(device_id) DO UPDATE SET
+                last_request_at = excluded.last_request_at
+            WHERE jarvis_device_heartbeat_limits.last_request_at <= excluded.last_request_at - 10
+            RETURNING device_id
+        """
+        self.assertEqual(
+            self.db.execute(statement, ("d-heartbeat", now)).fetchone()["device_id"],
+            "d-heartbeat",
+        )
+        self.assertIsNone(
+            self.db.execute(statement, ("d-heartbeat", now + 5)).fetchone()
+        )
+        self.assertEqual(
+            self.db.execute(statement, ("d-heartbeat", now + 10)).fetchone()["device_id"],
+            "d-heartbeat",
+        )
+
     def test_device_permissions_schema_defaults_to_disabled(self):
         now = int(time.time())
         self.db.execute(
