@@ -181,6 +181,19 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(params[0], 1234)
         self.assertNotEqual(params[1], "opaque-token")
 
+    def test_sensitive_pages_include_browser_security_headers(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("X-Content-Type-Options"), "nosniff"
+        )
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(
+            response.headers.get("Referrer-Policy"),
+            "strict-origin-when-cross-origin",
+        )
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+
     def test_login_page_redirects_only_when_server_session_is_valid(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as login_session:
