@@ -232,7 +232,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
              patch.object(jarvis_app, "_session_token_hash", return_value="token-digest"):
             token = jarvis_app.create_server_session("shared-session")
         self.assertIsInstance(token, str)
-        insert_sql, params = db.execute.call_args.args
+        insert_sql, params = db.execute.call_args_list[1].args
         self.assertIn("auth_epoch", insert_sql)
         self.assertEqual(params, [
             "token-digest", "shared-session", 1234,
