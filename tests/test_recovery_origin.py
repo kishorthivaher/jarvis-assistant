@@ -71,5 +71,50 @@ class RecoveryOriginTests(unittest.TestCase):
         send_otp.assert_called_once_with()
 
 
+    def test_cross_site_fetch_metadata_blocks_all_authentication_mutations(self):
+        endpoints = (
+            "/auth/login",
+            "/auth/logout",
+            "/auth/forgot",
+            "/auth/verify-otp",
+            "/auth/reset-pin",
+        )
+        for endpoint in endpoints:
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post(
+                    endpoint,
+                    json={},
+                    headers={
+                        "Origin": "https://attacker.example",
+                        "Sec-Fetch-Site": "cross-site",
+                    },
+                )
+                self.assertEqual(response.status_code, 403)
+                self.assertIn(
+                    "Cross-site authentication",
+                    response.get_json()["message"],
+                )
+
+    def test_mismatched_origin_blocks_login_and_logout(self):
+        for endpoint in ("/auth/login", "/auth/logout"):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post(
+                    endpoint,
+                    json={"pin": "123456"},
+                    headers={"Origin": "https://attacker.example"},
+                )
+                self.assertEqual(response.status_code, 403)
+
+    def test_same_origin_login_request_reaches_login_validation(self):
+        with patch.dict(os.environ, {"RENDER": "false"}):
+            response = self.client.post(
+                "/auth/login",
+                json={"pin": "123"},
+                headers={"Origin": "http://localhost"},
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("6-digit PIN", response.get_json()["message"])
+
+
 if __name__ == "__main__":
     unittest.main()
