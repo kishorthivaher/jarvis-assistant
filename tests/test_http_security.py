@@ -1,0 +1,98 @@
+"""HTTP cookie and response-header security regression tests."""
+
+import os
+import unittest
+from unittest.mock import patch
+
+try:
+    with patch.dict(os.environ, {
+        "SECRET_KEY": "jarvis-http-security-test-secret",
+        "JARVIS_SKIP_STARTUP": "1",
+    }):
+        import app as jarvis_app
+except ModuleNotFoundError as error:
+    if error.name == "flask":
+        jarvis_app = None
+    else:
+        raise
+
+
+@unittest.skipIf(jarvis_app is None, "Flask is required for HTTP security tests")
+class HttpSecurityTests(unittest.TestCase):
+
+    def setUp(self):
+        self.client = jarvis_app.app.test_client()
+
+    def test_session_cookie_is_secure_httponly_samesite_and_persistent(self):
+        original_secure = jarvis_app.app.config["SESSION_COOKIE_SECURE"]
+        original_httponly = jarvis_app.app.config["SESSION_COOKIE_HTTPONLY"]
+        original_samesite = jarvis_app.app.config["SESSION_COOKIE_SAMESITE"]
+        jarvis_app.app.config.update({
+            "SESSION_COOKIE_SECURE": True,
+            "SESSION_COOKIE_HTTPONLY": True,
+            "SESSION_COOKIE_SAMESITE": "Lax",
+        })
+        try:
+            with (
+                patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)),
+                patch.object(jarvis_app, "current_auth_epoch", return_value=1),
+                patch.object(jarvis_app, "verify_pin", return_value=True),
+                patch.object(jarvis_app, "clear_login_attempts", return_value=True),
+                patch.object(
+                    jarvis_app, "shared_conversation_id",
+                    return_value="cookie-security-test-session",
+                ),
+                patch.object(
+                    jarvis_app, "create_server_session",
+                    return_value="cookie-security-server-token",
+                ),
+                patch.object(jarvis_app, "log_audit"),
+            ):
+                response = self.client.post(
+                    "/auth/login",
+                    json={"pin": "123456"},
+                )
+        finally:
+            jarvis_app.app.config.update({
+                "SESSION_COOKIE_SECURE": original_secure,
+                "SESSION_COOKIE_HTTPONLY": original_httponly,
+                "SESSION_COOKIE_SAMESITE": original_samesite,
+            })
+
+        self.assertEqual(response.status_code, 200)
+        cookie_headers = response.headers.getlist("Set-Cookie")
+        session_cookie = next(
+            (value for value in cookie_headers if value.startswith("session=")),
+            "",
+        )
+        self.assertTrue(session_cookie)
+        self.assertIn("Secure", session_cookie)
+        self.assertIn("HttpOnly", session_cookie)
+        self.assertIn("SameSite=Lax", session_cookie)
+        self.assertIn("Expires=", session_cookie)
+
+    def test_sensitive_responses_are_not_cached(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+
+    def test_baseline_browser_security_headers_are_present(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(
+            response.headers.get("Referrer-Policy"),
+            "strict-origin-when-cross-origin",
+        )
+        self.assertEqual(
+            response.headers.get("X-Permitted-Cross-Domain-Policies"),
+            "none",
+        )
+        self.assertEqual(
+            response.headers.get("Permissions-Policy"),
+            "microphone=(self), camera=(), geolocation=()",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
