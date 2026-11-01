@@ -157,7 +157,7 @@ class JarvisAndroidDeviceAgent(context: Context) {
         val result = when {
             !permissionBody.optBoolean("success") ->
                 OperationResult(false, "permission_sync_failed", "Could not refresh Android permissions.")
-            !freshPermissions.optBoolean(action, false) ->
+            knownPermissions[action] != true || !freshPermissions.optBoolean(action, false) ->
                 OperationResult(false, "permission_not_granted", "The Android capability is not currently granted.")
             action == "device.status" ->
                 OperationResult(
