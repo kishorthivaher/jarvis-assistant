@@ -1,1 +1,485 @@
-/* JARVIS frontend logic */
+// ELEMENTS
+
+const chat = document.getElementById('chat');
+const input = document.getElementById('message');
+const form = document.getElementById('form');
+const send = document.getElementById('send');
+
+const voiceButton = document.getElementById('voice');
+const stopVoiceButton = document.getElementById('stopVoice');
+const logoutButton = document.getElementById('logout');
+
+let recognition = null;
+let isListening = false;
+
+
+// SESSION EXPIRED HANDLER
+
+function goToLogin() {
+
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+
+  window.location.replace('/login');
+
+}
+
+
+// LOGOUT
+
+logoutButton.addEventListener('click', async () => {
+
+  if (!confirm('Boss, JARVIS-la irundhu logout pannalama?')) {
+    return;
+  }
+
+  logoutButton.disabled = true;
+  logoutButton.textContent = 'Logging out...';
+
+  try {
+
+    const response = await fetch('/auth/logout', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      cache: 'no-store'
+    });
+
+    if (response.status === 401) {
+      goToLogin();
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error('Logout failed');
+    }
+
+    goToLogin();
+
+  } catch (error) {
+
+    console.error('Logout error:', error);
+
+    logoutButton.disabled = false;
+    logoutButton.textContent = 'Logout ↗';
+
+    alert('Logout failed. Please try again.');
+
+  }
+
+});
+
+
+// NUMBER FORMAT
+
+function formatNumber(number) {
+  return Number(number || 0).toLocaleString('en-IN');
+}
+
+
+// UPDATE USAGE DASHBOARD
+
+function updateDashboard(data) {
+
+  if (!data) return;
+
+  document.getElementById('requests').textContent =
+    formatNumber(data.requests) + ' / ' +
+    formatNumber(data.request_limit);
+
+  document.getElementById('tokens').textContent =
+    formatNumber(data.total_tokens) + ' / ' +
+    formatNumber(data.token_limit);
+
+  document.getElementById('remainingRequests').textContent =
+    formatNumber(data.remaining_requests);
+
+  document.getElementById('remainingTokens').textContent =
+    formatNumber(data.remaining_tokens);
+
+  document.getElementById('promptTokens').textContent =
+    formatNumber(data.prompt_tokens);
+
+  document.getElementById('completionTokens').textContent =
+    formatNumber(data.completion_tokens);
+
+  const percentage = Number(data.token_percentage || 0);
+
+  document.getElementById('percentage').textContent =
+    percentage.toFixed(2) + '%';
+
+  document.getElementById('progress').style.width =
+    Math.min(100, percentage) + '%';
+
+  document.getElementById('usageDate').textContent =
+    'Date: ' + (data.date || 'Today') +
+    ' | Updated on page load and after each chat';
+
+}
+
+
+// FETCH USAGE
+
+async function loadUsage() {
+
+  try {
+
+    const response = await fetch('/usage', {
+      cache: 'no-store'
+    });
+
+    if (response.status === 401 || response.redirected) {
+      goToLogin();
+      return;
+    }
+
+    if (!response.ok) return;
+
+    const data = await response.json();
+
+    updateDashboard(data);
+
+  } catch (error) {
+
+    console.error('Usage loading error:', error);
+
+  }
+
+}
+
+
+// LOAD SHARED CONVERSATION HISTORY
+
+async function loadHistory() {
+  // Prevent a new message racing with history restoration.
+  send.disabled = true;
+
+  try {
+    const response = await fetch('/history', {
+      cache: 'no-store'
+    });
+
+    if (response.status === 401 || response.redirected) {
+      goToLogin();
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error('Conversation history unavailable');
+    }
+
+    const data = await response.json();
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+
+    if (messages.length > 0) {
+      chat.replaceChildren();
+
+      messages.forEach(item => {
+        if (
+          item &&
+          typeof item.content === 'string' &&
+          (item.role === 'user' || item.role === 'assistant')
+        ) {
+          addMessage(
+            item.content,
+            item.role === 'user' ? 'user' : 'bot'
+          );
+        }
+      });
+    }
+  } catch (error) {
+    console.error('History loading error:', error);
+  } finally {
+    send.disabled = false;
+  }
+}
+
+
+// CHAT MESSAGES
+
+function addMessage(text, who) {
+
+  const el = document.createElement('div');
+
+  el.className = 'msg ' + who;
+
+  el.textContent = text;
+
+  if (who === 'bot' && text.startsWith('Website: https://')) {
+
+    const url = text.slice(9).trim();
+
+    el.textContent = 'Website: ';
+
+    const a = document.createElement('a');
+
+    a.href = url;
+    a.textContent = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+
+    el.appendChild(a);
+
+  }
+
+  chat.appendChild(el);
+
+  chat.scrollTop = chat.scrollHeight;
+
+}
+
+
+// JARVIS VOICE REPLY
+
+function speakReply(text) {
+
+  if (!('speechSynthesis' in window)) {
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(text);
+
+  speech.lang = 'ta-IN';
+  speech.rate = 1;
+  speech.pitch = 1;
+  speech.volume = 1;
+
+  const voices = window.speechSynthesis.getVoices();
+
+  const tamilVoice = voices.find(voice =>
+    voice.lang.toLowerCase().startsWith('ta')
+  );
+
+  if (tamilVoice) {
+    speech.voice = tamilVoice;
+  }
+
+  window.speechSynthesis.speak(speech);
+
+}
+
+
+// SEND MESSAGE TO GROQ
+
+async function sendMessage(text) {
+
+  text = (text || '').trim();
+
+  if (!text || send.disabled) return;
+
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+
+  addMessage(text, 'user');
+
+  input.value = '';
+
+  send.disabled = true;
+
+  try {
+
+    const response = await fetch('/chat', {
+
+      method: 'POST',
+
+      headers: {
+        'Content-Type': 'application/json'
+      },
+
+      body: JSON.stringify({
+        message: text
+      })
+
+    });
+
+    if (response.status === 401 || response.redirected) {
+      goToLogin();
+      return;
+    }
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.reply || 'Server error');
+    }
+
+    const reply =
+      data.reply || 'Sorry Boss, response varala.';
+
+    addMessage(reply, 'bot');
+
+    speakReply(reply);
+
+    if (data.usage) {
+      updateDashboard(data.usage);
+    } else {
+      loadUsage();
+    }
+
+  } catch (error) {
+
+    addMessage(
+      'Boss, connection issue. Konjam neram kazhichu try pannunga.',
+      'bot'
+    );
+
+    console.error('Chat error:', error);
+
+  } finally {
+
+    send.disabled = false;
+
+    input.focus();
+
+  }
+
+}
+
+
+// TEXT MESSAGE FORM
+
+form.addEventListener('submit', event => {
+
+  event.preventDefault();
+
+  sendMessage(input.value);
+
+});
+
+
+// QUICK BUTTONS
+
+document.querySelectorAll('[data-msg]').forEach(button => {
+
+  button.addEventListener('click', () => {
+
+    sendMessage(button.dataset.msg);
+
+  });
+
+});
+
+
+// VOICE RECOGNITION
+
+const SpeechRecognition =
+  window.SpeechRecognition ||
+  window.webkitSpeechRecognition;
+
+if (SpeechRecognition) {
+
+  recognition = new SpeechRecognition();
+
+  recognition.lang = 'ta-IN';
+
+  recognition.interimResults = false;
+
+  recognition.continuous = false;
+
+  recognition.onstart = () => {
+
+    isListening = true;
+
+    voiceButton.textContent = '🔴 Listening...';
+
+    voiceButton.classList.add('listening');
+
+  };
+
+  recognition.onresult = event => {
+
+    const transcript =
+      event.results[0][0].transcript;
+
+    input.value = transcript;
+
+    sendMessage(transcript);
+
+  };
+
+  recognition.onerror = event => {
+
+    addMessage(
+      'Voice error: ' + event.error +
+      '. Boss, microphone permission check pannunga.',
+      'bot'
+    );
+
+  };
+
+  recognition.onend = () => {
+
+    isListening = false;
+
+    voiceButton.textContent = '🎙 Voice';
+
+    voiceButton.classList.remove('listening');
+
+  };
+
+  voiceButton.addEventListener('click', () => {
+
+    if (isListening) {
+
+      recognition.stop();
+
+      return;
+
+    }
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    try {
+
+      recognition.start();
+
+    } catch (error) {
+
+      console.error('Voice start error:', error);
+
+    }
+
+  });
+
+} else {
+
+  voiceButton.disabled = true;
+
+  voiceButton.textContent = 'Voice Not Supported';
+
+  voiceButton.title =
+    'Voice recognition is not supported in this browser';
+
+}
+
+
+// STOP SPEAKING BUTTON
+
+stopVoiceButton.addEventListener('click', () => {
+
+  if ('speechSynthesis' in window) {
+
+    window.speechSynthesis.cancel();
+
+  }
+
+  if (recognition && isListening) {
+
+    recognition.stop();
+
+  }
+
+});
+
+
+// INITIAL DASHBOARD AND CONVERSATION LOAD
+
+loadUsage();
+loadHistory();
