@@ -4,7 +4,7 @@ Native Android client for the existing JARVIS Flask service.
 
 ## Development backend configuration
 
-The Android app does **not** hardcode or default to the live production Render service. By default it targets the Android emulator host `http://10.0.2.2:5000` for a locally running Flask development server. Override with `-PjarvisBaseUrl=https://YOUR-DEV-HOST` when building against a dedicated development backend. The build accepts HTTPS URLs or local development hosts only; cleartext HTTP is enabled only in the debug manifest. Never point this development branch build at production until explicitly approved.
+The Android app does **not** hardcode or default to the live production Render service. By default it targets the Android emulator host `http://10.0.2.2:5000` for a locally running Flask development server. Override with `-PjarvisBaseUrl=https://YOUR-DEV-HOST` when building against a dedicated development backend. The build accepts HTTPS URLs or local development hosts only; cleartext HTTP is enabled only in the debug manifest. Android remote execution is disabled by default; explicitly opt in only for a controlled development test with `-PjarvisAndroidRemoteExecution=true`. Never point this development branch build at production until explicitly approved.
 
 ## Current first build
 
@@ -18,7 +18,7 @@ The Android app does **not** hardcode or default to the live production Render s
 - Native Android device pairing using the website's one-time 8-digit pairing code
 - Device token encrypted with AES-GCM using a non-exportable Android Keystore key
 - Authenticated heartbeat and per-device permission synchronization every 60 seconds while foregrounded, plus WorkManager background sync at Android's 15-minute minimum interval (subject to OS scheduling)
-- Remote Android command execution is not implemented or enabled; permission sync is read-only
+- Android remote operations are opt-in at build time and limited to read-only `device.status` and `apps.list`; both require a server-side relay enablement, a per-device capability grant, and a separate owner approval
 - HTTPS for remote development hosts; HTTP only for local emulator/loopback development builds
 
 ## Build in GitHub Actions
