@@ -211,6 +211,14 @@ def init_db():
     """)
 
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_reset_authorizations (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            token_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL
+        )
+    """)
+
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_login_attempts (
             ip_key TEXT PRIMARY KEY,
             attempts INTEGER NOT NULL DEFAULT 0,
@@ -503,6 +511,50 @@ def revoke_server_session(token):
         return False
 
 
+def create_pin_reset_authorization():
+    """Create a short-lived, single-use PIN reset grant stored server-side."""
+    token = secrets.token_urlsafe(32)
+    get_db().execute(
+        """
+        INSERT INTO jarvis_reset_authorizations (id, token_hash, expires_at)
+        VALUES (1, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            token_hash = excluded.token_hash,
+            expires_at = excluded.expires_at
+        """,
+        [_session_token_hash(token), unix_time() + 300],
+    )
+    return token
+
+
+def consume_pin_reset_authorization(token):
+    """Atomically consume a reset grant; a token can succeed only once."""
+    if not isinstance(token, str) or not token:
+        return False
+    consumed = get_db().execute(
+        """
+        DELETE FROM jarvis_reset_authorizations
+        WHERE id = 1
+          AND token_hash = ?
+          AND expires_at > ?
+        RETURNING id
+        """,
+        [_session_token_hash(token), unix_time()],
+    ).fetchone()
+    return consumed is not None
+
+
+def revoke_pin_reset_authorization(token):
+    """Invalidate a previously issued reset grant."""
+    if not isinstance(token, str) or not token:
+        return True
+    get_db().execute(
+        "DELETE FROM jarvis_reset_authorizations WHERE id = ? AND token_hash = ?",
+        [1, _session_token_hash(token)],
+    )
+    return True
+
+
 def login_required(function):
     @wraps(function)
     def wrapper(*args, **kwargs):
@@ -766,8 +818,9 @@ def auth_logout():
 @app.route("/auth/forgot", methods=["POST"])
 def auth_forgot():
     # A previous OTP verification must not authorize a later reset request.
-    session.pop("pin_reset_authorized_until", None)
+    previous_grant = session.pop("pin_reset_authorization", None)
     try:
+        revoke_pin_reset_authorization(previous_grant)
         success, message = create_and_send_otp()
         log_audit(
             "otp_request",
@@ -793,12 +846,13 @@ def auth_verify_otp():
     data = request_json_object()
     otp = str(data.get("otp", "")).strip()
 
-    # Clear any old authorization before checking this OTP.
-    session.pop("pin_reset_authorized_until", None)
+    # Revoke any prior grant before checking another OTP.
+    previous_grant = session.pop("pin_reset_authorization", None)
 
     try:
+        revoke_pin_reset_authorization(previous_grant)
         if verify_otp_code(otp):
-            session["pin_reset_authorized_until"] = unix_time() + 300
+            session["pin_reset_authorization"] = create_pin_reset_authorization()
             log_audit("otp_verify", status="success")
             return jsonify({"success": True, "message": "OTP verified."})
 
@@ -821,14 +875,9 @@ def auth_verify_otp():
 def auth_reset_pin():
     data = request_json_object()
     new_pin = str(data.get("pin", "")).strip()
-    try:
-        allowed_until = int(session.get("pin_reset_authorized_until", 0))
-    except (TypeError, ValueError, OverflowError):
-        allowed_until = 0
-
-    if unix_time() >= allowed_until:
-        session.pop("pin_reset_authorized_until", None)
-        log_audit("pin_reset", status="blocked", details={"reason": "otp_authorization_expired"})
+    reset_grant = session.get("pin_reset_authorization")
+    if not isinstance(reset_grant, str) or not reset_grant:
+        log_audit("pin_reset", status="blocked", details={"reason": "otp_authorization_missing"})
         return jsonify({
             "success": False,
             "message": "OTP verification expired. Request a new OTP."
@@ -842,6 +891,17 @@ def auth_reset_pin():
         }), 400
 
     try:
+        if not consume_pin_reset_authorization(reset_grant):
+            session.pop("pin_reset_authorization", None)
+            log_audit(
+                "pin_reset", status="blocked",
+                details={"reason": "otp_authorization_expired_or_consumed"}
+            )
+            return jsonify({
+                "success": False,
+                "message": "OTP verification expired or already used. Request a new OTP."
+            }), 401
+
         if not update_pin(new_pin):
             # The database write may have committed even if its follow-up
             # verification failed. Revoke every device session fail-closed
