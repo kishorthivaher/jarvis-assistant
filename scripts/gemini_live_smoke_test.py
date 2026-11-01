@@ -10,7 +10,7 @@ import urllib.request
 
 def main() -> int:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    model = (os.environ.get("GEMINI_MODEL") or "gemini-3.8-flash").strip()
 
     if not api_key:
         print("FAIL: GEMINI_API_KEY GitHub Actions secret is not configured.")
