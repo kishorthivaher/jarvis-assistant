@@ -32,6 +32,10 @@ jobs:
         run: |
           node --check static/js/jarvis.js
 
+      - name: Run frontend runtime smoke tests
+        run: |
+          node --test tests/frontend_smoke_test.cjs
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
