@@ -2216,7 +2216,7 @@ def automation_push_dispatch():
 @login_required
 def automation_due():
     try:
-        due = AutomationManager(get_db()).claim_due_tasks()
+        due = AutomationManager(get_db()).claim_due_tasks(enqueue_push=True)
         if due:
             log_audit(
                 "automation_due_claim",
