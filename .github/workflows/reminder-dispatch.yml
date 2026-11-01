@@ -1,0 +1,36 @@
+name: JARVIS Free Reminder Dispatcher
+
+on:
+  schedule:
+    # GitHub Free includes 2,000 minutes/month for private repositories.
+    # Every 30 minutes uses about 1,440 runner minutes in a 30-day month.
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-reminder-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - name: Send due JARVIS reminders
+        env:
+          JARVIS_DISPATCH_TOKEN: ${{ secrets.JARVIS_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$JARVIS_DISPATCH_TOKEN" ]; then
+            echo "::error::Add the JARVIS_DISPATCH_TOKEN repository secret before enabling the dispatcher."
+            exit 1
+          fi
+
+          curl --fail --silent --show-error \
+            --max-time 75 \
+            --request POST \
+            --header "Authorization: Bearer $JARVIS_DISPATCH_TOKEN" \
+            --header "Accept: application/json" \
+            https://jarvis-assistant-f5tw.onrender.com/api/automation/push/dispatch
