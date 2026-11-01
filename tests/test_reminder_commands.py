@@ -3,7 +3,7 @@
 import os
 import unittest
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 with patch.dict(os.environ, {
     "SECRET_KEY": "jarvis-reminder-command-test-secret",
@@ -49,7 +49,7 @@ class ReminderCommandParserTests(unittest.TestCase):
 class ReminderCommandExecutionTests(unittest.TestCase):
     def test_chat_reminder_creates_task_in_automation_manager(self):
         now = datetime(2026, 11, 1, 12, 0, tzinfo=jarvis_app.IST)
-        manager = unittest.mock.MagicMock()
+        manager = MagicMock()
         manager.create_task.return_value = {
             "task_id": "test-reminder",
             "title": "drink water",
@@ -71,7 +71,7 @@ class ReminderCommandExecutionTests(unittest.TestCase):
         self.assertIn("dashboard open", reply)
 
     def test_missing_time_does_not_create_a_task(self):
-        manager = unittest.mock.MagicMock()
+        manager = MagicMock()
         with patch.object(jarvis_app, "AutomationManager", return_value=manager):
             reply = jarvis_app.reminder_command("Remind me to drink water")
         manager.create_task.assert_not_called()
