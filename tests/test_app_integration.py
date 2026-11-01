@@ -150,8 +150,79 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         sql, params = db.execute.call_args.args
         self.assertIn("expires_at > ?", sql)
         self.assertIn("revoked_at IS NULL", sql)
+        self.assertIn("sessions.auth_epoch = security.auth_epoch", sql)
         self.assertNotEqual(params[0], "opaque-token")
         self.assertEqual(params[1], 1234)
+
+    def test_server_session_is_invalidated_when_pin_auth_epoch_changes(self):
+        import sqlite3
+        database = sqlite3.connect(":memory:")
+        database.row_factory = sqlite3.Row
+        database.execute("""
+            CREATE TABLE jarvis_security (
+                id INTEGER PRIMARY KEY,
+                auth_epoch INTEGER NOT NULL
+            )
+        """)
+        database.execute("""
+            CREATE TABLE jarvis_sessions (
+                token_hash TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                revoked_at INTEGER,
+                auth_epoch INTEGER NOT NULL
+            )
+        """)
+        token = "session-from-old-pin"
+        token_hash = jarvis_app._session_token_hash(token)
+        database.execute(
+            "INSERT INTO jarvis_security (id, auth_epoch) VALUES (1, 2)"
+        )
+        database.execute("""
+            INSERT INTO jarvis_sessions (
+                token_hash, session_id, created_at, expires_at,
+                revoked_at, auth_epoch
+            ) VALUES (?, ?, ?, ?, NULL, 1)
+        """, (token_hash, "shared-session", 1000, 9999))
+        database.commit()
+        try:
+            with patch.object(jarvis_app, "get_db", return_value=database), \
+                 patch.object(jarvis_app, "unix_time", return_value=1234):
+                self.assertFalse(
+                    jarvis_app.is_server_session_valid(token)
+                )
+                database.execute(
+                    "UPDATE jarvis_sessions SET auth_epoch = 2 WHERE token_hash = ?",
+                    (token_hash,),
+                )
+                database.commit()
+                self.assertTrue(
+                    jarvis_app.is_server_session_valid(token)
+                )
+        finally:
+            database.close()
+
+    def test_create_server_session_stores_current_auth_epoch(self):
+        db = MagicMock()
+        db.execute.side_effect = [
+            MagicMock(),
+            MagicMock(fetchone=MagicMock(return_value={"auth_epoch": 7})),
+            MagicMock(),
+        ]
+        with patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "unix_time", return_value=1234), \
+             patch.object(jarvis_app, "cleanup_server_sessions", return_value=True), \
+             patch.object(jarvis_app, "_session_token_hash", return_value="token-digest"):
+            token = jarvis_app.create_server_session("shared-session")
+        self.assertIsInstance(token, str)
+        insert_sql, params = db.execute.call_args.args
+        self.assertIn("auth_epoch", insert_sql)
+        self.assertEqual(params, [
+            "token-digest", "shared-session", 1234,
+            1234 + int(jarvis_app.app.permanent_session_lifetime.total_seconds()),
+            7,
+        ])
 
     def test_session_cleanup_removes_only_expired_or_revoked_rows(self):
         db = MagicMock()
