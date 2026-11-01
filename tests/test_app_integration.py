@@ -206,7 +206,6 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_create_server_session_stores_current_auth_epoch(self):
         db = MagicMock()
         db.execute.side_effect = [
-            MagicMock(),
             MagicMock(fetchone=MagicMock(return_value={"auth_epoch": 7})),
             MagicMock(),
         ]
