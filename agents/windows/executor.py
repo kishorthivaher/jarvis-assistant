@@ -2,7 +2,8 @@
 
 Only a tiny local app-ID allowlist is executable. No shell, arbitrary paths,
 PowerShell, scripts, file browsing, or destructive operations are supported.
-This module is not wired to the remote relay until security review and E2E tests.
+Remote callers must pass the server relay flags, owner approval, capability grant,
+expiry/lease checks, and local opt-in before reaching this executor.
 """
 import os
 import platform
