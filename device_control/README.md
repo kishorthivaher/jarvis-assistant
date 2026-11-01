@@ -12,7 +12,7 @@ The additive schema is created by `init_db()` and documented in `schema.sql`. It
 - Revocation timestamps and last-seen timestamps.
 - A platform constraint that rejects unsupported agent types.
 
-The SQL schema and rate-limit/upsert/one-time-claim statements were checked against in-memory SQLite. A valid Windows device insert succeeded, an unsupported platform insert was rejected, and a consumed challenge could not be replayed.
+The SQL schema and rate-limit/upsert/one-time-claim statements were checked against in-memory SQLite. A valid Windows device insert succeeded, an unsupported platform insert was rejected, and a consumed challenge could not be replayed. GitHub Actions passed on 2026-11-01: 309 Python tests, frontend syntax/runtime checks, Chromium browser tests, and 2 isolated non-production Turso integration tests.
 
 ## Implemented API
 
@@ -31,11 +31,11 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 3. Pairing codes and device tokens are stored only as keyed hashes.
 4. Device tokens are high-entropy random values, shown once, and revocable by the owner.
 5. Agent endpoints accept only the device's bearer token; never accept browser session cookies as agent identity.
-6. Apply rate limits to pairing attempts and heartbeat requests.
+6. Pairing-code claims are limited to 10 attempts per trusted client IP in a 10-minute window. Heartbeat rate limiting remains a pre-production requirement.
 7. Do not expose arbitrary shell execution, generic command queues, or unauthenticated remote-control actions.
 8. Destructive actions require a separate owner confirmation flow and an auditable record.
-9. Production rollout remains blocked until integration and security tests pass.
+9. Production rollout remains blocked until device-agent end-to-end tests, heartbeat rate limiting, and a security review pass.
 
-## Not implemented yet
+## Remaining work
 
-The Flask routes, device agents, cloud relay, browser automation, file operations, and Android app are not yet implemented. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema are implemented on this feature branch. Windows and Android agent applications, secure token storage on agents, cloud relay, app/browser automation, file operations, shutdown/restart confirmation UX, dashboard controls, and end-to-end API tests remain unimplemented. Heartbeat rate limiting and production security review are also pending. This branch is isolated; the live Render service and `main` branch remain unchanged.
