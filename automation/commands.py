@@ -18,8 +18,8 @@ _NUMBER_PATTERN = "|".join(
 )
 _DURATION_RE = re.compile(
     rf"(?P<amount>\d{{1,4}}|{_NUMBER_PATTERN})\s*"
-    r"(?P<unit>seconds?|secs?|minutes?|mins?|min|"
-    r"minit(?:e?s?)?|nimid(?:am|athula|athil)?|"
+    r"(?P<unit>seconds?|secs?|minit(?:e?s?)?|nimid(?:am|athula|athil)?|"
+    r"minutes?|mins?|min|"
     r"hours?|hrs?|hr|mani(?:neram|nerathula|nerathil)?|"
     r"days?|naal|நொடி(?:யில்|களில்)?|நிமிட(?:ம்|த்தில்|த்துல)?|"
     r"மணி(?:நேரத்தில்|நேரத்துல|க்கு)?|நாள்(?:களில்)?)"
