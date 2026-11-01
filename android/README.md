@@ -15,6 +15,10 @@ The Android app does **not** hardcode or default to the live production Render s
 - Microphone speech-to-text using the Android speech recognition service
 - Spoken AI replies using Android TextToSpeech
 - Session cookie persistence between app launches
+- Native Android device pairing using the website's one-time 8-digit pairing code
+- Device token encrypted with AES-GCM using a non-exportable Android Keystore key
+- Authenticated heartbeat and per-device permission synchronization every 60 seconds while the app is foregrounded
+- Remote Android command execution is not implemented or enabled; permission sync is read-only
 - HTTPS for remote development hosts; HTTP only for local emulator/loopback development builds
 
 ## Build in GitHub Actions
@@ -24,6 +28,9 @@ Push to `feature/universal-device-control` or run **Build JARVIS Android APK** m
 The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
 
 ## Current limitations
+
+- Device heartbeat and permission sync pause when the Android app is backgrounded or closed; a managed foreground service/WorkManager strategy is not yet implemented.
+- Android remote-operation polling and local action execution are not implemented. The agent currently pairs, stores its token securely, sends heartbeat, and reads its own permission grants only.
 
 - Voice input is activated by tapping the microphone; always-on wake-word listening is not included in this first build.
 - Speech recognition availability and Tamil voice quality depend on the Android device's installed speech and TTS services.
