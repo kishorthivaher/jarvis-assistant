@@ -30,6 +30,7 @@ from memory.preference_parser import (
 from memory.history import JarvisConversationHistory
 from core.orchestrator import JarvisOrchestrator
 from core.planner import JarvisPlanner
+from automation.manager import AutomationManager
 
 
 # =========================================================
@@ -330,6 +331,22 @@ def init_db():
         "UPDATE conversations SET session_id = ? WHERE session_id != ?",
         (owner_conversation_id, owner_conversation_id)
     )
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_automation_tasks (
+            task_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            due_at INTEGER NOT NULL,
+            recurrence TEXT NOT NULL DEFAULT 'none',
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            last_notified_at INTEGER
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_automation_due
+        ON jarvis_automation_tasks(status, due_at)
+    """)
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_audit_log (
@@ -2016,6 +2033,69 @@ def dashboard_memories():
         status="success" if deleted else "failed"
     )
     return jsonify({"success": deleted, "deleted": deleted})
+
+
+# =========================================================
+# AUTOMATION API (AUTHENTICATED)
+# =========================================================
+
+@app.route("/api/automation/tasks", methods=["GET", "POST"])
+@login_required
+def automation_tasks():
+    manager = AutomationManager(get_db())
+    if request.method == "GET":
+        return jsonify({"tasks": manager.list_tasks()})
+
+    data = request_json_object()
+    try:
+        task = manager.create_task(
+            data.get("title"),
+            data.get("due_at"),
+            data.get("recurrence", "none"),
+        )
+        log_audit("automation_task_create", target=task["task_id"], status="success")
+        return jsonify({"success": True, "task": task}), 201
+    except ValueError as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    except Exception as error:
+        print("Automation task create failed:", type(error).__name__)
+        log_audit("automation_task_create", status="failed")
+        return jsonify({"success": False, "error": "Could not save the reminder."}), 500
+
+
+@app.route("/api/automation/tasks/<task_id>", methods=["PATCH"])
+@login_required
+def automation_task_update(task_id):
+    data = request_json_object()
+    action = data.get("action")
+    try:
+        changed = AutomationManager(get_db()).update_status(task_id, action)
+        if not changed:
+            return jsonify({"success": False, "error": "Task not found or already closed."}), 404
+        log_audit("automation_task_" + action, target=task_id, status="success")
+        return jsonify({"success": True})
+    except ValueError as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    except Exception as error:
+        print("Automation task update failed:", type(error).__name__)
+        return jsonify({"success": False, "error": "Could not update the reminder."}), 500
+
+
+@app.route("/api/automation/due", methods=["POST"])
+@login_required
+def automation_due():
+    try:
+        due = AutomationManager(get_db()).claim_due_tasks()
+        if due:
+            log_audit(
+                "automation_due_claim",
+                target=str(len(due)),
+                status="success",
+            )
+        return jsonify({"notifications": due})
+    except Exception as error:
+        print("Automation due check failed:", type(error).__name__)
+        return jsonify({"notifications": [], "error": "Reminder check unavailable."}), 503
 
 
 # =========================================================
