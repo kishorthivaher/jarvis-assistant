@@ -230,7 +230,7 @@
           <p id="deviceStatus" class="device-status" role="status">Loading paired devices…</p>
           <div id="deviceList" class="device-list"><div class="empty-state">Loading paired devices…</div></div>
           <div id="devicePairingPanel" class="device-pairing" hidden><div class="device-pairing-label">ONE-TIME PAIRING CODE</div><div id="devicePairingCode" class="device-pairing-code">00000000</div><div id="devicePairingExpiry" class="device-pairing-expiry">Expires in 5:00</div><p class="data-note">Enter this code only in your JARVIS Windows or Android agent. Never share it with anyone. Each code works once.</p></div>
-          <div class="device-security-note">Security: every operation request requires separate owner approval and a current device permission grant. Windows execution is restricted to a small local allowlist and remains disabled by default; Android agent integration and real-device testing are still pending.</div>
+          <div class="device-security-note">Security: network or IP address alone never grants access. Every device needs an owner-created one-time pairing code and a valid session; expired and revoked tokens are rejected on agent requests. Every operation also requires separate owner approval and a current device permission grant. Private VPN-only networking is a separate next step; the current hosted dashboard is still internet-reachable.</div>
         </div>
       </section>
 
