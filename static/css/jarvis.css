@@ -223,3 +223,5 @@ a{color:var(--accent)}
 .automation-actions .automation-cancel{color:var(--danger)}
 @media(max-width:900px){.automation-form{grid-template-columns:1fr 1fr}.automation-form button{grid-column:1/-1}}
 @media(max-width:560px){.automation-form{grid-template-columns:1fr}.automation-form button{grid-column:auto}.automation-item{align-items:flex-start;flex-direction:column}.automation-actions{width:100%}.automation-actions button{flex:1}}
+
+.voice-language-label{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:10px}.voice-language-label select{cursor:pointer;min-width:78px}
