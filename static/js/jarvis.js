@@ -642,8 +642,6 @@ function showView(name) {
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
   });
-  window.jarvisShowView = showView;
-
 document.querySelectorAll('.nav-item').forEach(button => {
     toggleClass(button, 'active', button.dataset.view === name);
   });
@@ -664,6 +662,9 @@ document.querySelectorAll('.nav-item').forEach(button => {
   byId('sidebar').classList.remove('open');
   byId('mobileScrim').classList.remove('show');
 }
+
+// Expose the view switcher immediately so the separate Voice Mode script can use it.
+window.jarvisShowView = showView;
 
 document.querySelectorAll('.nav-item').forEach(button => {
   button.addEventListener('click', () => showView(button.dataset.view));
