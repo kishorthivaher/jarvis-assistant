@@ -25,3 +25,8 @@ The token is never written to a plaintext configuration file. The agent refuses 
 ## Security boundary
 
 This bootstrap does not execute remote commands, open applications, capture screenshots, read files, or change system settings. The operation allowlist and per-device grants are groundwork only. A separate authenticated command relay, owner-confirmation flow, agent-side permission enforcement, and security review are required before remote operations can be enabled.
+
+
+## Constrained local executor (not remotely wired)
+
+`executor.py` currently supports only local device status, listing three fixed app IDs (`notepad`, `calculator`, `paint`), and launching those apps from Windows `System32` with `shell=False`. It rejects arbitrary app IDs and extra arguments. Screenshot, media, volume, lock, sleep, restart, and shutdown actions are not implemented. The executor is intentionally not connected to the remote command relay yet; the relay stays disabled by default until agent-side revalidation, idempotent claim/lease handling, and real-device security tests are complete.
