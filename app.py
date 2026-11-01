@@ -1866,7 +1866,7 @@ def build_chat_messages(user_message, session_id, system_prompt_extra=None):
         "Web search is available as a read-only chat tool. When Boss explicitly asks "
         "you to search the internet, look something up online, or find current "
         "information, emit exactly this marker and no surrounding prose: "
-        "<JARVIS_TOOL_ACTION>{\\"action\\":\\"web_search\\",\\"query\\":\\"concise search query\\"}</JARVIS_TOOL_ACTION>. "
+        "<JARVIS_TOOL_ACTION>{\"action\":\"web_search\",\"query\":\"concise search query\"}</JARVIS_TOOL_ACTION>. "
         "Use only the actual topic as the query. Do not emit this marker for "
         "ordinary questions that you can answer from knowledge. Never claim "
         "you searched or found results unless the tool result is returned. "
