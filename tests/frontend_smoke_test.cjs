@@ -336,3 +336,36 @@ test('history restores only valid user and assistant messages', async () => {
   );
   assert.equal(harness.elements.send.disabled, false);
 });
+
+
+test('voice recognition handles missing or empty transcript results safely', () => {
+  class FakeSpeechRecognition {
+    constructor() { FakeSpeechRecognition.instance = this; }
+    start() {}
+    stop() {}
+  }
+
+  const harness = createHarness(undefined, FakeSpeechRecognition);
+  FakeSpeechRecognition.instance.onresult({ results: [] });
+
+  const botMessages = harness.elements.chat.children.filter(
+    item => item.className === 'msg bot'
+  );
+  assert.match(botMessages.at(-1).textContent, /Voice not clear/i);
+});
+
+test('stop speaking recovers the voice button if recognition.stop throws', () => {
+  class FakeSpeechRecognition {
+    constructor() { FakeSpeechRecognition.instance = this; }
+    start() { this.onstart(); }
+    stop() { throw new Error('stop failed'); }
+  }
+
+  const harness = createHarness(undefined, FakeSpeechRecognition);
+  harness.elements.voice.listeners.click();
+  assert.equal(harness.elements.voice.textContent, '🔴 Listening...');
+
+  assert.doesNotThrow(() => harness.elements.stopVoice.listeners.click());
+  assert.equal(harness.elements.voice.textContent, '🎙 Voice');
+  assert.equal(harness.elements.voice.classes.has('listening'), false);
+});
