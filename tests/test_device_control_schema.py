@@ -39,10 +39,32 @@ class DeviceControlSchemaTests(unittest.TestCase):
                 ("d2", "owner", "Unsupported", "linux", "hash-2", now),
             )
 
+    def test_owner_and_temporary_session_metadata_exists(self):
+        pairing_columns = {
+            row["name"]
+            for row in self.db.execute(
+                "PRAGMA table_info(jarvis_device_pairings)"
+            ).fetchall()
+        }
+        device_columns = {
+            row["name"]
+            for row in self.db.execute(
+                "PRAGMA table_info(jarvis_devices)"
+            ).fetchall()
+        }
+        self.assertTrue({
+            "session_type", "session_expires_at", "target_platform"
+        }.issubset(pairing_columns))
+        self.assertTrue({
+            "session_type", "session_expires_at", "is_owner_device"
+        }.issubset(device_columns))
+
     def test_pairing_challenge_is_single_use(self):
         now = int(time.time())
         self.db.execute(
-            "INSERT INTO jarvis_device_pairings VALUES (?, ?, ?, 0)",
+            """INSERT INTO jarvis_device_pairings
+               (code_hash, owner_id, expires_at, attempts)
+               VALUES (?, ?, ?, 0)""",
             ("code-hash", "owner", now + 300),
         )
         statement = """
