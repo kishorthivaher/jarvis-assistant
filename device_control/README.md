@@ -2,9 +2,9 @@
 
 Development branch: `feature/universal-device-control`
 
-## Current stage: pairing foundation
+## Current stage: secure pairing API implemented (agent runtime pending)
 
-The first schema migration is in `schema.sql`. It defines:
+The additive schema is created by `init_db()` and documented in `schema.sql`. It defines:
 
 - Short-lived pairing challenges, stored as hashes rather than plaintext.
 - Device identities for Windows and Android.
@@ -12,17 +12,17 @@ The first schema migration is in `schema.sql`. It defines:
 - Revocation timestamps and last-seen timestamps.
 - A platform constraint that rejects unsupported agent types.
 
-The SQL schema was executed against an in-memory SQLite database. A valid Windows device insert succeeded, and an unsupported platform insert was rejected.
+The SQL schema and rate-limit/upsert/one-time-claim statements were checked against in-memory SQLite. A valid Windows device insert succeeded, an unsupported platform insert was rejected, and a consumed challenge could not be replayed.
 
-## API contract planned for the next implementation
+## Implemented API
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| POST | `/api/devices/pairing` | Authenticated owner creates a 5-minute one-time pairing code |
-| POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token |
-| GET | `/api/devices` | Authenticated owner lists paired devices |
-| DELETE | `/api/devices/{device_id}` | Owner revokes a paired device |
-| POST | `/api/device-agent/heartbeat` | Agent proves possession of its token and updates last-seen |
+| POST | `/api/devices/pairing` | Authenticated owner creates a 5-minute one-time pairing code (same-origin protected) |
+| POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; IP-keyed 10-attempt/10-minute limit |
+| GET | `/api/devices` | Authenticated owner lists active paired devices |
+| DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
+| POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen |
 
 ## Security requirements before enabling agents
 
