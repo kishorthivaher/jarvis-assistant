@@ -129,10 +129,14 @@ class DevicePairingRouteTests(unittest.TestCase):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
-            result.fetchone.return_value = (
-                {"device_id": "device-test"}
-                if "UPDATE jarvis_devices" in sql else None
-            )
+            if "SELECT device_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            elif "INSERT INTO jarvis_device_heartbeat_limits" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            elif "UPDATE jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            else:
+                result.fetchone.return_value = None
             return result
 
         self.db.execute.side_effect = execute
@@ -143,8 +147,29 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["device_id"], "device-test")
-        update = next(call for call in self.db_calls if "UPDATE jarvis_devices" in call[0])
-        self.assertNotEqual(update[1][1], "test-device-token")
+        lookup = next(call for call in self.db_calls if "SELECT device_id FROM jarvis_devices" in call[0])
+        self.assertNotEqual(lookup[1][0], "test-device-token")
+        self.assertTrue(any("INSERT INTO jarvis_device_heartbeat_limits" in call[0] for call in self.db_calls))
+
+    def test_heartbeat_rejects_requests_inside_throttle_window(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            elif "INSERT INTO jarvis_device_heartbeat_limits" in sql:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/heartbeat",
+            headers={"Authorization": "Bearer test-device-token"},
+            json={},
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.get_json()["retry_after_seconds"], 10)
+        self.assertFalse(any("UPDATE jarvis_devices" in call[0] for call in self.db_calls))
 
     def test_heartbeat_rejects_missing_bearer_token(self):
         response = self.client.post("/api/device-agent/heartbeat", json={})
