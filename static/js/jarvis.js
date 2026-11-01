@@ -122,6 +122,8 @@ function updateDashboard(data) {
   byId('percentage').textContent = percentage.toFixed(2) + '%';
   byId('usageRing').style.background =
     'conic-gradient(var(--accent) ' + (safePercent * 3.6) + 'deg, var(--line) 0deg)';
+  const legacyProgress = byId('progress');
+  if (legacyProgress) legacyProgress.style.width = safePercent + '%';
   byId('usageDate').textContent = 'DATE: ' + (data.date || 'TODAY');
 
   byId('analyticsRequests').textContent = formatNumber(requests);
@@ -348,6 +350,7 @@ async function sendMessage(text) {
   } finally {
     send.disabled = false;
     input.focus();
+    input.focus();
     if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
       setVoiceState('JARVIS STANDING BY', false);
     }
@@ -368,7 +371,7 @@ async function loadHistoryForPanel() {
 
 function setTheme(theme) {
   const selected = theme === 'light' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = selected;
+  if (document.documentElement) document.documentElement.dataset.theme = selected;
   try { localStorage.setItem('jarvis-theme', selected); } catch (_error) {}
   const symbol = selected === 'dark' ? '☼' : '☾';
   byId('themeToggle').textContent = symbol;
@@ -376,7 +379,7 @@ function setTheme(theme) {
 }
 
 function toggleTheme() {
-  setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  setTheme(document.documentElement && document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
 }
 
 function showView(name) {
@@ -486,7 +489,7 @@ if (SpeechRecognition) {
   };
   recognition.onend = () => {
     isListening = false;
-    voiceButton.textContent = '◉ Voice input';
+    voiceButton.textContent = '🎙 Voice';
     voiceButton.classList.remove('listening');
     if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
       setVoiceState('JARVIS STANDING BY', false);
@@ -496,7 +499,7 @@ if (SpeechRecognition) {
     if (isListening) {
       try { recognition.stop(); } catch (error) {
         isListening = false;
-        voiceButton.textContent = '◉ Voice input';
+        voiceButton.textContent = '🎙 Voice';
         voiceButton.classList.remove('listening');
         setVoiceState('JARVIS STANDING BY', false);
       }
@@ -511,7 +514,7 @@ if (SpeechRecognition) {
   });
 } else {
   voiceButton.disabled = true;
-  voiceButton.textContent = 'Voice not supported';
+  voiceButton.textContent = 'Voice Not Supported';
   voiceButton.title = 'Voice recognition is not supported in this browser';
 }
 
