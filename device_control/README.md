@@ -86,5 +86,8 @@ The initial pairing/heartbeat milestone was CI-verified. The command-relay code 
 
 ## Current development checkpoint
 
-The command relay is only a server-side workflow foundation. It does not remotely execute any operation. `JARVIS_DEVICE_COMMAND_RELAY_ENABLED` must remain unset/false; do not enable it until the agent has a reviewed executor, idempotent claim/lease handling, and real-device security tests. The Windows agent currently only pairs, heartbeats, and synchronizes its capability grants.
+The command relay is only a server-side workflow foundation. It does not remotely execute any operation. `JARVIS_DEVICE_COMMAND_RELAY_ENABLED` must remain unset/false; do not enable it until the agent has a reviewed executor, idempotent claim/lease handling, and real-device security tests. The Windows agent currently only pairs, heartbeats, and synchronizes its capability grants. A separate local executor module now implements device status, an app-ID list, and launch of three fixed System32 apps with `shell=False`; it is not connected to the relay.
 
+
+- Added `agents/windows/executor.py`: local `device.status`, `apps.list`, and `apps.launch` for only `notepad`, `calculator`, and `paint`. It resolves fixed executables under System32, uses `shell=False`, and rejects arbitrary app IDs/extra arguments. All other actions fail closed.
+- Added executor unit tests and CI byte-compilation. This executor is deliberately not wired into command polling or remote execution.
