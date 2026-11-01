@@ -74,9 +74,11 @@ class ChatAutomationActionTests(unittest.TestCase):
             "title": "Pay electricity bill",
         })
         self.assertIn("cancel", reply.lower())
-        self.assertEqual(
-            self.manager.list_tasks()[0]["status"], "cancelled"
-        )
+        status = self.db.execute(
+            "SELECT status FROM jarvis_automation_tasks WHERE task_id = ?",
+            (task["task_id"],),
+        ).fetchone()["status"]
+        self.assertEqual(status, "cancelled")
 
     def test_ambiguous_duplicate_titles_are_not_changed(self):
         self.manager.create_task("Call home", self.future())
