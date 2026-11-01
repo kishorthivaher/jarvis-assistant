@@ -7,6 +7,7 @@ import requests
 import hashlib
 import hmac
 import json
+import math
 
 from functools import wraps
 from datetime import datetime, timedelta
@@ -1301,22 +1302,36 @@ UNARY_OPERATORS = {
 
 
 def safe_calculate(expression):
+    if not isinstance(expression, str):
+        raise ValueError("Invalid calculation")
     expression = expression.replace("×", "*")
     expression = expression.replace("÷", "/")
     expression = expression.replace(",", "")
 
+    if len(expression) > 256:
+        raise ValueError("Calculation is too long")
     if not re.fullmatch(r"[0-9+\-*/().%\s]+", expression):
         raise ValueError("Invalid calculation")
 
     tree = ast.parse(expression, mode="eval")
+    if sum(1 for _ in ast.walk(tree)) > 128:
+        raise ValueError("Calculation is too complex")
+
+    def validate_number(value):
+        # Reject complex values, booleans, NaN, infinity and extreme results.
+        if type(value) not in (int, float):
+            raise ValueError("Invalid numeric result")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("Non-finite numeric result")
+        if abs(value) > 1e100:
+            raise ValueError("Result too large")
+        return value
 
     def evaluate(node):
         if isinstance(node, ast.Expression):
             return evaluate(node.body)
         if isinstance(node, ast.Constant):
-            if type(node.value) in (int, float):
-                return node.value
-            raise ValueError("Invalid number")
+            return validate_number(node.value)
         if isinstance(node, ast.BinOp):
             operator_type = type(node.op)
             if operator_type not in BINARY_OPERATORS:
@@ -1325,15 +1340,16 @@ def safe_calculate(expression):
             right = evaluate(node.right)
             if operator_type is ast.Pow and abs(right) > 100:
                 raise ValueError("Power too large")
-            result = BINARY_OPERATORS[operator_type](left, right)
-            if abs(result) > 1e100:
-                raise ValueError("Result too large")
-            return result
+            return validate_number(
+                BINARY_OPERATORS[operator_type](left, right)
+            )
         if isinstance(node, ast.UnaryOp):
             operator_type = type(node.op)
             if operator_type not in UNARY_OPERATORS:
                 raise ValueError("Unsupported operator")
-            return UNARY_OPERATORS[operator_type](evaluate(node.operand))
+            return validate_number(
+                UNARY_OPERATORS[operator_type](evaluate(node.operand))
+            )
         raise ValueError("Invalid expression")
 
     return evaluate(tree)
