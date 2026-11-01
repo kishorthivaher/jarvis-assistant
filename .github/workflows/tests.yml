@@ -1,0 +1,67 @@
+name: JARVIS Module Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - backup-before-modular-update
+  pull_request:
+    branches:
+      - backup-before-modular-update
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    environment: TURSO_TEST_DATABASE_URL
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check static/js/jarvis.js
+
+      - name: Run frontend runtime smoke tests
+        run: |
+          node --test tests/frontend_smoke_test.cjs
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run Chromium browser tests
+        run: |
+          node --test tests/frontend_browser_test.cjs
+
+      - name: Run module tests
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Run isolated Turso integration tests
+        env:
+          TURSO_TEST_DATABASE_URL: ${{ secrets.TURSO_TEST_DATABASE_URL }}
+          TURSO_TEST_AUTH_TOKEN: ${{ secrets.TURSO_TEST_AUTH_TOKEN }}
+        run: |
+          python -m unittest discover -s tests -p 'test_turso_live_integration.py' -v
