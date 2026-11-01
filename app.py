@@ -966,10 +966,15 @@ def block_cross_site_recovery_requests():
     origin = request.headers.get("Origin")
     if origin:
         parsed_origin = urlsplit(origin)
+        # Render terminates public TLS and forwards requests to the
+        # application over HTTP. Compare browser Origin against the public
+        # scheme in production rather than Flask's internal WSGI scheme.
+        expected_scheme = (
+            "https" if env_flag("RENDER", default=False) else request.scheme
+        )
         if (
-            parsed_origin.scheme not in {"http", "https"}
+            parsed_origin.scheme != expected_scheme
             or parsed_origin.netloc.lower() != request.host.lower()
-            or parsed_origin.scheme != request.scheme
         ):
             return jsonify({
                 "success": False,
