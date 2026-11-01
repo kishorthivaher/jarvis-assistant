@@ -36,7 +36,10 @@ from automation.manager import AutomationManager
 from automation.commands import parse_reminder_command
 from automation.chat_actions import process_ai_automation_action
 from automation.push import AutomationPushManager
-from tools.chat_actions import process_ai_tool_action
+from tools.chat_actions import (
+    process_ai_tool_action,
+    process_explicit_web_search,
+)
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
 
 
@@ -2605,7 +2608,15 @@ def chat():
         save_message(session_id, "assistant", reminder_reply)
         return jsonify({"reply": reminder_reply})
 
-    # 6. Groq AI.
+    # 6. Deterministic web search: explicit search commands bypass the LLM.
+    # This guarantees that a clear request such as "search the internet for ..."
+    # reaches the search tool even if the model omits its hidden action marker.
+    web_search_reply = process_explicit_web_search(user_message)
+    if web_search_reply is not None:
+        save_message(session_id, "assistant", web_search_reply)
+        return jsonify({"reply": web_search_reply})
+
+    # 7. Groq AI.
     try:
         reply = run_chat_orchestrator(user_message, session_id)
         reply = process_ai_tool_action(reply)
