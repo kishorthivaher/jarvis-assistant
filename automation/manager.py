@@ -90,6 +90,22 @@ class AutomationManager:
         ).fetchone()
         return row is not None
 
+    def reschedule_task(self, task_id, due_at):
+        """Move an open reminder to a new future date/time."""
+        if not isinstance(task_id, str) or not task_id or len(task_id) > 64:
+            raise ValueError("Invalid task identifier.")
+        due_timestamp = self._parse_due_at(due_at)
+        row = self.db.execute(
+            """
+            UPDATE jarvis_automation_tasks
+            SET due_at = ?, status = 'pending', last_notified_at = NULL
+            WHERE task_id = ? AND status IN ('pending', 'notified')
+            RETURNING task_id
+            """,
+            (due_timestamp, task_id),
+        ).fetchone()
+        return row is not None
+
     def claim_due_tasks(self, now=None, enqueue_push=False):
         """Claim due tasks once; recurring tasks advance to their next date.
 
