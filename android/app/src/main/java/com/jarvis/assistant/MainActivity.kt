@@ -285,7 +285,11 @@ class MainActivity : ComponentActivity() {
                 if (deviceAgent.isPaired()) {
                     try {
                         val sync = withContext(Dispatchers.IO) {
-                            deviceAgent.heartbeatAndSync()
+                            val snapshot = deviceAgent.heartbeatAndSync()
+                            if (BuildConfig.JARVIS_ANDROID_REMOTE_EXECUTION) {
+                                deviceAgent.pollAndExecuteOne(snapshot.permissions)
+                            }
+                            snapshot
                         }
                         agentStatus.value = "Paired: " + sync.deviceId.take(8)
                         val enabled = sync.permissions.filterValues { it }.keys.sorted()
