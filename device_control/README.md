@@ -40,7 +40,7 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has a secure pairing/heartbeat bootstrap using Windows Credential Manager; it does not execute remote actions yet. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The next Windows milestone is an authenticated, expiring command relay with one-time claim/acknowledgement, agent-side permission checks, and explicit owner confirmation for sensitive actions. The Android native agent, real operation executors, fresh owner-confirmation workflow, and real-device end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has a secure pairing/heartbeat bootstrap using Windows Credential Manager and synchronizes its own capability grants after each heartbeat; it does not execute remote actions yet. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The next Windows milestone is an authenticated, expiring command relay with one-time claim/acknowledgement, agent-side permission checks, and explicit owner confirmation for sensitive actions. The Android native agent, real operation executors, fresh owner-confirmation workflow, and real-device end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
 
 
 ## Progress snapshot (2026-11-01)
@@ -62,3 +62,6 @@ Latest verified development commit before this snapshot: `192272b5ee4cc60af8f73a
 - Heartbeat authentication now resolves the active device token before updating last-seen; invalid/revoked tokens remain rejected.
 - Requests inside the throttle window receive HTTP 429 with a retry hint.
 - Added route and SQLite schema tests for accepted, throttled, and window-reset heartbeat behavior.
+
+- Added `GET /api/device-agent/permissions`; it authenticates the device bearer token and returns only that device's platform-scoped grants, with ungranted actions defaulting to false.
+- Windows agent now syncs the permission snapshot after each successful heartbeat and explicitly reports that remote execution remains disabled.
