@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - android-native-app
+      - feature/app-launcher
     paths:
       - "android/**"
       - ".github/workflows/android-apk.yml"
