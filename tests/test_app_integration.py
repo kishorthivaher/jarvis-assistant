@@ -427,6 +427,15 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertIn("loadUsage();", source)
         self.assertIn("Server error (' + response.status + ')", source)
 
+    def test_frontend_dashboard_sanitizes_non_finite_usage_values(self):
+        response = self.client.get("/static/js/jarvis.js")
+        self.assertEqual(response.status_code, 200)
+        source = response.get_data(as_text=True)
+        self.assertIn("Number.isFinite(value)", source)
+        self.assertIn("Math.max(0, value)", source)
+        self.assertIn("Number.isFinite(rawPercentage)", source)
+        self.assertIn("Math.min(100, percentage)", source)
+
     def test_frontend_assets_require_no_inline_event_handlers(self):
         response = self.client.get("/")
         page = response.get_data(as_text=True).lower()
