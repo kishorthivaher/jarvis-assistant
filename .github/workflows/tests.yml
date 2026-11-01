@@ -50,7 +50,7 @@ jobs:
 
       - name: Compile Windows agent source
         run: |
-          python -m py_compile agents/windows/jarvis_agent.py
+          python -m py_compile agents/windows/jarvis_agent.py agents/windows/executor.py
 
       - name: Install dependencies
         run: |
