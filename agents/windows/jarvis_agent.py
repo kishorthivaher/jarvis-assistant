@@ -143,7 +143,10 @@ def poll_and_execute_one(session, base_url, permissions):
         print("Received malformed or expired command; refusing to execute.")
         return
 
-    if permissions.get(action) is not True:
+    # Refresh the grant immediately before execution; the server also
+    # rechecks it atomically when the command is claimed.
+    fresh_permissions = sync_permissions(session, base_url)
+    if fresh_permissions.get(action) is not True:
         result = {"ok": False, "code": "permission_not_granted"}
     else:
         try:
