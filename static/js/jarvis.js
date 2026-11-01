@@ -93,6 +93,9 @@ function renderMessages(messages) {
 }
 
 function speakReply(text) {
+  if (recognition && isListening) {
+    try { recognition.stop(); } catch (_) { isListening = false; }
+  }
   if (!window.JarvisVoice) {
     setVoiceState('JARVIS STANDING BY', false);
     return;
@@ -576,6 +579,10 @@ async function checkDueAutomation() {
 async function sendMessage(text) {
   text = (text || '').trim();
   if (!text || send.disabled) return;
+  if (window.JarvisVoiceMode) window.JarvisVoiceMode.stop();
+  if (recognition && isListening) {
+    try { recognition.stop(); } catch (_) { isListening = false; }
+  }
   if (window.JarvisVoice) window.JarvisVoice.stop();
   addMessage(text, 'user');
   input.value = '';
@@ -642,7 +649,7 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'voice-mode', 'history', 'memory', 'usage', 'automation'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
@@ -652,7 +659,6 @@ document.querySelectorAll('.nav-item').forEach(button => {
   });
   const titles = {
     assistant: ['Good to see you, Boss.', 'Your intelligence system is ready when you are.'],
-    'voice-mode': ['Voice Access.', 'Speak naturally. JARVIS is listening, Boss.'],
     history: ['Chat history.', 'Find a moment from your recent conversations.'],
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
@@ -668,7 +674,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
   byId('mobileScrim').classList.remove('show');
 }
 
-// Expose the view switcher immediately so the separate Voice Mode script can use it.
+// Expose the view switcher for the dashboard navigation.
 window.jarvisShowView = showView;
 
 document.querySelectorAll('.nav-item').forEach(button => {
@@ -774,6 +780,7 @@ if (SpeechRecognition) {
     }
   };
   voiceButton.addEventListener('click', () => {
+    if (window.JarvisVoiceMode) window.JarvisVoiceMode.stop();
     if (isListening) {
       try { recognition.stop(); } catch (error) {
         isListening = false;
