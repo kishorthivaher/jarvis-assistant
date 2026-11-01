@@ -13,3 +13,8 @@
 @media(max-width:680px){.voice-hud-view{padding:16px;min-height:unset}.voice-hud-grid{grid-template-columns:1fr;min-height:unset}.hud-center{grid-column:1;grid-row:1;min-height:430px}.hud-left,.hud-right{grid-column:1;grid-template-columns:1fr 1fr}.hud-core{width:180px}.hud-bottom{flex-wrap:wrap}.voice-mode-switch{top:auto;bottom:90px;writing-mode:horizontal-tb;transform:none;border-radius:10px 0 0 10px}}
 
 .hud-language-label{z-index:2;display:flex;align-items:center;gap:10px;margin:10px 0;color:#59b9df;font:10px 'DM Mono',monospace;letter-spacing:.1em}.hud-language-label select{border:1px solid #168ac6;background:#041a2b;color:#bdeeff;border-radius:7px;padding:7px 10px;font:11px 'DM Mono',monospace}
+
+
+.hud-mic-note{z-index:1;max-width:340px;margin:0 12px 8px;color:#79aeca;font:10px/1.6 'DM Mono',monospace}
+.hud-mic:disabled{opacity:.45;cursor:not-allowed}
+.hud-mic.listening{background:#0878a7;color:#fff;box-shadow:0 0 28px #00cfff}
