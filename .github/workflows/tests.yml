@@ -16,6 +16,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    environment: TURSO_TEST_DATABASE_URL
     timeout-minutes: 10
 
     steps:
