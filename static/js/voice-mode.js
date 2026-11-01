@@ -13,7 +13,6 @@
   let restartTimer = null;
   let voiceInputLanguage = 'ta-IN';
   let lastRecognitionError = '';
-  let microphoneCheckInProgress = false;
 
   try {
     const savedVoiceLanguage = window.localStorage.getItem('jarvis-voice-input-language');
@@ -295,7 +294,6 @@
   });
 
   function enableWakeWord() {
-    if (microphoneCheckInProgress) return;
     wakeEnabled = true;
     awaitingCommand = false;
     processing = false;
@@ -304,24 +302,12 @@
     startRecognition();
   }
 
-  if (mic && recognition) {
-    mic.addEventListener('click', () => {
-      if (wakeEnabled) {
-        wakeEnabled = false;
-        awaitingCommand = false;
-        processing = false;
-        clearRestartTimer();
-        if (recognition && listening) {
-          try { recognition.stop(); } catch (_) {}
-        }
-        if (window.JarvisVoice) window.JarvisVoice.stop();
-        setStatus('STANDING BY', 'Wake-word listening stopped.', 'AT YOUR SERVICE, BOSS');
-        return;
-      }
-
-      if (window.JarvisVoice) window.JarvisVoice.stop();
-      enableWakeWord();
-    });
+  // Start hands-free wake-word listening automatically when the page opens.
+  // The browser may ask the user to grant microphone permission.
+  if (recognition) {
+    window.setTimeout(() => {
+      if (!document.hidden) enableWakeWord();
+    }, 700);
   }
 
   document.querySelectorAll('[data-hud-prompt]').forEach(button => {
