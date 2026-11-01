@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS jarvis_devices (
 
 CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
 ON jarvis_devices(owner_id, revoked_at);
+
+ 
+-- Per-source rate limit for pairing-code guesses (10 attempts per 10-minute window).
+CREATE TABLE IF NOT EXISTS jarvis_device_pairing_limits (
+    ip_hash TEXT PRIMARY KEY,
+    window_started_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
