@@ -2116,8 +2116,8 @@ def claim_device_pairing():
         return jsonify({"success": False, "error": "Invalid pairing request."}), 400
 
     now = unix_time()
-    ip_value = request.remote_addr or "unknown"
-    ip_hash = _device_secret_hash("device-pairing-ip", ip_value)
+    # One global bucket prevents distributed clients from bypassing the guess limit.
+    ip_hash = _device_secret_hash("device-pairing-ip", "global")
     try:
         rate = get_db().execute(
             """
