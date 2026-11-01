@@ -110,6 +110,7 @@ class AppDatabaseAdapterTests(unittest.TestCase):
         self.assertTrue(any("SELECT SETTING_VALUE FROM JARVIS_SETTINGS" in s for s in statements))
         allowed_prefixes = (
             "CREATE TABLE IF NOT EXISTS",
+            "CREATE INDEX IF NOT EXISTS IDX_JARVIS_AUTOMATION_DUE",
             "SELECT SETTING_VALUE FROM JARVIS_SETTINGS",
             "INSERT OR IGNORE INTO JARVIS_SETTINGS",
             "UPDATE CONVERSATIONS SET SESSION_ID =",
