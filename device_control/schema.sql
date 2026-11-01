@@ -28,3 +28,14 @@ CREATE TABLE IF NOT EXISTS jarvis_device_pairing_limits (
     window_started_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0
 );
+
+
+-- Owner-controlled per-device action grants. No action is enabled by default.
+CREATE TABLE IF NOT EXISTS jarvis_device_permissions (
+    device_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (device_id, action),
+    FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+);
