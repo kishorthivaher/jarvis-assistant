@@ -1,0 +1,26 @@
+# JARVIS Windows Agent
+
+This is the first-stage Windows agent for the `feature/universal-device-control` development branch.
+
+## Current capabilities
+
+- Claims a one-time pairing code from the authenticated JARVIS website.
+- Stores the returned device ID and bearer token in Windows Credential Manager through Python `keyring`.
+- Sends an authenticated heartbeat every 60 seconds.
+- Stops if the server reports that the device token is revoked.
+
+## Setup
+
+1. Install Python 3.11 or newer on Windows.
+2. Open PowerShell in this directory.
+3. Install dependencies: `py -m pip install -r requirements.txt`.
+4. Set the JARVIS website URL: `$env:JARVIS_BASE_URL = "https://your-jarvis-host"`.
+5. In the JARVIS website, open Devices and create a one-time pairing code.
+6. Pair this PC: `py jarvis_agent.py --pair`.
+7. Start the heartbeat agent: `py jarvis_agent.py`.
+
+The token is never written to a plaintext configuration file. The agent refuses to run if the Windows Credential Manager backend is unavailable.
+
+## Security boundary
+
+This bootstrap does not execute remote commands, open applications, capture screenshots, read files, or change system settings. The operation allowlist and per-device grants are groundwork only. A separate authenticated command relay, owner-confirmation flow, agent-side permission enforcement, and security review are required before remote operations can be enabled.
