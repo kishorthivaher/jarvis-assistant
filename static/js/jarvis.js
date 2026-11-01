@@ -25,6 +25,13 @@ let toastHandle = null;
 let automationTasks = [];
 let automationPollHandle = null;
 let pushRegistration = null;
+let voiceInputLanguage = 'ta-IN';
+try {
+  const savedVoiceLanguage = window.localStorage.getItem('jarvis-voice-input-language');
+  if (savedVoiceLanguage === 'ta-IN' || savedVoiceLanguage === 'en-IN') {
+    voiceInputLanguage = savedVoiceLanguage;
+  }
+} catch (_error) {}
 
 
 function showToast(message) {
@@ -712,10 +719,21 @@ logoutButton.addEventListener('click', async () => {
   }
 });
 
+document.querySelectorAll('[data-voice-language]').forEach(select => {
+  select.value = voiceInputLanguage;
+  select.addEventListener('change', () => {
+    const selected = select.value === 'en-IN' ? 'en-IN' : 'ta-IN';
+    voiceInputLanguage = selected;
+    try { window.localStorage.setItem('jarvis-voice-input-language', selected); } catch (_error) {}
+    document.querySelectorAll('[data-voice-language]').forEach(item => { item.value = selected; });
+    if (recognition) recognition.lang = selected;
+    showToast(selected === 'ta-IN' ? 'Tamil voice input selected.' : 'English voice input selected.');
+  });
+});
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SpeechRecognition) {
   recognition = new SpeechRecognition();
-  recognition.lang = 'ta-IN';
+  recognition.lang = voiceInputLanguage;
   recognition.interimResults = false;
   recognition.continuous = false;
   recognition.onstart = () => {
