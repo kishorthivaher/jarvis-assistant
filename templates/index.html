@@ -210,7 +210,23 @@
       <section class="view-panel" id="view-devices">
         <div class="section-card">
           <div class="section-head"><div><div class="eyebrow">SECURE DEVICE NETWORK</div><h2>Paired devices</h2><p>Connect and manage your own Windows PC and Android phone.</p></div><span class="count-chip">OWNER CONTROL</span></div>
-          <div class="device-toolbar"><button type="button" id="createDevicePairing" class="primary">＋ Create pairing code</button><button type="button" id="refreshDevices">↻ Refresh devices</button></div>
+          <div class="device-session-controls">
+            <label>Device type
+              <select id="deviceTargetPlatform"><option value="windows">Windows PC</option><option value="android">Android phone</option></select>
+            </label>
+            <label>Access session
+              <select id="deviceSessionType">
+                <option value="temporary">Temporary — expires automatically</option>
+                <option value="permanent">Permanent — until I revoke</option>
+                <option value="owner">My owner mobile (Android only)</option>
+              </select>
+            </label>
+            <label id="deviceDurationWrap">Temporary duration (hours)
+              <input id="deviceDurationHours" type="number" min="1" max="720" step="1" value="2" inputmode="numeric">
+            </label>
+          </div>
+          <p class="data-note">Only one owner mobile, one temporary device and one permanent device are allowed. Owner mobile does not use either of the two session slots.</p>
+          <div class="device-toolbar"><button type="button" id="createDevicePairing" class="primary">＋ Request owner-approved pairing</button><button type="button" id="refreshDevices">↻ Refresh devices</button></div>
           <p id="deviceStatus" class="device-status" role="status">Loading paired devices…</p>
           <div id="deviceList" class="device-list"><div class="empty-state">Loading paired devices…</div></div>
           <div id="devicePairingPanel" class="device-pairing" hidden><div class="device-pairing-label">ONE-TIME PAIRING CODE</div><div id="devicePairingCode" class="device-pairing-code">00000000</div><div id="devicePairingExpiry" class="device-pairing-expiry">Expires in 5:00</div><p class="data-note">Enter this code only in your JARVIS Windows or Android agent. Never share it with anyone. Each code works once.</p></div>
@@ -225,7 +241,7 @@
   <div class="mobile-scrim" id="mobileScrim"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
-  <script src="{{ url_for('static', filename='js/jarvis.js') }}?v=20261102-email1" defer></script>
+  <script src="{{ url_for('static', filename='js/jarvis.js') }}?v=20261102-session1" defer></script>
   <script src="{{ url_for('static', filename='js/voice-mode.js') }}?v=20261102-wake-optin1" defer></script>
   <script src="{{ url_for('static', filename='js/device-control.js') }}" defer></script>
 </body>
