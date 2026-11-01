@@ -662,7 +662,8 @@ document.querySelectorAll('.nav-item').forEach(button => {
     history: ['Chat history.', 'Find a moment from your recent conversations.'],
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
-    automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.']
+    automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.'],
+    devices: ['Paired devices.', 'Manage your secure Windows and Android connections.']
   };
   byId('pageTitle').textContent = titles[name][0];
   byId('pageSubtitle').textContent = titles[name][1];
@@ -670,6 +671,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
   if (name === 'history') renderHistoryList(historyMessages);
   if (name === 'usage') loadUsage();
   if (name === 'automation') loadAutomationTasks();
+  if (name === 'devices' && window.jarvisLoadDevices) window.jarvisLoadDevices();
   byId('sidebar').classList.remove('open');
   byId('mobileScrim').classList.remove('show');
 }
