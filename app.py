@@ -112,6 +112,8 @@ GROQ_MODEL = os.environ.get(
     "GROQ_MODEL",
     "llama-3.3-70b-versatile"
 )
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 
 # BREVO EMAIL CONFIGURATION
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
@@ -1773,6 +1775,29 @@ def record_usage(
         ) from error
 
 
+
+def release_usage_reservation(reserved_completion_tokens):
+    """Release an unused reservation after a provider rejects the request."""
+    if (
+        type(reserved_completion_tokens) is not int
+        or reserved_completion_tokens <= 0
+        or reserved_completion_tokens > MAX_COMPLETION_TOKENS
+    ):
+        raise ValueError("Invalid completion-token reservation.")
+    row = get_db().execute("""
+        UPDATE api_usage
+        SET reserved_completion_tokens = reserved_completion_tokens - ?
+        WHERE usage_date = ?
+          AND reserved_completion_tokens >= ?
+        RETURNING reserved_completion_tokens
+    """, (
+        reserved_completion_tokens, today_string(),
+        reserved_completion_tokens
+    )).fetchone()
+    if row is None:
+        print("Usage reservation release skipped: no matching reservation.")
+
+
 def get_today_usage():
     row = get_db().execute("""
         SELECT requests, prompt_tokens, completion_tokens, total_tokens,
@@ -1796,10 +1821,7 @@ def get_today_usage():
 # GROQ AI
 # =========================================================
 
-def ask_groq(user_message, session_id, system_prompt_extra=None):
-    if not GROQ_API_KEY:
-        raise Exception("GROQ_API_KEY is missing")
-
+def build_chat_messages(user_message, session_id, system_prompt_extra=None):
     history = get_history(session_id)
     if (
         history
@@ -1885,12 +1907,31 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
                 "content": item["content"]
             })
     messages.append({"role": "user", "content": user_message})
+    return messages
+
+
+class ProviderUnavailable(RuntimeError):
+    """Raised when a provider cannot complete a request before generation."""
+
+
+def ask_groq(
+    user_message, session_id, system_prompt_extra=None,
+    reserved_completion_tokens=None
+):
+    if not GROQ_API_KEY:
+        raise ProviderUnavailable("GROQ_API_KEY is missing")
+
+    messages = build_chat_messages(
+        user_message, session_id, system_prompt_extra=system_prompt_extra
+    )
+    owns_reservation = reserved_completion_tokens is None
+    if owns_reservation:
+        reserved_completion_tokens = reserve_usage_request()
 
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
     }
-    reserved_completion_tokens = reserve_usage_request()
     payload = {
         "model": GROQ_MODEL,
         "messages": messages,
@@ -1898,16 +1939,25 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
         "max_tokens": reserved_completion_tokens
     }
 
-    response = requests.post(
-        GROQ_URL,
-        headers=headers,
-        json=payload,
-        timeout=45
-    )
-    response.raise_for_status()
-    result = response.json()
-    reply = result["choices"][0]["message"]["content"]
-    usage = result.get("usage")
+    try:
+        response = requests.post(
+            GROQ_URL,
+            headers=headers,
+            json=payload,
+            timeout=45
+        )
+        response.raise_for_status()
+    except requests.RequestException:
+        # Keep the reservation: a timeout can have an ambiguous provider outcome.
+        # The failover coordinator reuses it for Gemini or releases it if all fail.
+        raise
+
+    try:
+        result = response.json()
+        reply = result["choices"][0]["message"]["content"]
+        usage = result.get("usage")
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise ProviderUnavailable("Groq returned an unusable response.") from error
 
     try:
         if not isinstance(usage, dict):
@@ -1938,20 +1988,155 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
     return reply
 
 
+def ask_gemini(
+    user_message, session_id, system_prompt_extra=None,
+    reserved_completion_tokens=None
+):
+    if not GEMINI_API_KEY:
+        raise ProviderUnavailable("GEMINI_API_KEY is missing")
+
+    messages = build_chat_messages(
+        user_message, session_id, system_prompt_extra=system_prompt_extra
+    )
+    owns_reservation = reserved_completion_tokens is None
+    if owns_reservation:
+        reserved_completion_tokens = reserve_usage_request()
+
+    contents = []
+    for item in messages[1:]:
+        role = "model" if item["role"] == "assistant" else "user"
+        contents.append({
+            "role": role,
+            "parts": [{"text": item["content"]}]
+        })
+
+    payload = {
+        "systemInstruction": {
+            "parts": [{"text": messages[0]["content"]}]
+        },
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": reserved_completion_tokens
+        }
+    }
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_MODEL}:generateContent"
+    )
+    try:
+        response = requests.post(
+            url,
+            headers={
+                "x-goog-api-key": GEMINI_API_KEY,
+                "Content-Type": "application/json"
+            },
+            json=payload,
+            timeout=45
+        )
+        response.raise_for_status()
+    except requests.RequestException:
+        # The coordinator owns this reservation and releases it only after
+        # the primary and fallback providers have both failed.
+        raise
+
+    try:
+        result = response.json()
+        candidates = result["candidates"]
+        parts = candidates[0]["content"]["parts"]
+        reply = "".join(
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ).strip()
+        if not reply:
+            raise ValueError("Gemini returned no text content.")
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        raise ProviderUnavailable("Gemini returned no usable response.") from error
+
+    usage = result.get("usageMetadata")
+    try:
+        if not isinstance(usage, dict):
+            raise ValueError("Gemini response omitted token usage.")
+        prompt_tokens = usage["promptTokenCount"]
+        completion_tokens = usage["candidatesTokenCount"]
+        total_tokens = usage["totalTokenCount"]
+        if any(
+            type(value) is not int or value < 0
+            for value in (prompt_tokens, completion_tokens, total_tokens)
+        ):
+            raise ValueError("Gemini returned invalid token usage.")
+        if total_tokens < prompt_tokens + completion_tokens:
+            raise ValueError("Gemini token usage totals are inconsistent.")
+    except (KeyError, TypeError, ValueError) as error:
+        try:
+            lock_daily_token_quota()
+        except Exception as lock_error:
+            print("Quota safety lock error:", type(lock_error).__name__)
+        raise RuntimeError(
+            "Gemini token usage was unavailable; daily token quota was locked for safety."
+        ) from error
+
+    record_usage(
+        prompt_tokens, completion_tokens, total_tokens,
+        reserved_completion_tokens
+    )
+    return reply
+
+
+def ask_ai_with_fallback(user_message, session_id, system_prompt_extra=None):
+    """Use Groq first, then Gemini, with one shared daily quota reservation."""
+    if not GROQ_API_KEY.strip() and not GEMINI_API_KEY.strip():
+        raise ProviderUnavailable("No AI provider is configured.")
+
+    reserved_completion_tokens = reserve_usage_request()
+    try:
+        if GROQ_API_KEY.strip():
+            try:
+                return ask_groq(
+                    user_message,
+                    session_id,
+                    system_prompt_extra=system_prompt_extra,
+                    reserved_completion_tokens=reserved_completion_tokens
+                )
+            except (ProviderUnavailable, requests.RequestException) as error:
+                print("Groq unavailable; trying Gemini:", type(error).__name__)
+                if not GEMINI_API_KEY.strip():
+                    raise
+
+        if GEMINI_API_KEY.strip():
+            return ask_gemini(
+                user_message,
+                session_id,
+                system_prompt_extra=system_prompt_extra,
+                reserved_completion_tokens=reserved_completion_tokens
+            )
+
+        raise ProviderUnavailable("No AI provider could complete the request.")
+    except Exception:
+        # A provider rejection, database/prompt failure, or exhausted fallback
+        # must not leave an unused completion reservation behind. If usage
+        # accounting already locked the quota, this release safely becomes a no-op.
+        try:
+            release_usage_reservation(reserved_completion_tokens)
+        except Exception as release_error:
+            print("Usage reservation cleanup failed:", type(release_error).__name__)
+        raise
+
+
 # =========================================================
 # ORCHESTRATOR ADAPTER
 # =========================================================
 
-class _ExistingGroqBrain:
-    """Adapt the established Groq flow without making a second API call."""
+class _FailoverAIBrain:
+    """Adapt the shared Groq-primary/Gemini-fallback provider flow."""
 
     def __init__(self, session_id):
         self.session_id = session_id
 
     def generate(self, messages, system_prompt=None, **kwargs):
-        # ask_groq remains the single source for memory, history and usage
-        # accounting. The orchestrator coordinates the call; it does not
-        # duplicate the underlying Groq request.
+        # Both providers share the same prompt, conversation history and
+        # single quota reservation; the orchestrator makes one logical AI call.
         latest_user_message = next(
             (
                 item.get("content")
@@ -1967,12 +2152,12 @@ class _ExistingGroqBrain:
         if not latest_user_message.strip():
             raise ValueError("A user message is required.")
         if isinstance(system_prompt, str) and system_prompt.strip():
-            return ask_groq(
+            return ask_ai_with_fallback(
                 latest_user_message,
                 self.session_id,
                 system_prompt_extra=system_prompt
             )
-        return ask_groq(latest_user_message, self.session_id)
+        return ask_ai_with_fallback(latest_user_message, self.session_id)
 
 
 class _GeneralChatIntent:
@@ -2005,7 +2190,7 @@ class _GeneralChatIntent:
 
 
 def run_chat_orchestrator(user_message, session_id):
-    brain = _ExistingGroqBrain(session_id)
+    brain = _FailoverAIBrain(session_id)
     planner = JarvisPlanner(brain)
     orchestrator = JarvisOrchestrator(
         brain=brain,
@@ -2419,10 +2604,10 @@ def chat():
     except UsageLimitExceeded as error:
         reply = f"Boss, {error}"
         save_message(session_id, "assistant", reply)
-        log_audit("usage_limit", target="groq", status="blocked")
+        log_audit("usage_limit", target="ai", status="blocked")
         return jsonify({"reply": reply}), 429
     except Exception as error:
-        print("Groq request failed:", type(error).__name__)
+        print("AI provider request failed:", type(error).__name__)
         reply = (
             "Sorry Boss, AI connection-la problem irukku. "
             "Konjam neram kazhithu try pannunga."
@@ -2440,19 +2625,24 @@ def chat():
 def dashboard_providers():
     """Expose provider readiness without revealing keys or environment values."""
     groq_ready = bool(GROQ_API_KEY.strip())
-    gemini_ready = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    gemini_ready = bool(GEMINI_API_KEY.strip())
+    active_provider = (
+        "Groq" if groq_ready
+        else "Gemini" if gemini_ready
+        else "Unavailable"
+    )
     return jsonify({
-        "active_provider": "Groq" if groq_ready else "Unavailable",
+        "active_provider": active_provider,
         "providers": [
             {
                 "name": "Groq",
                 "configured": groq_ready,
-                "role": "Active chat provider" if groq_ready else "API key missing"
+                "role": "Primary AI provider" if groq_ready else "API key missing"
             },
             {
                 "name": "Gemini",
                 "configured": gemini_ready,
-                "role": "Configured but not connected to the current chat route"
+                "role": "Automatic fallback provider" if gemini_ready else "API key missing"
             }
         ]
     })
