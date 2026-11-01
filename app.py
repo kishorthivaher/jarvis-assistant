@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from flask import (
     Flask, render_template, request, jsonify,
-    session, redirect, url_for, render_template_string
+    session, redirect, url_for, render_template_string, send_from_directory
 )
 
 from security.auth import JarvisAuth
@@ -32,6 +32,7 @@ from core.orchestrator import JarvisOrchestrator
 from core.planner import JarvisPlanner
 from automation.manager import AutomationManager
 from automation.commands import parse_reminder_command
+from automation.push import AutomationPushManager
 
 
 # =========================================================
@@ -347,6 +348,35 @@ def init_db():
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_jarvis_automation_due
         ON jarvis_automation_tasks(status, due_at)
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_push_subscriptions (
+            subscription_id TEXT PRIMARY KEY,
+            endpoint TEXT NOT NULL,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_automation_deliveries (
+            delivery_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            due_at INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            lease_until INTEGER,
+            created_at INTEGER NOT NULL,
+            sent_at INTEGER,
+            last_error TEXT,
+            UNIQUE(task_id, due_at)
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_automation_delivery_due
+        ON jarvis_automation_deliveries(status, due_at, lease_until)
     """)
 
     conn.execute("""
@@ -1867,6 +1897,18 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/service-worker.js")
+def service_worker():
+    response = send_from_directory(
+        os.path.join(app.root_path, "static"),
+        "service-worker.js",
+        mimetype="application/javascript",
+    )
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.route("/health")
 def health():
     # Public uptime probes need only a generic result. Do not disclose
@@ -2125,6 +2167,49 @@ def automation_task_update(task_id):
     except Exception as error:
         print("Automation task update failed:", type(error).__name__)
         return jsonify({"success": False, "error": "Could not update the reminder."}), 500
+
+
+@app.route("/api/automation/push/config")
+@login_required
+def automation_push_config():
+    config = AutomationPushManager(get_db()).configuration()
+    return jsonify(config)
+
+
+@app.route("/api/automation/push/subscriptions", methods=["POST", "DELETE"])
+@login_required
+def automation_push_subscriptions():
+    manager = AutomationPushManager(get_db())
+    data = request_json_object()
+    try:
+        if request.method == "POST":
+            manager.save_subscription(data.get("subscription"))
+            return jsonify({"success": True})
+        manager.remove_subscription(data.get("endpoint"))
+        return jsonify({"success": True})
+    except ValueError as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    except Exception as error:
+        print("JARVIS push subscription error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Could not update push subscription."}), 500
+
+
+@app.route("/api/automation/push/dispatch", methods=["POST"])
+def automation_push_dispatch():
+    expected = os.environ.get("AUTOMATION_DISPATCH_TOKEN", "")
+    supplied = request.headers.get("Authorization", "")
+    if not expected:
+        return jsonify({"success": False, "error": "Push dispatcher is not configured."}), 503
+    if not hmac.compare_digest(supplied, "Bearer " + expected):
+        return jsonify({"success": False, "error": "Unauthorized."}), 401
+    try:
+        result = AutomationPushManager(get_db()).dispatch_due()
+        log_audit("automation_push_dispatch", status="success", details=result)
+        return jsonify({"success": True, **result})
+    except Exception as error:
+        print("JARVIS push dispatch error:", type(error).__name__)
+        log_audit("automation_push_dispatch", status="failed")
+        return jsonify({"success": False, "error": "Push dispatch failed."}), 503
 
 
 @app.route("/api/automation/due", methods=["POST"])
