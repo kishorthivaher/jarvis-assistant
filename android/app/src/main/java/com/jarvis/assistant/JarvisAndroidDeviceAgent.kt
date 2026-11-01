@@ -1,6 +1,7 @@
 package com.jarvis.assistant
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -110,6 +111,104 @@ class JarvisAndroidDeviceAgent(context: Context) {
             permissions = permissions,
             remoteExecutionEnabled = body.optBoolean("remote_execution_enabled", false)
         )
+    }
+
+    /**
+     * Claims and executes only two read-only Android operations. This path is
+     * compiled out of normal builds by default and also requires server relay
+     * flags, owner approval, and a fresh per-device capability grant.
+     */
+    @Throws(IOException::class)
+    fun pollAndExecuteOne(knownPermissions: Map<String, Boolean>) {
+        if (!BuildConfig.JARVIS_ANDROID_REMOTE_EXECUTION) return
+        val credential = credentials.load() ?: return
+
+        val claim = Request.Builder()
+            .url("$baseUrl/api/device-agent/commands/claim")
+            .header("Authorization", "Bearer ${credential.token}")
+            .post("{}".toRequestBody(jsonType))
+            .build()
+        val claimBody = try {
+            executeAuthenticated(claim)
+        } catch (error: HttpStatusException) {
+            if (error.statusCode == 503) return
+            throw error
+        }
+        if (!claimBody.optBoolean("success") || claimBody.optBoolean("execution_enabled").not()) return
+        val command = claimBody.optJSONObject("command") ?: return
+        val commandId = command.optString("command_id")
+        val action = command.optString("action")
+        val expiresAt = command.optLong("expires_at", 0L)
+        val leaseExpiresAt = command.optLong("lease_expires_at", 0L)
+        val arguments = command.optJSONObject("arguments") ?: JSONObject()
+        val now = System.currentTimeMillis() / 1000L
+        if (!Regex("^[A-Za-z0-9_-]{20,100}$").matches(commandId) ||
+            expiresAt <= now || leaseExpiresAt <= now || arguments.length() != 0
+        ) return
+
+        // Re-read grants immediately before local execution; never trust a stale UI snapshot.
+        val permissionsRequest = Request.Builder()
+            .url("$baseUrl/api/device-agent/permissions")
+            .header("Authorization", "Bearer ${credential.token}")
+            .get()
+            .build()
+        val permissionBody = executeAuthenticated(permissionsRequest)
+        val freshPermissions = permissionBody.optJSONObject("permissions") ?: JSONObject()
+        val result = when {
+            !permissionBody.optBoolean("success") ->
+                OperationResult(false, "permission_sync_failed", "Could not refresh Android permissions.")
+            !freshPermissions.optBoolean(action, false) ->
+                OperationResult(false, "permission_not_granted", "The Android capability is not currently granted.")
+            action == "device.status" ->
+                OperationResult(
+                    true,
+                    "device_status_ok",
+                    "Android ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})."
+                )
+            action == "apps.list" ->
+                listVisibleApps()
+            else ->
+                OperationResult(false, "unsupported_android_operation", "This Android agent supports read-only status and app listing only.")
+        }
+
+        val ackPayload = JSONObject()
+            .put("status", if (result.ok) "completed" else "failed")
+            .put("result_code", result.code)
+            .put("result_summary", result.summary.take(500))
+        val ack = Request.Builder()
+            .url("$baseUrl/api/device-agent/commands/$commandId/ack")
+            .header("Authorization", "Bearer ${credential.token}")
+            .post(ackPayload.toString().toRequestBody(jsonType))
+            .build()
+        executeAuthenticated(ack)
+    }
+
+    private data class OperationResult(
+        val ok: Boolean,
+        val code: String,
+        val summary: String
+    )
+
+    @Suppress("DEPRECATION")
+    private fun listVisibleApps(): OperationResult {
+        return try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val labels = appContext.packageManager
+                .queryIntentActivities(launcherIntent, 0)
+                .map { it.loadLabel(appContext.packageManager).toString().trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+                .take(20)
+            OperationResult(
+                true,
+                "apps_list_ok",
+                if (labels.isEmpty()) "No visible launchable apps were returned by Android." else
+                    "Visible launchable apps: " + labels.joinToString(", ").take(430)
+            )
+        } catch (_: Exception) {
+            OperationResult(false, "apps_list_unavailable", "Android could not list visible launchable apps.")
+        }
     }
 
     fun revokeLocalCredential() {
