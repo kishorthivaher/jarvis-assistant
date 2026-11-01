@@ -40,6 +40,7 @@ private const val JARVIS_BASE_URL = "https://jarvis-assistant-f5tw.onrender.com"
 private const val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
 
 class MainActivity : ComponentActivity() {
+    private var actionBridge: JarvisAndroidActionBridge? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = AndroidColor.rgb(7, 17, 31)
@@ -95,7 +96,9 @@ class MainActivity : ComponentActivity() {
                                     settings.loadsImagesAutomatically = true
                                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     CookieManager.getInstance().setAcceptCookie(true)
-                                    addJavascriptInterface(JarvisAndroidActionBridge(this@MainActivity), "JarvisAndroid")
+                                    val bridge = JarvisAndroidActionBridge(this@MainActivity)
+                                    actionBridge = bridge
+                                    addJavascriptInterface(bridge, "JarvisAndroid")
 
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onPermissionRequest(request: PermissionRequest) {
@@ -172,7 +175,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Deprecated("Retained for the Android contact picker result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        actionBridge?.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onDestroy() {
+        actionBridge = null
         // WebView is released by Compose when the activity is destroyed.
         super.onDestroy()
     }
