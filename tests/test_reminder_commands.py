@@ -103,12 +103,12 @@ class ReminderCommandExecutionTests(unittest.TestCase):
         self.assertIn("drink water", reply)
         self.assertIn("browser push enable", reply)
 
-    def test_missing_time_does_not_create_a_task(self):
+    def test_missing_time_is_delegated_to_multilingual_ai(self):
         manager = MagicMock()
         with patch.object(jarvis_app, "AutomationManager", return_value=manager):
             reply = jarvis_app.reminder_command("Remind me to drink water")
         manager.create_task.assert_not_called()
-        self.assertIn("eppo reminder venum", reply)
+        self.assertIsNone(reply)
 
 
 class AIReminderActionTests(unittest.TestCase):
