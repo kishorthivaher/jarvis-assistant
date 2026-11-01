@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -125,6 +126,100 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             self.assertNotIn("DROP TABLE", statement)
             self.assertNotIn("DELETE FROM", statement)
             self.assertNotIn("TRUNCATE", statement)
+
+    def test_init_db_migrates_legacy_tables_without_losing_rows(self):
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.executescript("""
+            CREATE TABLE conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE api_usage (
+                usage_date TEXT PRIMARY KEY,
+                requests INTEGER NOT NULL DEFAULT 0,
+                prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                completion_tokens INTEGER NOT NULL DEFAULT 0,
+                total_tokens INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE jarvis_security (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                pin_salt TEXT NOT NULL,
+                pin_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE jarvis_sessions (
+                token_hash TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                revoked_at INTEGER
+            );
+            INSERT INTO conversations (
+                session_id, role, message, created_at
+            ) VALUES (
+                'old-device', 'user', 'Legacy conversation survives',
+                '2026-10-30T12:00:00'
+            );
+            INSERT INTO api_usage (
+                usage_date, requests, prompt_tokens,
+                completion_tokens, total_tokens
+            ) VALUES ('2026-10-31', 4, 100, 200, 300);
+            INSERT INTO jarvis_security (
+                id, pin_salt, pin_hash, created_at
+            ) VALUES (1, 'legacy-salt', 'legacy-hash', '2026-10-01');
+            INSERT INTO jarvis_sessions (
+                token_hash, session_id, created_at, expires_at, revoked_at
+            ) VALUES ('legacy-session-hash', 'old-device', 100, 9999999999, NULL);
+        """)
+        connection.commit()
+        adapter = SQLiteTestConnection(connection)
+
+        try:
+            with patch.object(jarvis_app, "get_db", return_value=adapter):
+                jarvis_app._shared_conversation_id_cache = None
+                jarvis_app.init_db()
+                # A second startup must treat the already-applied ALTERs as
+                # idempotent rather than failing or modifying stored rows.
+                jarvis_app._shared_conversation_id_cache = None
+                jarvis_app.init_db()
+
+            usage = dict(connection.execute(
+                "SELECT * FROM api_usage WHERE usage_date = '2026-10-31'"
+            ).fetchone())
+            security = dict(connection.execute(
+                "SELECT * FROM jarvis_security WHERE id = 1"
+            ).fetchone())
+            session_row = dict(connection.execute(
+                "SELECT * FROM jarvis_sessions WHERE token_hash = ?",
+                ("legacy-session-hash",),
+            ).fetchone())
+            conversation = dict(connection.execute(
+                "SELECT * FROM conversations WHERE id = 1"
+            ).fetchone())
+
+            self.assertEqual(usage["requests"], 4)
+            self.assertEqual(usage["total_tokens"], 300)
+            self.assertEqual(usage["reserved_completion_tokens"], 0)
+            self.assertEqual(security["pin_hash"], "legacy-hash")
+            self.assertEqual(security["auth_epoch"], 1)
+            self.assertEqual(session_row["session_id"], "old-device")
+            self.assertEqual(session_row["auth_epoch"], 1)
+            self.assertEqual(
+                conversation["message"], "Legacy conversation survives"
+            )
+        finally:
+            connection.close()
+
+    def test_render_deployment_timeout_exceeds_upstream_timeout(self):
+        render_config = Path("render.yaml").read_text(encoding="utf-8")
+        self.assertIn("--timeout 75", render_config)
+        self.assertIn("--workers 1", render_config)
+        self.assertIn("--threads 4", render_config)
+        self.assertIn("healthCheckPath: /health", render_config)
 
     def test_init_db_preserves_conversation_content_and_reuses_shared_id(self):
         # This test uses only an in-memory SQLite database. It never reads or
