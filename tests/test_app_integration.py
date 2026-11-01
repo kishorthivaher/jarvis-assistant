@@ -832,5 +832,57 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         )
 
 
+    def test_email_send_requires_explicit_owner_approval(self):
+        with patch.object(jarvis_app, "send_email") as send:
+            response = self.client.post(
+                "/api/email/send",
+                json={
+                    "to": "boss@example.com",
+                    "subject": "Test",
+                    "body": "Hello",
+                    "approved": False,
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        send.assert_not_called()
+
+    def test_email_send_blocks_cross_origin_request(self):
+        with patch.object(
+            jarvis_app, "_same_origin_device_request", return_value=False
+        ), patch.object(jarvis_app, "send_email") as send:
+            response = self.client.post(
+                "/api/email/send",
+                json={
+                    "to": "boss@example.com",
+                    "subject": "Test",
+                    "body": "Hello",
+                    "approved": True,
+                },
+            )
+        self.assertEqual(response.status_code, 403)
+        send.assert_not_called()
+
+    def test_email_send_calls_provider_only_after_owner_approval(self):
+        with patch.object(
+            jarvis_app,
+            "send_email",
+            return_value={"success": True, "message": "Email accepted by Brevo."},
+        ) as send:
+            response = self.client.post(
+                "/api/email/send",
+                json={
+                    "to": "boss@example.com",
+                    "subject": "Test",
+                    "body": "Hello",
+                    "approved": True,
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["success"])
+        send.assert_called_once_with(
+            "boss@example.com", "Test", "Hello", approved=True
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
