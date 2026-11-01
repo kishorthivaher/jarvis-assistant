@@ -1,42 +1,37 @@
 # JARVIS Windows Agent
 
-This is the first-stage Windows agent for the `feature/universal-device-control` development branch.
+Windows companion agent for the `feature/universal-device-control` development branch.
 
-## Current capabilities
+## Implemented capabilities
 
-- Claims a one-time pairing code from the authenticated JARVIS website.
-- Stores the returned device ID and bearer token in Windows Credential Manager through Python `keyring`.
-- Sends an authenticated heartbeat every 60 seconds; the server enforces a per-device 10-second minimum interval.
-- Synchronizes only this device's capability grants over an authenticated endpoint after each successful heartbeat.
-- Stops if the server reports that the device token is revoked.
+- Claims a one-time 8-digit pairing code from the JARVIS website.
+- Stores the device ID and bearer token in Windows Credential Manager using Python `keyring`; refuses plaintext fallback.
+- Sends authenticated heartbeat and synchronizes this device's permission grants.
+- Supports an optional remote-operation poll/execute/ack loop. It is disabled unless the local machine has `JARVIS_ENABLE_REMOTE_EXECUTION=true` and the server independently has both `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`.
+- Revalidates the device permission snapshot immediately before local execution and checks command expiry and the 90-second claim lease.
+- Uses an allowlisted executor only: `device.status`, `apps.list`, and `apps.launch` for Notepad, Calculator, and Paint. App launches use absolute System32 paths with `shell=False`.
 
 ## Setup
 
 1. Install Python 3.11 or newer on Windows.
-2. Open PowerShell in this directory.
-3. Install dependencies: `py -m pip install -r requirements.txt`.
-4. Set the JARVIS website URL: `$env:JARVIS_BASE_URL = "https://your-jarvis-host"`.
-5. In the JARVIS website, open Devices and create a one-time pairing code.
-6. Pair this PC: `py jarvis_agent.py --pair`.
-7. Start the heartbeat agent: `py jarvis_agent.py`.
+2. Open PowerShell in this directory and run `py -m pip install -r requirements.txt`.
+3. Set the development JARVIS URL: `$env:JARVIS_BASE_URL = "https://your-dev-host"`.
+4. In the JARVIS website, open Devices and create a one-time pairing code.
+5. Pair this PC: `py jarvis_agent.py --pair`.
+6. Start heartbeat and permission sync: `py jarvis_agent.py`.
 
-The token is never written to a plaintext configuration file. The agent refuses to run if the Windows Credential Manager backend is unavailable.
+The agent never prints or writes the device token to a plaintext configuration file. It stops when the server revokes the credential.
 
-## Security boundary
+## Operation safety boundary
 
-This bootstrap does not execute remote commands, open applications, capture screenshots, read files, or change system settings. The operation allowlist and per-device grants are groundwork only. A separate authenticated command relay, owner-confirmation flow, agent-side permission enforcement, and security review are required before remote operations can be enabled.
+- Every command must be created from the authenticated website, pass the per-device capability grant, receive explicit owner approval, and be claimed while valid.
+- The local executor validates platform, action, and exact structured arguments again. It does not invoke PowerShell, a shell, arbitrary executable paths, scripts, or arbitrary command strings.
+- Only the three fixed app IDs are launchable. Screenshot, media, volume, lock, sleep, restart, shutdown, file access, and notifications are not implemented by this Windows executor.
+- A claimed operation has a 90-second lease. Expired leases are not replayed because an app launch may already have happened before an agent crash.
+- Cancellation is available only before claim; cancellation cannot guarantee stopping an operation already in progress.
 
+## Testing and deployment warning
 
-## Constrained local executor (not remotely wired)
+Automated tests cover opt-in, relay gating, permission revalidation, safe execution, expiry, lease handling, and acknowledgement. Physical Windows end-to-end tests and a security review are still pending.
 
-`executor.py` currently supports only local device status, listing three fixed app IDs (`notepad`, `calculator`, `paint`), and launching those apps from Windows `System32` with `shell=False`. It rejects arbitrary app IDs and extra arguments. Screenshot, media, volume, lock, sleep, restart, and shutdown actions are not implemented. The executor is intentionally not connected to the remote command relay yet; the relay stays disabled by default until agent-side revalidation, idempotent claim/lease handling, and real-device security tests are complete.
-
-
-## Optional remote-operation protocol (disabled by default)
-
-The agent contains an opt-in poll/execute/ack loop. It runs only when the local machine has `JARVIS_ENABLE_REMOTE_EXECUTION=true`, and the server independently requires both `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`. All three switches default to off. Before running a claimed command the agent checks the command expiry, checks the current server-side capability snapshot again, and delegates to the constrained executor. Unsupported operations fail closed. Do not enable these flags on production or on an untrusted development device; this stage still needs real Windows testing, lease/recovery hardening, and security review.
-
-
-### Command lease and duplicate-launch protection
-
-The claim response includes a server-issued 90-second `lease_expires_at` in addition to the command expiry. The agent refuses to execute a missing or expired lease, and the server rejects acknowledgements after the lease expires. If the agent crashes after claiming, the server marks the command failed on the next poll rather than automatically re-queueing it. This is intentional: `apps.launch` may already have taken effect, so retrying could launch a duplicate app. Owner cancellation is supported only before claim; after claim, the UI clearly warns that cancellation cannot guarantee stopping an operation already in progress.
+**Keep all three execution switches OFF during normal development and production.** Do not enable them on the live Render service. Real-device testing must use a dedicated development backend and an explicitly approved Windows test machine.
