@@ -2289,6 +2289,13 @@ def create_device_pairing():
     duration_hours = data.get("duration_hours", 1)
     if session_type not in {"temporary", "permanent", "owner"}:
         return jsonify({"success": False, "error": "Choose a temporary, permanent, or owner-mobile session."}), 400
+    # The website may bootstrap the one trusted Android owner mobile only.
+    # All later Windows/Android additions must be approved from that mobile.
+    if session_type != "owner":
+        return jsonify({
+            "success": False,
+            "error": "After owner-mobile setup, approve additional devices from your paired JARVIS owner mobile."
+        }), 403
     if target_platform not in {"windows", "android"}:
         return jsonify({"success": False, "error": "Choose Windows or Android for the new device."}), 400
     if session_type == "owner" and target_platform != "android":
@@ -2365,6 +2372,116 @@ def create_device_pairing():
         "session_expires_at": session_expires_at,
         "message": "Owner-approved one-time code. It can only pair the selected platform."
     })
+
+
+@app.route("/api/device-agent/pairing", methods=["POST"])
+def owner_mobile_create_device_pairing():
+    """Only the already-paired Android owner mobile can approve another device."""
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Owner mobile token required."}), 401
+    supplied_token = authorization[7:].strip()
+    if not supplied_token or len(supplied_token) > 200:
+        return jsonify({"success": False, "error": "Invalid owner mobile token."}), 401
+
+    token_hash = _device_secret_hash("device-token", supplied_token)
+    now = unix_time()
+    db = get_db()
+    try:
+        owner_device = db.execute(
+            """
+            SELECT device_id, owner_id FROM jarvis_devices
+            WHERE token_hash = ? AND platform = 'android'
+              AND is_owner_device = 1 AND session_type = 'owner'
+              AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            """,
+            [token_hash, now],
+        ).fetchone()
+        if not owner_device:
+            return jsonify({"success": False, "error": "Only your active owner mobile can approve new devices."}), 403
+
+        data = request_json_object()
+        session_type = str(data.get("session_type", "")).strip().lower()
+        target_platform = str(data.get("target_platform", "")).strip().lower()
+        duration_hours = data.get("duration_hours")
+        if session_type not in {"temporary", "permanent"}:
+            return jsonify({"success": False, "error": "Choose temporary or permanent access."}), 400
+        if target_platform not in {"windows", "android"}:
+            return jsonify({"success": False, "error": "Choose Windows or Android."}), 400
+        if session_type == "temporary" and (
+            type(duration_hours) is not int or duration_hours < 1 or duration_hours > 720
+        ):
+            return jsonify({"success": False, "error": "Temporary access must be between 1 and 720 hours."}), 400
+        if session_type == "permanent":
+            duration_hours = None
+
+        db.execute(
+            """
+            UPDATE jarvis_devices SET revoked_at = ?
+            WHERE owner_id = ? AND is_owner_device = 0
+              AND session_type = 'temporary' AND revoked_at IS NULL
+              AND session_expires_at IS NOT NULL AND session_expires_at <= ?
+            """,
+            [now, owner_device["owner_id"], now],
+        )
+        occupied = db.execute(
+            """
+            SELECT 1 FROM jarvis_devices
+            WHERE owner_id = ? AND is_owner_device = 0
+              AND session_type = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            LIMIT 1
+            """,
+            [owner_device["owner_id"], session_type, now],
+        ).fetchone()
+        if occupied:
+            return jsonify({
+                "success": False,
+                "error": "That session slot is already occupied. Revoke its device before adding another."
+            }), 409
+
+        db.execute(
+            "DELETE FROM jarvis_device_pairings WHERE owner_id = ? OR expires_at <= ?",
+            [owner_device["owner_id"], now],
+        )
+        code = f"{secrets.randbelow(100000000):08d}"
+        session_expires_at = (
+            now + duration_hours * 3600 if session_type == "temporary" else None
+        )
+        db.execute(
+            """
+            INSERT INTO jarvis_device_pairings
+                (code_hash, owner_id, expires_at, attempts, session_type,
+                 session_expires_at, target_platform)
+            VALUES (?, ?, ?, 0, ?, ?, ?)
+            """,
+            [
+                _device_secret_hash("device-pairing", code),
+                owner_device["owner_id"], now + 300, session_type,
+                session_expires_at, target_platform,
+            ],
+        )
+        log_audit(
+            "device_pairing_created",
+            target=owner_device["device_id"],
+            status="success",
+            details={
+                "approved_by": "owner_mobile",
+                "session_type": session_type,
+                "target_platform": target_platform,
+            },
+        )
+        return jsonify({
+            "success": True,
+            "pairing_code": code,
+            "expires_in_seconds": 300,
+            "session_type": session_type,
+            "session_expires_at": session_expires_at,
+        })
+    except Exception as error:
+        print("JARVIS owner-mobile pairing error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Owner-mobile pairing request failed."}), 503
 
 
 @app.route("/api/device-agent/claim", methods=["POST"])
@@ -3010,7 +3127,7 @@ def device_agent_permissions():
     db = get_db()
     device = db.execute(
         """
-        SELECT device_id, platform FROM jarvis_devices
+        SELECT device_id, platform, session_type, is_owner_device FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
           AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
@@ -3029,6 +3146,8 @@ def device_agent_permissions():
         "success": True,
         "device_id": device["device_id"],
         "platform": device["platform"],
+        "session_type": device["session_type"],
+        "is_owner_device": bool(device["is_owner_device"]),
         "permissions": {action: grants.get(action, False) for action in actions},
         "confirmation_required": sorted(
             action for action in actions if requires_owner_confirmation(action)
