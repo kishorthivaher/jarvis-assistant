@@ -2116,8 +2116,8 @@ def claim_device_pairing():
         return jsonify({"success": False, "error": "Invalid pairing request."}), 400
 
     now = unix_time()
-    # One global bucket prevents distributed clients from bypassing the guess limit.
-    ip_hash = _device_secret_hash("device-pairing-ip", "global")
+    # Use only the trusted proxy-aware client IP resolver already used by PIN login.
+    ip_hash = _device_secret_hash("device-pairing-ip", client_ip_address())
     try:
         rate = get_db().execute(
             """
