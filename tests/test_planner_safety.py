@@ -79,6 +79,31 @@ class PlannerSafetyTests(unittest.TestCase):
         self.assertTrue(result["success"])
         self.assertIs(result["steps"][0]["requires_confirmation"], True)
 
+    def test_sensitive_external_actions_cannot_disable_confirmation(self):
+        sensitive_actions = [
+            "Execute a shell command",
+            "Send an email to the contact",
+            "Deploy the application",
+            "Delete the remote backup",
+            "Install a package",
+            "Book an appointment",
+            "Change account settings",
+        ]
+        for action in sensitive_actions:
+            with self.subTest(action=action):
+                planner, _ = self.planner_for({
+                    "goal": "Complete task",
+                    "steps": [{
+                        "action": action,
+                        "requires_confirmation": False
+                    }]
+                })
+                result = planner.create_plan("Complete task")
+                self.assertTrue(result["success"])
+                self.assertIs(
+                    result["steps"][0]["requires_confirmation"], True
+                )
+
     def test_non_sensitive_action_can_remain_confirmation_free(self):
         planner, _ = self.planner_for({
             "goal": "Research",
