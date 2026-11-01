@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                                     settings.loadsImagesAutomatically = true
                                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     CookieManager.getInstance().setAcceptCookie(true)
+                                    addJavascriptInterface(JarvisAndroidActionBridge(this@MainActivity), "JarvisAndroid")
 
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onPermissionRequest(request: PermissionRequest) {
@@ -210,6 +211,25 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
     } catch (error) {
       console.warn('JARVIS Voice Access view setup failed', error);
     }
+  }
+
+  // Forward only the voice command sent to the existing /chat endpoint.
+  // The native side validates the command and always asks before launching an action.
+  if (!window.__jarvisAndroidFetchHook && window.JarvisAndroid) {
+    window.__jarvisAndroidFetchHook = true;
+    var originalFetch = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (url.indexOf('/chat') !== -1 && init && typeof init.body === 'string') {
+          var payload = JSON.parse(init.body);
+          if (payload && typeof payload.message === 'string') {
+            window.JarvisAndroid.handleVoiceCommand(payload.message);
+          }
+        }
+      } catch (error) { console.debug('JARVIS native action bridge skipped', error); }
+      return originalFetch(input, init);
+    };
   }
 
   showVoiceAccessOnly();
