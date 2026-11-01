@@ -104,7 +104,7 @@
       if (window.JarvisVoice) {
         assistantSpeaking = true;
         window.JarvisVoice.speak(reply, {
-          onStart: () => { assistantSpeaking = true; setStatus('SPEAKING', 'JARVIS is replying…', reply); },
+          onStart: () => { assistantSpeaking = true; startRecognition(); setStatus('SPEAKING', 'JARVIS is replying…', reply); },
           onEnd: () => {
             assistantSpeaking = false;
             processing = false;
@@ -224,7 +224,7 @@
         if (window.JarvisVoice) {
           assistantSpeaking = true;
           window.JarvisVoice.speak(wakeReply, {
-            onStart: () => { assistantSpeaking = true; setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'); },
+            onStart: () => { assistantSpeaking = true; startRecognition(); setStatus('JARVIS ACTIVATED', 'Sollunga Boss… I am listening for your command.', 'YES BOSS?'); },
             onEnd: () => {
               assistantSpeaking = false;
               processing = false;
