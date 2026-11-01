@@ -36,15 +36,6 @@ jobs:
         run: |
           node --test tests/frontend_smoke_test.cjs
 
-      - name: Install Chromium browser test dependencies
-        run: |
-          npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium
-
-      - name: Run Chromium browser tests
-        run: |
-          node --test tests/frontend_browser_test.cjs
-
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -55,9 +46,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run Chromium browser tests
+        run: |
+          node --test tests/frontend_browser_test.cjs
+
       - name: Run module tests
         run: |
-          python -m unittest discover -s tests -v
+          python -m unittest discover -s tests -p 'test_*.py' -v
 
       - name: Run isolated Turso integration tests
         env:
