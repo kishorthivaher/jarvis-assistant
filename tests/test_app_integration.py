@@ -418,6 +418,15 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertIn("color-scheme", css_response.get_data(as_text=True))
         self.assertIn("INITIAL DASHBOARD AND CONVERSATION LOAD", js_response.get_data(as_text=True))
 
+    def test_frontend_shows_server_error_and_quota_messages(self):
+        response = self.client.get("/static/js/jarvis.js")
+        self.assertEqual(response.status_code, 200)
+        source = response.get_data(as_text=True)
+        self.assertIn("typeof data.reply === 'string'", source)
+        self.assertIn("response.status === 429", source)
+        self.assertIn("loadUsage();", source)
+        self.assertIn("Server error (' + response.status + ')", source)
+
     def test_frontend_assets_require_no_inline_event_handlers(self):
         response = self.client.get("/")
         page = response.get_data(as_text=True).lower()
