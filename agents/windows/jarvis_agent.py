@@ -10,7 +10,6 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-import keyring
 import requests
 
 from agents.windows.executor import execute_operation
@@ -38,6 +37,10 @@ def credential_service(base_url):
 
 
 def require_windows_credential_store():
+    try:
+        import keyring
+    except ImportError as error:
+        raise RuntimeError("Install the Windows agent requirements before pairing.") from error
     if sys.platform != "win32":
         raise RuntimeError("The JARVIS Windows agent must run on Windows.")
     backend = keyring.get_keyring()
@@ -46,10 +49,11 @@ def require_windows_credential_store():
         raise RuntimeError(
             "Windows Credential Manager is unavailable. Refusing to store the device token."
         )
+    return keyring
 
 
 def pair(base_url, pairing_code, device_name=None):
-    require_windows_credential_store()
+    keyring = require_windows_credential_store()
     name = (device_name or platform.node() or "Windows PC").strip()[:80]
     response = requests.post(
         base_url + "/api/device-agent/claim",
@@ -175,7 +179,7 @@ def poll_and_execute_one(session, base_url, permissions):
 
 
 def run_agent(base_url):
-    require_windows_credential_store()
+    keyring = require_windows_credential_store()
     service = credential_service(base_url)
     device_id = keyring.get_password(service, "device_id")
     token = keyring.get_password(service, "device_token")
