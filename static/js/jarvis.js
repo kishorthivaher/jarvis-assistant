@@ -637,16 +637,19 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation'];
+  const allowed = ['assistant', 'voice-mode', 'history', 'memory', 'usage', 'automation'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
   });
-  document.querySelectorAll('.nav-item').forEach(button => {
+  window.jarvisShowView = showView;
+
+document.querySelectorAll('.nav-item').forEach(button => {
     toggleClass(button, 'active', button.dataset.view === name);
   });
   const titles = {
     assistant: ['Good to see you, Boss.', 'Your intelligence system is ready when you are.'],
+    'voice-mode': ['Voice Access.', 'Speak naturally. JARVIS is listening, Boss.'],
     history: ['Chat history.', 'Find a moment from your recent conversations.'],
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
