@@ -68,7 +68,7 @@ def apply_security_headers(response):
     if request.endpoint in {
         "index", "login_page", "auth_status", "auth_login",
         "auth_logout", "auth_forgot", "auth_verify_otp",
-        "auth_reset_pin", "usage", "chat",
+        "auth_reset_pin", "usage", "history", "chat",
     }:
         response.headers["Cache-Control"] = "no-store"
 
@@ -1859,6 +1859,14 @@ def usage():
         })
     except Exception:
         return jsonify({"error": "Usage information unavailable."}), 500
+
+
+@app.route("/history")
+@login_required
+def history():
+    """Return the authenticated owner's most recent shared conversation."""
+    messages = get_history(get_session_id())
+    return jsonify({"messages": messages})
 
 
 @app.route("/chat", methods=["POST"])
