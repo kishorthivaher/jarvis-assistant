@@ -35,8 +35,6 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             PendingAction("Set reminder?", "Notify you in $delayLabel:\n\n$message")
     }
 
-    private var pendingReminder: PendingAction.Reminder? = null
-
     @JavascriptInterface
     fun handleVoiceCommand(command: String) {
         if (command.length !in 1..500) return
@@ -173,22 +171,11 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         if (Build.VERSION.SDK_INT >= 33 &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            pendingReminder = reminder
             activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_POST_NOTIFICATIONS)
+            Toast.makeText(activity, "Allow notifications, then repeat your reminder command.", Toast.LENGTH_LONG).show()
             return
         }
         scheduleReminder(reminder)
-    }
-
-    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray) {
-        if (requestCode != REQUEST_POST_NOTIFICATIONS) return
-        val reminder = pendingReminder
-        pendingReminder = null
-        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && reminder != null) {
-            scheduleReminder(reminder)
-        } else {
-            Toast.makeText(activity, "Notification permission denied. Reminder was not scheduled.", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun scheduleReminder(reminder: PendingAction.Reminder) {
@@ -236,6 +223,5 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
 
     companion object {
         private const val REQUEST_PICK_CONTACT = 7412
-        private const val REQUEST_POST_NOTIFICATIONS = 7413
     }
 }
