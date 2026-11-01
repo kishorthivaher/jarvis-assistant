@@ -275,6 +275,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!::deviceAgent.isInitialized || agentLoop?.isActive == true) return
+        agentLoop = lifecycleScope.launch {
+            while (isActive) {
+                if (deviceAgent.isPaired()) {
+                    try {
+                        val sync = withContext(Dispatchers.IO) {
+                            deviceAgent.heartbeatAndSync()
+                        }
+                        agentStatus.value = "Paired: " + sync.deviceId.take(8)
+                        val enabled = sync.permissions.filterValues { it }.keys.sorted()
+                        permissionSummary.value = if (enabled.isEmpty()) {
+                            "All remote capabilities disabled"
+                        } else {
+                            "Granted: " + enabled.joinToString(", ").take(100)
+                        }
+                    } catch (error: Exception) {
+                        agentStatus.value = error.message?.take(100) ?: "Device sync unavailable"
+                    }
+                } else {
+                    agentStatus.value = "Android device not paired"
+                    permissionSummary.value = "Pair from the JARVIS website Devices page"
+                }
+                delay(60_000)
+            }
+        }
+    }
+
+    override fun onPause() {
+        agentLoop?.cancel()
+        agentLoop = null
+        super.onPause()
+    }
+
     @Deprecated("Retained for the Android contact picker result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -282,6 +317,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        agentLoop?.cancel()
         actionBridge = null
         // WebView is released by Compose when the activity is destroyed.
         super.onDestroy()
