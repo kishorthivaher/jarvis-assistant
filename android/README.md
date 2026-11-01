@@ -30,7 +30,7 @@ The debug APK is for direct testing and is not a Play Store release. A release b
 ## Current limitations
 
 - Background sync uses WorkManager with network-connected constraints and a 15-minute periodic interval; Android may defer it due to Doze, battery optimisation, or OS scheduling. It is not a real-time/always-on connection.
-- Android remote-operation polling and local action execution are not implemented. The agent pairs, stores its token securely, sends heartbeat, and reads its own permission grants only.
+- Remote-operation polling runs only while the app is foregrounded and only in an APK built with `-PjarvisAndroidRemoteExecution=true`. The local executor is restricted to read-only `device.status` and `apps.list`; it revalidates the device identity, platform, structured arguments, expiry, lease, and fresh capability grant before acknowledging a result.
 
 - Voice input is activated by tapping the microphone; always-on wake-word listening is not included in this first build.
 - Speech recognition availability and Tamil voice quality depend on the Android device's installed speech and TTS services.
