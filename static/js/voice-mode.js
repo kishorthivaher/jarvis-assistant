@@ -5,6 +5,22 @@
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null;
   let listening = false;
+  let voiceInputLanguage = 'ta-IN';
+  try {
+    const savedVoiceLanguage = window.localStorage.getItem('jarvis-voice-input-language');
+    if (savedVoiceLanguage === 'ta-IN' || savedVoiceLanguage === 'en-IN') {
+      voiceInputLanguage = savedVoiceLanguage;
+    }
+  } catch (_) {}
+  document.querySelectorAll('[data-voice-language]').forEach(select => {
+    select.value = voiceInputLanguage;
+    select.addEventListener('change', () => {
+      voiceInputLanguage = select.value === 'en-IN' ? 'en-IN' : 'ta-IN';
+      try { window.localStorage.setItem('jarvis-voice-input-language', voiceInputLanguage); } catch (_) {}
+      document.querySelectorAll('[data-voice-language]').forEach(item => { item.value = voiceInputLanguage; });
+      if (recognition) recognition.lang = voiceInputLanguage;
+    });
+  });
   function setStatus(label, hint, response) {
     if (byId('hudVoiceStatus')) byId('hudVoiceStatus').textContent = label;
     if (byId('hudVoiceHint')) byId('hudVoiceHint').textContent = hint || '';
@@ -44,7 +60,7 @@
   }
   if (SpeechRecognition) {
     recognition = new SpeechRecognition();
-    recognition.lang = 'ta-IN';
+    recognition.lang = voiceInputLanguage;
     recognition.interimResults = false;
     recognition.continuous = false;
     recognition.onstart = () => {
