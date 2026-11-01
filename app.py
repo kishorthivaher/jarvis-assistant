@@ -23,6 +23,9 @@ from flask import (
 )
 
 from security.auth import JarvisAuth
+from device_control.permissions import (
+    supported_actions, validate_operation, requires_owner_confirmation,
+)
 from database.turso import TursoCursor, TursoConnection, get_db
 from memory.manager import JarvisMemoryManager
 from memory.preference_parser import (
@@ -419,6 +422,16 @@ def init_db():
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
         ON jarvis_devices(owner_id, revoked_at)
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_permissions (
+            device_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (device_id, action),
+            FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+        )
     """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_device_pairing_limits (
@@ -2222,6 +2235,96 @@ def revoke_paired_device(device_id):
         return jsonify({"success": False, "error": "Device not found or already revoked."}), 404
     log_audit("device_revoked", target=device_id, status="success")
     return jsonify({"success": True, "device_id": device_id})
+
+
+
+@app.route("/api/devices/<device_id>/permissions", methods=["GET"])
+@login_required
+def get_device_permissions(device_id):
+    device = get_db().execute(
+        """
+        SELECT platform FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+        """,
+        [device_id, _device_owner_id()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    actions = sorted(supported_actions(device["platform"]))
+    rows = get_db().execute(
+        """
+        SELECT action, enabled FROM jarvis_device_permissions
+        WHERE device_id = ?
+        """,
+        [device_id],
+    ).fetchall()
+    grants = {row["action"]: bool(row["enabled"]) for row in rows}
+    return jsonify({
+        "success": True,
+        "device_id": device_id,
+        "platform": device["platform"],
+        "available_actions": actions,
+        "permissions": {action: grants.get(action, False) for action in actions},
+        "confirmation_required": sorted(
+            action for action in actions if requires_owner_confirmation(action)
+        ),
+    })
+
+
+@app.route("/api/devices/<device_id>/permissions", methods=["PUT"])
+@login_required
+def update_device_permissions(device_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    data = request_json_object()
+    permissions = data.get("permissions")
+    if not isinstance(permissions, dict) or not permissions:
+        return jsonify({"success": False, "error": "A permissions object is required."}), 400
+    if len(permissions) > 20 or any(type(value) is not bool for value in permissions.values()):
+        return jsonify({"success": False, "error": "Invalid permission settings."}), 400
+
+    device = get_db().execute(
+        """
+        SELECT platform FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+        """,
+        [device_id, _device_owner_id()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    allowed = supported_actions(device["platform"])
+    if any(action not in allowed for action in permissions):
+        return jsonify({"success": False, "error": "One or more actions are not supported by this device."}), 400
+
+    now = unix_time()
+    db = get_db()
+    for action, enabled in permissions.items():
+        db.execute(
+            """
+            INSERT INTO jarvis_device_permissions (device_id, action, enabled, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(device_id, action) DO UPDATE SET
+                enabled = excluded.enabled,
+                updated_at = excluded.updated_at
+            """,
+            [device_id, action, 1 if enabled else 0, now],
+        )
+
+    log_audit(
+        "device_permissions_updated",
+        target=device_id,
+        status="success",
+        details={"changed_actions": sorted(permissions.keys())},
+    )
+    return jsonify({
+        "success": True,
+        "device_id": device_id,
+        "updated": {action: enabled for action, enabled in permissions.items()},
+        "message": "Device permissions saved. Remote execution remains disabled until the command relay is enabled.",
+    })
 
 
 @app.route("/api/device-agent/heartbeat", methods=["POST"])
