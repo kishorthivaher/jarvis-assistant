@@ -222,6 +222,22 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn("PIN updated", response.get_json()["message"])
 
+    def test_unconfirmed_pin_reset_revokes_sessions_and_clears_authorization(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as session:
+            session["pin_reset_authorized_until"] = 2000
+        with patch.object(jarvis_app, "unix_time", return_value=1000), \
+             patch.object(jarvis_app, "update_pin", return_value=False), \
+             patch.object(
+                 jarvis_app, "revoke_all_server_sessions", return_value=True
+             ) as revoke:
+            response = client.post("/auth/reset-pin", json={"pin": "654321"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("sessions were revoked", response.get_json()["message"])
+        revoke.assert_called_once_with()
+        with client.session_transaction() as session:
+            self.assertNotIn("pin_reset_authorized_until", session)
+
     def test_shared_conversation_id_is_persisted_and_independent_of_secret_key(self):
         # This test must exercise the real shared_conversation_id function,
         # not the per-test session-ID stub installed by setUp().
