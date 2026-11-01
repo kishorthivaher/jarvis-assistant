@@ -229,6 +229,32 @@
                 });
                 item.appendChild(approve);
               }
+              if (['pending_approval', 'queued'].includes(command.status) &&
+                  Number(command.expires_at) > Date.now() / 1000) {
+                const cancel = document.createElement('button');
+                cancel.type = 'button';
+                cancel.textContent = 'Cancel';
+                cancel.addEventListener('click', async () => {
+                  cancel.disabled = true;
+                  try {
+                    await api('/api/devices/' + encodeURIComponent(device.device_id) +
+                      '/commands/' + encodeURIComponent(command.command_id) + '/cancel', {
+                      method: 'POST', body: '{}'
+                    });
+                    setStatus('Operation request cancelled before device claim.');
+                    await loadOperations();
+                  } catch (error) {
+                    setStatus(error.message, true);
+                    cancel.disabled = false;
+                  }
+                });
+                item.appendChild(cancel);
+              }
+              if (command.status === 'claimed') {
+                const note = document.createElement('small');
+                note.textContent = 'Already claimed — cancellation cannot guarantee stopping an operation in progress.';
+                item.appendChild(note);
+              }
               history.appendChild(item);
             });
           }
