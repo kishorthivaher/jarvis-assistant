@@ -1971,6 +1971,79 @@ def chat():
 
 
 # =========================================================
+# DASHBOARD API (AUTHENTICATED)
+# =========================================================
+
+@app.route("/api/dashboard/providers")
+@login_required
+def dashboard_providers():
+    """Expose provider readiness without revealing keys or environment values."""
+    groq_ready = bool(GROQ_API_KEY.strip())
+    gemini_ready = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    return jsonify({
+        "active_provider": "Groq" if groq_ready else "Unavailable",
+        "providers": [
+            {
+                "name": "Groq",
+                "configured": groq_ready,
+                "role": "Active chat provider" if groq_ready else "API key missing"
+            },
+            {
+                "name": "Gemini",
+                "configured": gemini_ready,
+                "role": "Configured but not connected to the current chat route"
+            }
+        ]
+    })
+
+
+@app.route("/api/dashboard/memories", methods=["GET", "POST", "DELETE"])
+@login_required
+def dashboard_memories():
+    """Authenticated CRUD access to the existing permanent-memory table."""
+    manager = JarvisMemoryManager(get_db())
+
+    if request.method == "GET":
+        memories = manager.get_memories()
+        items = [
+            {"key": key, "value": value}
+            for key, value in memories.items()
+            if isinstance(key, str) and isinstance(value, str)
+        ]
+        return jsonify({"memories": items, "count": len(items)})
+
+    data = request_json_object()
+    key = data.get("key")
+    value = data.get("value")
+
+    if not isinstance(key, str) or not key.strip() or len(key.strip()) > 100:
+        return jsonify({"success": False, "error": "Memory key must be 1-100 characters."}), 400
+
+    key = key.strip()
+
+    if request.method == "POST":
+        if not isinstance(value, str) or not value.strip() or len(value) > 2000:
+            return jsonify({"success": False, "error": "Memory value must be 1-2000 characters."}), 400
+        if not manager.save_memory(key, value):
+            return jsonify({"success": False, "error": "Memory could not be saved."}), 500
+        log_audit("dashboard_memory_save", target=key, status="success")
+        return jsonify({"success": True})
+
+    # Delete only the explicitly selected key; never clear the full memory table.
+    result = get_db().execute(
+        "DELETE FROM personal_memory WHERE memory_key = ?",
+        (key,)
+    )
+    deleted = getattr(result, "rowcount", 0) > 0
+    log_audit(
+        "dashboard_memory_delete",
+        target=key,
+        status="success" if deleted else "failed"
+    )
+    return jsonify({"success": deleted, "deleted": deleted})
+
+
+# =========================================================
 # STARTUP
 # =========================================================
 
