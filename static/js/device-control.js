@@ -324,6 +324,15 @@
     update(); expiryTimer = window.setInterval(update, 1000);
   }
   pairButton.addEventListener('click', async () => {
+    const approved = window.confirm(
+      'Approve adding ONE new device to your JARVIS account?\\n\\n' +
+      'Only create a pairing code if you are holding your own Windows PC or Android phone. ' +
+      'The code expires in 5 minutes and can be used once.'
+    );
+    if (!approved) {
+      setStatus('New-device pairing cancelled. No code was created.');
+      return;
+    }
     pairButton.disabled = true; setStatus('Creating secure one-time pairing code…');
     try {
       const result = await api('/api/devices/pairing', {method: 'POST', body: '{}'});
