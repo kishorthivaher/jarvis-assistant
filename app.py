@@ -180,6 +180,17 @@ def init_db():
         )
     """)
 
+    # Add the in-flight completion-token reservation column without
+    # resetting or deleting existing daily usage records.
+    try:
+        conn.execute("""
+            ALTER TABLE api_usage
+            ADD COLUMN reserved_completion_tokens INTEGER NOT NULL DEFAULT 0
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_security (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -1205,25 +1216,36 @@ class UsageLimitExceeded(RuntimeError):
     """Raised when the daily Groq request or token allowance is exhausted."""
 
 
+MAX_COMPLETION_TOKENS = 700
+
+
 def reserve_usage_request():
-    """Atomically reserve one daily Groq request before contacting the API."""
+    """Atomically reserve a request and its full completion-token allowance."""
     if REQUEST_LIMIT <= 0:
         raise UsageLimitExceeded("Daily request limit reached. Please try again tomorrow.")
     if TOKEN_LIMIT <= 0:
         raise UsageLimitExceeded("Daily token limit reached. Please try again tomorrow.")
 
+    reservation = min(MAX_COMPLETION_TOKENS, TOKEN_LIMIT)
     row = get_db().execute("""
         INSERT INTO api_usage (
             usage_date, requests, prompt_tokens,
-            completion_tokens, total_tokens
+            completion_tokens, total_tokens, reserved_completion_tokens
         )
-        VALUES (?, 1, 0, 0, 0)
+        VALUES (?, 1, 0, 0, 0, ?)
         ON CONFLICT(usage_date)
-        DO UPDATE SET requests = api_usage.requests + 1
+        DO UPDATE SET
+            requests = api_usage.requests + 1,
+            reserved_completion_tokens =
+                api_usage.reserved_completion_tokens + excluded.reserved_completion_tokens
         WHERE api_usage.requests < ?
-          AND api_usage.total_tokens < ?
-        RETURNING total_tokens
-    """, (today_string(), REQUEST_LIMIT, TOKEN_LIMIT)).fetchone()
+          AND api_usage.total_tokens
+              + api_usage.reserved_completion_tokens
+              + excluded.reserved_completion_tokens <= ?
+        RETURNING reserved_completion_tokens
+    """, (
+        today_string(), reservation, REQUEST_LIMIT, TOKEN_LIMIT
+    )).fetchone()
 
     if row is None:
         usage = get_today_usage()
@@ -1231,41 +1253,56 @@ def reserve_usage_request():
             raise UsageLimitExceeded(
                 "Daily request limit reached. Please try again tomorrow."
             )
-        if usage["total_tokens"] >= TOKEN_LIMIT:
+        if (
+            usage["total_tokens"] + usage["reserved_completion_tokens"]
+            + reservation > TOKEN_LIMIT
+        ):
             raise UsageLimitExceeded(
-                "Daily token limit reached. Please try again tomorrow."
+                "Daily token budget is reserved or exhausted. Please try again later."
             )
         raise RuntimeError("Could not reserve daily Groq usage.")
 
-    return max(0, TOKEN_LIMIT - int(row["total_tokens"]))
+    return reservation
 
 
 def lock_daily_token_quota():
-    """Fail closed when Groq usage cannot be measured or persisted."""
+    """Fail closed and clear outstanding reservations when usage is uncertain."""
     get_db().execute("""
         UPDATE api_usage
-        SET total_tokens = ?
+        SET total_tokens = ?,
+            reserved_completion_tokens = 0
         WHERE usage_date = ?
     """, (TOKEN_LIMIT, today_string()))
 
 
 def record_usage(prompt_tokens, completion_tokens, total_tokens):
-    """Record actual token usage for a request already reserved."""
+    """Atomically record actual usage and release this request's reservation."""
     try:
         values = (prompt_tokens, completion_tokens, total_tokens)
         if any(type(value) is not int or value < 0 for value in values):
             raise ValueError("Invalid Groq token usage values.")
+        if completion_tokens > MAX_COMPLETION_TOKENS:
+            raise ValueError("Groq completion usage exceeded its reservation.")
+        if total_tokens < prompt_tokens + completion_tokens:
+            raise ValueError("Groq token usage totals are inconsistent.")
 
-        get_db().execute("""
+        row = get_db().execute("""
             UPDATE api_usage
             SET prompt_tokens = prompt_tokens + ?,
                 completion_tokens = completion_tokens + ?,
-                total_tokens = total_tokens + ?
+                total_tokens = total_tokens + ?,
+                reserved_completion_tokens =
+                    reserved_completion_tokens - ?
             WHERE usage_date = ?
+              AND reserved_completion_tokens >= ?
+            RETURNING total_tokens
         """, (
-            prompt_tokens, completion_tokens,
-            total_tokens, today_string()
-        ))
+            prompt_tokens, completion_tokens, total_tokens,
+            MAX_COMPLETION_TOKENS, today_string(),
+            MAX_COMPLETION_TOKENS
+        )).fetchone()
+        if row is None:
+            raise RuntimeError("No matching completion-token reservation exists.")
     except Exception as error:
         print("Usage tracking error:", type(error).__name__)
         try:
@@ -1279,7 +1316,8 @@ def record_usage(prompt_tokens, completion_tokens, total_tokens):
 
 def get_today_usage():
     row = get_db().execute("""
-        SELECT requests, prompt_tokens, completion_tokens, total_tokens
+        SELECT requests, prompt_tokens, completion_tokens, total_tokens,
+               reserved_completion_tokens
         FROM api_usage
         WHERE usage_date = ?
     """, (today_string(),)).fetchone()
@@ -1289,7 +1327,8 @@ def get_today_usage():
             "requests": 0,
             "prompt_tokens": 0,
             "completion_tokens": 0,
-            "total_tokens": 0
+            "total_tokens": 0,
+            "reserved_completion_tokens": 0
         }
     return row
 
@@ -1340,12 +1379,12 @@ def ask_groq(user_message, session_id, system_prompt_extra=None):
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
     }
-    remaining_tokens = reserve_usage_request()
+    reserved_completion_tokens = reserve_usage_request()
     payload = {
         "model": GROQ_MODEL,
         "messages": messages,
         "temperature": 0.7,
-        "max_tokens": min(700, remaining_tokens)
+        "max_tokens": reserved_completion_tokens
     }
 
     response = requests.post(
@@ -1511,8 +1550,10 @@ def usage():
         data = get_today_usage()
         requests_used = data["requests"]
         tokens_used = data["total_tokens"]
+        reserved_tokens = data["reserved_completion_tokens"]
+        committed_tokens = tokens_used + reserved_tokens
         percentage = (
-            round((tokens_used / TOKEN_LIMIT) * 100, 2)
+            round((committed_tokens / TOKEN_LIMIT) * 100, 2)
             if TOKEN_LIMIT > 0 else 0
         )
 
@@ -1524,8 +1565,9 @@ def usage():
             "prompt_tokens": data["prompt_tokens"],
             "completion_tokens": data["completion_tokens"],
             "total_tokens": tokens_used,
+            "reserved_completion_tokens": reserved_tokens,
             "token_limit": TOKEN_LIMIT,
-            "remaining_tokens": max(0, TOKEN_LIMIT - tokens_used),
+            "remaining_tokens": max(0, TOKEN_LIMIT - committed_tokens),
             "token_percentage": percentage
         })
     except Exception:
