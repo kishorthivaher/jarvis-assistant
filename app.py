@@ -424,6 +424,22 @@ def init_db():
             revoked_at INTEGER
         )
     """)
+    # Additive session metadata migration. Existing paired devices retain permanent access
+    # until the owner explicitly changes/revokes them.
+    for table, column, definition in (
+        ("jarvis_device_pairings", "session_type", "TEXT NOT NULL DEFAULT 'permanent'"),
+        ("jarvis_device_pairings", "session_expires_at", "INTEGER"),
+        ("jarvis_device_pairings", "target_platform", "TEXT NOT NULL DEFAULT 'any'"),
+        ("jarvis_devices", "session_type", "TEXT NOT NULL DEFAULT 'permanent'"),
+        ("jarvis_devices", "session_expires_at", "INTEGER"),
+        ("jarvis_devices", "is_owner_device", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        except Exception as error:
+            if "duplicate column" not in str(error).lower():
+                raise
+
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
         ON jarvis_devices(owner_id, revoked_at)
@@ -2267,24 +2283,87 @@ def _same_origin_device_request():
 def create_device_pairing():
     if not _same_origin_device_request():
         return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    data = request_json_object()
+    session_type = str(data.get("session_type", "temporary")).strip().lower()
+    target_platform = str(data.get("target_platform", "any")).strip().lower()
+    duration_hours = data.get("duration_hours", 1)
+    if session_type not in {"temporary", "permanent", "owner"}:
+        return jsonify({"success": False, "error": "Choose a temporary, permanent, or owner-mobile session."}), 400
+    if target_platform not in {"windows", "android"}:
+        return jsonify({"success": False, "error": "Choose Windows or Android for the new device."}), 400
+    if session_type == "owner" and target_platform != "android":
+        return jsonify({"success": False, "error": "The owner mobile session must be an Android device."}), 400
+    if session_type == "temporary" and (
+        type(duration_hours) is not int or duration_hours < 1 or duration_hours > 720
+    ):
+        return jsonify({"success": False, "error": "Temporary access must be between 1 and 720 hours."}), 400
+    if session_type != "temporary":
+        duration_hours = None
+
     now = unix_time()
-    # Remove expired challenges before creating another one for this owner.
+    owner_id = _device_owner_id()
+    session_expires_at = now + duration_hours * 3600 if session_type == "temporary" else None
     db = get_db()
+    # Expired temporary sessions are revoked before checking the two non-owner slots.
+    db.execute(
+        """
+        UPDATE jarvis_devices SET revoked_at = ?
+        WHERE owner_id = ? AND revoked_at IS NULL AND is_owner_device = 0
+          AND session_expires_at IS NOT NULL AND session_expires_at <= ?
+        """,
+        [now, owner_id, now],
+    )
+    if session_type == "owner":
+        occupied = db.execute(
+            "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1 AND revoked_at IS NULL LIMIT 1",
+            [owner_id],
+        ).fetchone()
+    else:
+        occupied = db.execute(
+            """
+            SELECT 1 FROM jarvis_devices
+            WHERE owner_id = ? AND session_type = ? AND is_owner_device = 0
+              AND revoked_at IS NULL
+            LIMIT 1
+            """,
+            [owner_id, session_type],
+        ).fetchone()
+    if occupied:
+        return jsonify({
+            "success": False,
+            "error": "That session slot is already in use. Revoke its device before adding another."
+        }), 409
+
+    # Only one short-lived pairing challenge may be active for this owner.
     db.execute(
         "DELETE FROM jarvis_device_pairings WHERE owner_id = ? OR expires_at <= ?",
-        [_device_owner_id(), now],
+        [owner_id, now],
     )
     code = f"{secrets.randbelow(100000000):08d}"
     db.execute(
-        "INSERT INTO jarvis_device_pairings (code_hash, owner_id, expires_at, attempts) VALUES (?, ?, ?, 0)",
-        [_device_secret_hash("device-pairing", code), _device_owner_id(), now + 300],
+        """
+        INSERT INTO jarvis_device_pairings
+            (code_hash, owner_id, expires_at, attempts, session_type,
+             session_expires_at, target_platform)
+        VALUES (?, ?, ?, 0, ?, ?, ?)
+        """,
+        [
+            _device_secret_hash("device-pairing", code), owner_id, now + 300,
+            session_type, session_expires_at, target_platform,
+        ],
     )
-    log_audit("device_pairing_created", status="success")
+    log_audit(
+        "device_pairing_created",
+        status="success",
+        details={"session_type": session_type, "target_platform": target_platform},
+    )
     return jsonify({
         "success": True,
         "pairing_code": code,
         "expires_in_seconds": 300,
-        "message": "Enter this one-time code in your JARVIS device agent."
+        "session_type": session_type,
+        "session_expires_at": session_expires_at,
+        "message": "Owner-approved one-time code. It can only pair the selected platform."
     })
 
 
@@ -2336,12 +2415,38 @@ def claim_device_pairing():
             """
             DELETE FROM jarvis_device_pairings
             WHERE code_hash = ? AND expires_at > ? AND attempts < 5
-            RETURNING owner_id
+              AND target_platform IN (?, 'any')
+            RETURNING owner_id, session_type, session_expires_at, target_platform
             """,
-            [code_hash, now],
+            [code_hash, now, platform],
         ).fetchone()
         if not challenge:
             return jsonify({"success": False, "error": "Pairing code is invalid, expired, or already used."}), 401
+
+        if challenge["target_platform"] not in {platform, "any"}:
+            return jsonify({"success": False, "error": "This pairing code was created for a different device type."}), 403
+        is_owner_device = 1 if challenge["session_type"] == "owner" else 0
+        if is_owner_device and platform != "android":
+            return jsonify({"success": False, "error": "Only an Android device can be the owner mobile."}), 403
+        # Recheck the slot at claim time so a stale/racing code cannot overbook access.
+        if is_owner_device:
+            occupied = get_db().execute(
+                "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1 AND revoked_at IS NULL LIMIT 1",
+                [challenge["owner_id"]],
+            ).fetchone()
+        else:
+            occupied = get_db().execute(
+                """
+                SELECT 1 FROM jarvis_devices
+                WHERE owner_id = ? AND session_type = ? AND is_owner_device = 0
+                  AND revoked_at IS NULL
+                  AND (session_expires_at IS NULL OR session_expires_at > ?)
+                LIMIT 1
+                """,
+                [challenge["owner_id"], challenge["session_type"], now],
+            ).fetchone()
+        if occupied:
+            return jsonify({"success": False, "error": "The requested session slot is already occupied."}), 409
 
         device_id = secrets.token_urlsafe(18)
         device_token = secrets.token_urlsafe(32)
@@ -2350,12 +2455,14 @@ def claim_device_pairing():
             """
             INSERT INTO jarvis_devices (
                 device_id, owner_id, device_name, platform, token_hash,
-                created_at, last_seen_at, revoked_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+                created_at, last_seen_at, revoked_at, session_type,
+                session_expires_at, is_owner_device
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
             """,
             [
                 device_id, challenge["owner_id"], device_name, platform,
-                token_hash, now, now
+                token_hash, now, now, challenge["session_type"],
+                challenge["session_expires_at"], is_owner_device,
             ],
         )
         log_audit(
@@ -2381,12 +2488,14 @@ def claim_device_pairing():
 def list_paired_devices():
     rows = get_db().execute(
         """
-        SELECT device_id, device_name, platform, created_at, last_seen_at
+        SELECT device_id, device_name, platform, created_at, last_seen_at,
+               session_type, session_expires_at, is_owner_device
         FROM jarvis_devices
         WHERE owner_id = ? AND revoked_at IS NULL
-        ORDER BY created_at DESC
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        ORDER BY is_owner_device DESC, created_at DESC
         """,
-        [_device_owner_id()],
+        [_device_owner_id(), unix_time()],
     ).fetchall()
     return jsonify({"success": True, "devices": rows})
 
@@ -2519,11 +2628,12 @@ def _device_from_bearer():
     token_hash = _device_secret_hash("device-token", token)
     return get_db().execute(
         """
-        SELECT device_id, owner_id, platform
+        SELECT device_id, owner_id, platform, session_type, session_expires_at, is_owner_device
         FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         """,
-        [token_hash],
+        [token_hash, unix_time()],
     ).fetchone()
 
 
