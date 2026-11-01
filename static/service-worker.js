@@ -6,8 +6,6 @@ self.addEventListener('push', event => {
   const options = {
     body: payload.body || 'You have a reminder.',
     tag: payload.tag || 'jarvis-reminder',
-    icon: '/static/images/jarvis-icon.png',
-    badge: '/static/images/jarvis-icon.png',
     data: {url: payload.url || '/'},
     renotify: true
   };
