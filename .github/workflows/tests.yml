@@ -1,6 +1,7 @@
 name: JARVIS Module Tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - backup-before-modular-update
