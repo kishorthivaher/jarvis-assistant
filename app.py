@@ -1,5 +1,6 @@
 import os
 import re
+import ipaddress
 import ast
 import operator
 import secrets
@@ -424,20 +425,41 @@ def update_pin(new_pin):
     return auth_manager.update_pin(new_pin)
 
 
+def client_ip_address():
+    """Return a validated client IP from Render's trusted Cloudflare edge.
+
+    Do not use X-Forwarded-For for security decisions: clients can supply
+    values that proxies append to that header. Cloudflare overwrites
+    CF-Connecting-IP on requests reaching a public Render web service.
+    """
+    if env_flag("RENDER", default=False):
+        forwarded_ip = request.headers.get("CF-Connecting-IP", "").strip()
+        if forwarded_ip and "," not in forwarded_ip:
+            try:
+                return str(ipaddress.ip_address(forwarded_ip))
+            except ValueError:
+                pass
+
+    # Local development and missing/malformed proxy metadata use the
+    # transport peer. On Render this may be a shared proxy address, which is
+    # safer than trusting an unverified client-supplied forwarding header.
+    return request.remote_addr or "unknown"
+
+
 def client_ip_key():
-    return auth_manager.client_ip_key(request.remote_addr)
+    return auth_manager.client_ip_key(client_ip_address())
 
 
 def login_lock_status():
-    return auth_manager.login_lock_status(request.remote_addr)
+    return auth_manager.login_lock_status(client_ip_address())
 
 
 def record_failed_login():
-    return auth_manager.record_failed_login(request.remote_addr)
+    return auth_manager.record_failed_login(client_ip_address())
 
 
 def clear_login_attempts():
-    return auth_manager.clear_login_attempts(request.remote_addr)
+    return auth_manager.clear_login_attempts(client_ip_address())
 
 
 def _session_token_hash(token):
