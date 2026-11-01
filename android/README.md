@@ -15,7 +15,7 @@ The Android app does **not** hardcode or default to the live production Render s
 - Microphone speech-to-text using the Android speech recognition service
 - Spoken AI replies using Android TextToSpeech
 - Session cookie persistence between app launches
-- HTTPS-only connection to the current Render service
+- HTTPS for remote development hosts; HTTP only for local emulator/loopback development builds
 
 ## Build in GitHub Actions
 
