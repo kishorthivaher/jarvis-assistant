@@ -22,7 +22,12 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; trusted-client-IP 10-attempt/10-minute limit |
 | GET | `/api/devices` | Authenticated owner lists active paired devices |
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
-| POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen (10-second per-device throttle) |\n| GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |\n| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |\n| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |\n| POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |\n| POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
+| POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen (10-second per-device throttle) |
+| GET | `/api/device-agent/permissions` | Agent reads only its own capability grants using its bearer token |
+| POST | `/api/devices/{device_id}/commands` | Owner requests a structured allowlisted operation; it enters `pending_approval` |
+| POST | `/api/devices/{device_id}/commands/{command_id}/approve` | Owner explicitly approves a still-valid request; current grant is rechecked |
+| POST | `/api/device-agent/commands/claim` | Agent claims one approved command (feature-flagged off by default) |
+| POST | `/api/device-agent/commands/{command_id}/ack` | Agent reports a bounded completion/failure result (feature-flagged off by default) |
 | GET | `/api/devices/{device_id}/permissions` | Owner reads supported actions and current per-device grants |
 | PUT | `/api/devices/{device_id}/permissions` | Same-origin owner updates explicit per-device capability grants; defaults remain disabled |
 
@@ -42,7 +47,7 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has a secure pairing/heartbeat bootstrap using Windows Credential Manager and synchronizes its own capability grants after each heartbeat; it does not execute remote actions yet. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The next Windows milestone is an authenticated, expiring command relay with one-time claim/acknowledgement, agent-side permission checks, and explicit owner confirmation for sensitive actions. The Android native agent, real operation executors, fresh owner-confirmation workflow, and real-device end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. The Windows agent has a secure pairing/heartbeat bootstrap using Windows Credential Manager and synchronizes its own capability grants after each heartbeat; it does not execute remote actions yet. The website supports device listing, revocation, and per-device capability grants (all disabled by default). The Windows heartbeat endpoint now enforces an atomic per-device 10-second throttle (the agent's normal 60-second interval is unaffected). The next Windows milestone is a reviewed constrained executor with local app-ID allowlisting, idempotent command handling, cancellation/lease recovery, and agent-side revalidation immediately before execution. The Android native agent, real operation executors, fresh owner-confirmation workflow, and real-device end-to-end tests remain pending. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
 
 
 ## Progress snapshot (2026-11-01)
@@ -52,10 +57,10 @@ The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboar
 | Windows device agent | In progress | Secure one-time pairing, Windows Credential Manager token storage, 60-second authenticated heartbeat with server-side per-device throttling; no remote execution |
 | Android device agent | Pending | Existing native project has not yet been safely integrated into this branch |
 | Website paired-device management | Initial implementation complete | Pairing code, paired-device list/status, revoke, per-device permission controls |
-| Permission-based remote operations | Foundation complete | Platform allowlists, strict structured-argument validation, persisted grants defaulting off, sensitive-action confirmation labels; no relay/execution yet |
+| Permission-based remote operations | Server workflow foundation complete | Allowlist validation, persisted grants, separate owner approval, 120-second expiry, bearer-authenticated claim/ack APIs; actual execution remains disabled |
 | Real-device end-to-end testing | Pending | No physical Windows/Android device test completed |
 
-The initial pairing/heartbeat milestone was CI-verified. The latest command-relay commits are undergoing CI validation; check the Actions run for the current branch head before treating this milestone as verified. Do not merge to `main` or deploy production until remote-operation security review and real-device tests pass.
+The initial pairing/heartbeat milestone was CI-verified. The command-relay code and tests passed CI on commit `4ce71e13b7a5d290f2629fc68cf212c679d096e0`; the latest documentation-only commit is also running the same workflow. Do not merge to `main` or deploy production until remote-operation security review and real-device tests pass.
 
 
 ### Latest incremental change
@@ -82,3 +87,4 @@ The initial pairing/heartbeat milestone was CI-verified. The latest command-rela
 ## Current development checkpoint
 
 The command relay is only a server-side workflow foundation. It does not remotely execute any operation. `JARVIS_DEVICE_COMMAND_RELAY_ENABLED` must remain unset/false; do not enable it until the agent has a reviewed executor, idempotent claim/lease handling, and real-device security tests. The Windows agent currently only pairs, heartbeats, and synchronizes its capability grants.
+
