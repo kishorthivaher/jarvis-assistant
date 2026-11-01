@@ -73,6 +73,7 @@
           const heading = document.createElement('strong');
           heading.textContent = 'Allowed capabilities — ' + String(data.platform).toUpperCase();
           permissionPanel.appendChild(heading);
+          const confirmationActions = new Set(data.confirmation_required || []);
           (data.available_actions || []).forEach(action => {
             const label = document.createElement('label');
             label.className = 'device-permission-row';
@@ -93,7 +94,7 @@
               } finally { checkbox.disabled = false; }
             });
             const name = document.createElement('span');
-            name.textContent = action;
+            name.textContent = action + (confirmationActions.has(action) ? ' · owner confirmation required' : '');
             label.append(checkbox, name);
             permissionPanel.appendChild(label);
           });
