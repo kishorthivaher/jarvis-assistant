@@ -104,17 +104,24 @@ def search_web(query, max_results=5):
         query,
         re.IGNORECASE,
     ))
+    source = "DuckDuckGo"
 
     try:
-        results = _news_search(query, max_results) if news_query else []
-        if not results:
+        if news_query:
+            results = _news_search(query, max_results)
+            if results:
+                source = "Bing News RSS"
+            else:
+                results = _instant_search(query, max_results)
+        else:
             results = _instant_search(query, max_results)
+
         return {
             "success": True,
             "query": query,
             "results": results[:max_results],
             "message": "Search completed." if results else "No results found.",
-            "source": "Bing News RSS" if news_query and results else "DuckDuckGo",
+            "source": source,
         }
     except (requests.RequestException, ET.ParseError, ValueError):
         # If the preferred news source is down, make one best-effort fallback.
@@ -135,4 +142,5 @@ def search_web(query, max_results=5):
             "query": query,
             "results": [],
             "message": "Web search is temporarily unavailable.",
+            "source": source,
         }
