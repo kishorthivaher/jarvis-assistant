@@ -87,6 +87,28 @@ class AutomationManagerTests(unittest.TestCase):
         self.assertEqual(row["status"], "pending")
         self.assertEqual(row["due_at"], 86400 + 100)
 
+    def test_reschedule_moves_open_reminder_and_reopens_notified_task(self):
+        task = self.manager.create_task("Submit form", self.future_iso())
+        self.manager.db.execute(
+            "UPDATE jarvis_automation_tasks SET status = 'notified', last_notified_at = 123 WHERE task_id = ?",
+            (task["task_id"],),
+        )
+        new_due = self.future_iso(7200)
+        self.assertTrue(self.manager.reschedule_task(task["task_id"], new_due))
+        row = self.manager.list_tasks()[0]
+        expected = int(datetime.fromisoformat(new_due).timestamp())
+        self.assertEqual(row["due_at"], expected)
+        self.assertEqual(row["status"], "pending")
+        self.assertIsNone(row["last_notified_at"])
+
+    def test_reschedule_rejects_past_time_and_closed_task(self):
+        task = self.manager.create_task("Pay bill", self.future_iso())
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        with self.assertRaises(ValueError):
+            self.manager.reschedule_task(task["task_id"], past)
+        self.manager.update_status(task["task_id"], "cancel")
+        self.assertFalse(self.manager.reschedule_task(task["task_id"], self.future_iso()))
+
     def test_complete_and_cancel_are_terminal(self):
         first = self.manager.create_task("Finish report", self.future_iso())
         second = self.manager.create_task("Water plants", self.future_iso())
