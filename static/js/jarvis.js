@@ -38,8 +38,8 @@ function goToLogin() {
 }
 
 function formatNumber(value) {
-  const number = Number(value);
-  return (Number.isFinite(number) ? Math.max(0, number) : 0).toLocaleString('en-IN');
+  value = Number(value);
+  return (Number.isFinite(value) ? Math.max(0, value) : 0).toLocaleString('en-IN');
 }
 
 function setVoiceState(state, active = false) {
@@ -543,6 +543,7 @@ byId('topDate').textContent = new Date().toLocaleDateString('en-IN', {
   weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
 }).toUpperCase();
 
+// INITIAL DASHBOARD AND CONVERSATION LOAD
 let savedTheme = 'dark';
 try { savedTheme = localStorage.getItem('jarvis-theme') || 'dark'; } catch (_error) {}
 setTheme(savedTheme);
