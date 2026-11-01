@@ -51,6 +51,12 @@ def env_flag(name, default=False):
 app.config["SESSION_COOKIE_SECURE"] = env_flag("RENDER", default=False)
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
+
+def request_json_object():
+    """Return a JSON object; ignore arrays and scalar JSON payloads safely."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get(
     "GROQ_MODEL",
@@ -681,7 +687,7 @@ def auth_status():
 
 @app.route("/auth/login", methods=["POST"])
 def auth_login():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object()
     pin = str(data.get("pin", "")).strip()
 
     if not re.fullmatch(r"[0-9]{6}", pin):
@@ -768,7 +774,7 @@ def auth_forgot():
 
 @app.route("/auth/verify-otp", methods=["POST"])
 def auth_verify_otp():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object()
     otp = str(data.get("otp", "")).strip()
 
     # Clear any old authorization before checking this OTP.
@@ -797,7 +803,7 @@ def auth_verify_otp():
 
 @app.route("/auth/reset-pin", methods=["POST"])
 def auth_reset_pin():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object()
     new_pin = str(data.get("pin", "")).strip()
     try:
         allowed_until = int(session.get("pin_reset_authorized_until", 0))
@@ -1500,7 +1506,7 @@ def usage():
 @app.route("/chat", methods=["POST"])
 @login_required
 def chat():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object()
     user_message = str(data.get("message", "")).strip()
 
     if not user_message:
