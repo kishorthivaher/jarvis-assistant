@@ -559,6 +559,53 @@ async function loadUsage() {
 }
 
 
+// LOAD SHARED CONVERSATION HISTORY
+
+async function loadHistory() {
+  // Prevent a new message racing with history restoration.
+  send.disabled = true;
+
+  try {
+    const response = await fetch('/history', {
+      cache: 'no-store'
+    });
+
+    if (response.status === 401 || response.redirected) {
+      goToLogin();
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error('Conversation history unavailable');
+    }
+
+    const data = await response.json();
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+
+    if (messages.length > 0) {
+      chat.replaceChildren();
+
+      messages.forEach(item => {
+        if (
+          item &&
+          typeof item.content === 'string' &&
+          (item.role === 'user' || item.role === 'assistant')
+        ) {
+          addMessage(
+            item.content,
+            item.role === 'user' ? 'user' : 'bot'
+          );
+        }
+      });
+    }
+  } catch (error) {
+    console.error('History loading error:', error);
+  } finally {
+    send.disabled = false;
+  }
+}
+
+
 // CHAT MESSAGES
 
 function addMessage(text, who) {
@@ -841,9 +888,10 @@ stopVoiceButton.addEventListener('click', () => {
 });
 
 
-// INITIAL DASHBOARD LOAD
+// INITIAL DASHBOARD AND CONVERSATION LOAD
 
 loadUsage();
+loadHistory();
 
 </script>
 
