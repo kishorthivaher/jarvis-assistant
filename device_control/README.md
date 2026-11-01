@@ -2,7 +2,7 @@
 
 Development branch: `feature/universal-device-control`
 
-## Current stage: secure pairing API implemented (agent runtime pending)
+## Current stage: secure pairing API and owner dashboard implemented; agent runtime pending
 
 The additive schema is created by `init_db()` and documented in `schema.sql`. It defines:
 
@@ -24,7 +24,7 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
 | POST | `/api/device-agent/heartbeat` | Agent proves possession of its bearer token and updates last-seen |
 
-## Security requirements before enabling agents
+The owner website now includes a Devices view to create one-time pairing codes, list paired Windows/Android devices, show last-seen status, and revoke access. A platform-scoped operation policy and unit tests define the initial approved Windows and Android operation sets. The policy validates structured operation names and arguments only; it does not execute commands or accept shell strings. Sensitive operations are marked for fresh owner confirmation.\n\n## Security requirements before enabling agents
 
 1. Pairing-code creation and device listing/revocation require the existing JARVIS server-side authenticated session.
 2. Pairing codes expire after five minutes and can be consumed once only.
@@ -38,4 +38,4 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 
 ## Remaining work
 
-The pairing/list/revoke/heartbeat Flask routes and schema are implemented on this feature branch. Windows and Android agent applications, secure token storage on agents, cloud relay, app/browser automation, file operations, shutdown/restart confirmation UX, dashboard controls, and end-to-end API tests remain unimplemented. Heartbeat rate limiting and production security review are also pending. This branch is isolated; the live Render service and `main` branch remain unchanged.
+The pairing/list/revoke/heartbeat Flask routes and schema, owner device dashboard, and platform operation policy are implemented on this feature branch. Windows and Android agent applications, secure token storage on agents, heartbeat rate limiting, authenticated command relay, persisted per-device grants, fresh owner-confirmation workflow, actual operation executors, and real-device end-to-end tests remain unimplemented. Arbitrary shell execution and unrestricted file access are explicitly out of scope. Production rollout remains blocked pending these items and security review. This branch is isolated; the live Render service and `main` branch remain unchanged.
