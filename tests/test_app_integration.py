@@ -68,6 +68,18 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         for mocked in reversed(list(self.patches.values())):
             mocked.stop()
 
+    def test_login_rejects_non_object_json_payload_without_server_error(self):
+        client = jarvis_app.app.test_client()
+        response = client.post("/auth/login", json=["123456"])
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.get_json()["success"])
+
+    def test_otp_verification_rejects_non_object_json_payload(self):
+        client = jarvis_app.app.test_client()
+        response = client.post("/auth/verify-otp", json=["123456"])
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.get_json()["success"])
+
     def test_login_creates_server_side_session_record(self):
         client = jarvis_app.app.test_client()
         with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
