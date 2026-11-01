@@ -2256,7 +2256,11 @@ def automation_task_update(task_id):
     data = request_json_object()
     action = data.get("action")
     try:
-        changed = AutomationManager(get_db()).update_status(task_id, action)
+        manager = AutomationManager(get_db())
+        if action == "reschedule":
+            changed = manager.reschedule_task(task_id, data.get("due_at"))
+        else:
+            changed = manager.update_status(task_id, action)
         if not changed:
             return jsonify({"success": False, "error": "Task not found or already closed."}), 404
         log_audit("automation_task_" + action, target=task_id, status="success")
