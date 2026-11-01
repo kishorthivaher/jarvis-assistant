@@ -58,5 +58,9 @@
     }
   }
 
-  window.JarvisVoice = {speak, stop};
+  window.JarvisVoice = {
+    speak,
+    stop,
+    isSpeaking: () => Boolean(activeAudio && !activeAudio.paused && !activeAudio.ended)
+  };
 })();
