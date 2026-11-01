@@ -64,6 +64,10 @@ def apply_security_headers(response):
     response.headers.setdefault(
         "Referrer-Policy", "strict-origin-when-cross-origin"
     )
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    response.headers.setdefault(
+        "Permissions-Policy", "microphone=(self), camera=(), geolocation=()"
+    )
 
     if request.endpoint in {
         "index", "login_page", "auth_status", "auth_login",
@@ -973,16 +977,23 @@ def auth_logout():
 
 
 @app.before_request
-def block_cross_site_recovery_requests():
-    """Prevent cross-origin browser forms from triggering recovery emails."""
-    if request.endpoint != "auth_forgot":
+def block_cross_site_auth_requests():
+    """Reject cross-origin browser requests that mutate authentication state."""
+    protected_endpoints = {
+        "auth_login",
+        "auth_logout",
+        "auth_forgot",
+        "auth_verify_otp",
+        "auth_reset_pin",
+    }
+    if request.method != "POST" or request.endpoint not in protected_endpoints:
         return None
 
     fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
     if fetch_site == "cross-site":
         return jsonify({
             "success": False,
-            "message": "Cross-site recovery requests are not allowed."
+            "message": "Cross-site authentication requests are not allowed."
         }), 403
 
     origin = request.headers.get("Origin")
@@ -1000,7 +1011,7 @@ def block_cross_site_recovery_requests():
         ):
             return jsonify({
                 "success": False,
-                "message": "Cross-origin recovery requests are not allowed."
+                "message": "Cross-origin authentication requests are not allowed."
             }), 403
 
     return None
