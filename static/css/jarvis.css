@@ -273,3 +273,16 @@ a{color:var(--accent)}
 .device-command-item button{flex-shrink:0;min-height:29px}
 .device-command-item button:disabled,.device-operation-form button:disabled{opacity:.55;cursor:wait}
 @media(max-width:560px){.device-operation-form{align-items:stretch;flex-direction:column}.device-operation-form select,.device-operation-form button{width:100%}.device-command-item{align-items:flex-start;flex-direction:column}}
+
+
+/* Owner-approved email composer */
+.email-form{display:grid;gap:14px;max-width:760px}
+.email-form>label{display:grid;gap:7px;color:var(--muted);font-size:11px}
+.email-form input[type="email"],.email-form input[type="text"],.email-form textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:12px 13px;background:var(--bg-soft);color:var(--text);font:12px Inter,sans-serif;outline:none}
+.email-form textarea{resize:vertical;min-height:150px;line-height:1.6}
+.email-form input:focus,.email-form textarea:focus{border-color:var(--accent)}
+.email-form .email-approval{display:flex;align-items:flex-start;gap:9px;line-height:1.6}
+.email-approval input{margin-top:3px;accent-color:var(--accent);flex-shrink:0}
+.email-form button{justify-self:start;min-height:42px;border:1px solid var(--accent);border-radius:9px;padding:0 16px;background:var(--accent);color:#06111b;font-size:11px;font-weight:700}
+.email-form button:disabled{opacity:.55;cursor:wait}
+.email-status{margin:14px 0 0;color:var(--muted);font-size:11px;line-height:1.6}
