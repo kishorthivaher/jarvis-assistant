@@ -402,6 +402,30 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertNotIn("jarvis_authenticated", login_session)
             self.assertNotIn("jarvis_server_token", login_session)
 
+    def test_history_route_returns_shared_conversation_in_chronological_order(self):
+        expected = [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Vanakkam Boss!"},
+        ]
+        with patch.object(
+            jarvis_app, "get_session_id",
+            return_value="integration-test-session"
+        ), patch.object(
+            jarvis_app, "get_history", return_value=expected
+        ) as get_history:
+            response = self.client.get("/history")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"messages": expected})
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        get_history.assert_called_once_with("integration-test-session")
+
+    def test_history_route_requires_authentication(self):
+        client = jarvis_app.app.test_client()
+        response = client.get("/history")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers.get("Location", ""))
+
     def test_chat_requires_authentication(self):
         client = jarvis_app.app.test_client()
         response = client.post("/chat", json={"message": "Hello"})
