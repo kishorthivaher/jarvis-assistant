@@ -28,6 +28,7 @@
         <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
         <button class="nav-item" data-view="automation"><span>◷</span> Automation</button>
+        <button class="nav-item" data-view="email"><span>✉</span> Email</button>
         <button class="nav-item" data-view="devices"><span>▣</span> Devices</button>
       </nav>
 
@@ -188,6 +189,21 @@
           </form>
           <div id="automationList" class="automation-list"><div class="empty-state">Loading reminders…</div></div>
           <p class="data-note">Background alerts require browser permission and an enabled push subscription on each device. Delivery is checked by the scheduled server dispatcher; timing depends on the scheduler interval and hosting availability.</p>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-email">
+        <div class="section-card">
+          <div class="section-head"><div><div class="eyebrow">OWNER-APPROVED COMMUNICATION</div><h2>Send an email</h2><p>JARVIS prepares a plain-text email. Nothing is sent until you review and approve it.</p></div><span class="count-chip">MANUAL APPROVAL</span></div>
+          <form id="emailForm" class="email-form">
+            <label>Recipient email<input id="emailTo" type="email" maxlength="254" autocomplete="email" placeholder="recipient@example.com" required></label>
+            <label>Subject<input id="emailSubject" type="text" maxlength="200" placeholder="Email subject" required></label>
+            <label>Message<textarea id="emailBody" maxlength="10000" rows="7" placeholder="Write your email…" required></textarea></label>
+            <label class="email-approval"><input id="emailApproval" type="checkbox" required><span>I reviewed the recipient, subject and message. I approve sending this email.</span></label>
+            <button type="submit" id="emailSend">Review & send email</button>
+          </form>
+          <p id="emailStatus" class="email-status" role="status" aria-live="polite">Email sending is available only when the Brevo API settings are configured by the owner.</p>
+          <p class="data-note">Security: only the authenticated owner can send. JARVIS sends plain text only, blocks unapproved requests, and does not expose provider response details or API keys.</p>
         </div>
       </section>
 
