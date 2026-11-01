@@ -171,6 +171,35 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.get_json()["retry_after_seconds"], 10)
         self.assertFalse(any("UPDATE jarvis_devices" in call[0] for call in self.db_calls))
 
+    def test_owner_can_list_own_device_command_history(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            elif "FROM jarvis_device_commands" in sql:
+                result.fetchall.return_value = [{
+                    "command_id": "cmd-1",
+                    "action": "apps.launch",
+                    "arguments_json": '{"app_id":"notepad"}',
+                    "status": "pending_approval",
+                    "created_at": 100,
+                    "expires_at": 220,
+                    "approved_at": None,
+                    "claimed_at": None,
+                    "completed_at": None,
+                    "result_code": None,
+                    "result_summary": None,
+                }]
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.get("/api/devices/device-test/commands")
+        self.assertEqual(response.status_code, 200)
+        command = response.get_json()["commands"][0]
+        self.assertEqual(command["arguments"]["app_id"], "notepad")
+        self.assertEqual(command["status"], "pending_approval")
+
     def test_device_command_request_requires_grant_and_enters_approval_state(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
