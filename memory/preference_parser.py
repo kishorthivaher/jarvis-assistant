@@ -71,15 +71,15 @@ def favorite_question_key(message):
         return None
 
     text = message.casefold()
-    has_favorite_marker = re.search(rf"\\b{FAVORITE_WORD}\\b", text)
+    has_favorite_marker = re.search(rf"\b{FAVORITE_WORD}\b", text)
     has_question_cue = re.search(
-        r"\\b(?:what|whats|what's|tell|which|ennoda|enoda|enathu|ethu|edhu)\\b",
+        r"\b(?:what|whats|what's|tell|which|ennoda|enoda|enathu|ethu|edhu)\b",
         text,
     )
     if not has_favorite_marker and not has_question_cue:
         return None
 
-    match = re.search(rf"\\b{CATEGORY_PATTERN}\\b", text)
+    match = re.search(rf"\b{CATEGORY_PATTERN}\b", text)
     if not match:
         return None
     return _category_key(match.group(1))
