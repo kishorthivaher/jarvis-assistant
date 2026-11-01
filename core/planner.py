@@ -1,6 +1,7 @@
 """JARVIS task planning engine."""
 
 import json
+import re
 
 
 class JarvisPlanner:
@@ -87,12 +88,16 @@ Rules:
                     confirmation if isinstance(confirmation, bool) else True
                 )
                 action_lower = step["action"].casefold()
-                sensitive_actions = (
-                    "pay", "payment", "purchase", "buy ", "delete",
-                    "remove", "send ", "share ", "publish", "upload",
-                    "modify", "edit ", "overwrite", "transfer"
+                sensitive_action_pattern = (
+                    r"\b(?:pay|payment|purchase|buy|order|withdraw|transfer|"
+                    r"delete|remove|erase|overwrite|write|create|modify|edit|"
+                    r"send|email|message|share|publish|upload|download|"
+                    r"book|reserve|cancel|subscribe|unsubscribe|"
+                    r"install|uninstall|deploy|execute|run|shell|terminal|"
+                    r"command|configure|change|reset|update|grant|revoke|"
+                    r"login|log in)\b"
                 )
-                if any(term in action_lower for term in sensitive_actions):
+                if re.search(sensitive_action_pattern, action_lower):
                     confirmation = True
                 step["requires_confirmation"] = confirmation
 
