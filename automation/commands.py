@@ -23,20 +23,20 @@ _DURATION_RE = re.compile(
     r"hours?|hrs?|hr|mani(?:neram|nerathula|nerathil)?|"
     r"days?|naal|நொடி(?:யில்|களில்)?|நிமிட(?:ம்|த்தில்|த்துல)?|"
     r"மணி(?:நேரத்தில்|நேரத்துல|க்கு)?|நாள்(?:களில்)?)"
-    r"(?:\s*(?:kalichu|kalichi|later|from\s+now|after|கழித்து|கழிச்சு|பிறகு))?",
+    r"(?:\s*(?:kalichu|kalichi|later|from\s+now|after|la|இல்|ல்|கழித்து|கழிச்சு|பிறகு))?",
     re.IGNORECASE,
 )
 _REMINDER_INTENT_RE = re.compile(
     r"\b(?:remind(?:er)?|remind\s+me|set\s+(?:a\s+)?reminder|"
-    r"notify\s+me|nyabagam|ninaivu|nyabaga\s+paduthu)\b|"
-    r"நினைவூட்டு|நினைவூட்டல்|நினைவுபடுத்து",
+    r"notify\s+me|notification|nyabagam|ninaivu|nyabaga\s+paduthu)\b|"
+    r"நினைவூட்டு|நினைவூட்டல்|நினைவுபடுத்து|அறிவிப்பு",
     re.IGNORECASE,
 )
 _BOILERPLATE_RE = re.compile(
     r"\b(?:jarvis|boss|please|set|create|add|make|a|an|the|"
     r"reminder|remind|me|to|for|in|after|later|from|now|"
-    r"enaku|enakku|ennaku|nu|kodu|koduu|kodunga|pannu|pannunga|"
-    r"innum|ippo|oru|one|இன்னும்|எனக்கு|நினைவூட்டு|நினைவூட்டல்|"
+    r"enaku|enakku|ennaku|nu|kodu|kudu|koduu|kodunga|pannu|pannunga|"
+    r"innum|ippo|oru|one|test|இன்னும்|எனக்கு|நினைவூட்டு|நினைவூட்டல்|"
     r"நினைவுபடுத்து|கொடு|கொடுங்கள்)\b",
     re.IGNORECASE,
 )
@@ -77,7 +77,7 @@ def parse_reminder_command(message):
     # Python's word-boundary tokenization is ASCII-oriented for these Tamil
     # words, so remove Tamil command scaffolding explicitly.
     for phrase in ("இன்னும்", "எனக்கு", "நினைவூட்டு", "நினைவூட்டல்",
-                   "நினைவுபடுத்து", "கொடு", "கொடுங்கள்"):
+                   "நினைவுபடுத்து", "கொடு", "கொடுங்கள்", "அறிவிப்பு"):
         title = title.replace(phrase, " ")
     title = re.sub(r"[,:;.!?]+", " ", title)
     title = re.sub(r"\s+", " ", title).strip(" -")
