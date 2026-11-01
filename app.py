@@ -1565,7 +1565,7 @@ def process_ai_reminder_action(reply):
     if not isinstance(reply, str):
         return reply
     match = re.search(
-        r"<JARVIS_ACTION>\\s*(\\{.*?\\})\\s*</JARVIS_ACTION>",
+        r"<JARVIS_ACTION>\s*(\{.*?\})\s*</JARVIS_ACTION>",
         reply, re.IGNORECASE | re.DOTALL,
     )
     if not match:
