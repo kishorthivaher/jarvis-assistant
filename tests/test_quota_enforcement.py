@@ -167,9 +167,9 @@ class DailyQuotaTests(unittest.TestCase):
         self.assertEqual(self.current_usage()["requests"], 1)
 
     def test_ambiguous_groq_network_failure_keeps_reservation(self):
-        with patch.object(jarvis_app, "GROQ_API_KEY", "test-key"), \\
-             patch.object(jarvis_app, "get_history", return_value=[]), \\
-             patch.object(jarvis_app, "build_memory_context", return_value=""), \\
+        with patch.object(jarvis_app, "GROQ_API_KEY", "test-key"), \
+             patch.object(jarvis_app, "get_history", return_value=[]), \
+             patch.object(jarvis_app, "build_memory_context", return_value=""), \
              patch.object(
                  jarvis_app.requests, "post",
                  side_effect=jarvis_app.requests.Timeout("uncertain network outcome")
@@ -294,8 +294,8 @@ class DailyQuotaTests(unittest.TestCase):
 
             with patch.object(
                 jarvis_app, "get_db", return_value=ThreadLocalDatabase()
-            ), patch.object(jarvis_app, "today_string", return_value="2026-11-01"), \\
-                 patch.object(jarvis_app, "REQUEST_LIMIT", 100), \\
+            ), patch.object(jarvis_app, "today_string", return_value="2026-11-01"), \
+                 patch.object(jarvis_app, "REQUEST_LIMIT", 100), \
                  patch.object(jarvis_app, "TOKEN_LIMIT", 2100):
                 from concurrent.futures import ThreadPoolExecutor
                 with ThreadPoolExecutor(max_workers=12) as pool:
