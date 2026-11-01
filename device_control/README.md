@@ -103,3 +103,5 @@ The command relay and Windows agent protocol are implemented behind three indepe
 - Physical Windows/Android end-to-end tests have not yet been performed. Keep all three execution flags disabled until a real Windows device test and security review are complete.
 
 - Added a per-device Operations panel to the website. For Windows, it exposes only `device.status`, `apps.list`, and `apps.launch` (with a fixed Notepad/Calculator/Paint app selector), and only when the corresponding capability is granted. Each request is listed with its status and requires a separate Approve action before it can be claimed. Android currently shows an integration-pending note.
+
+- Website Operations panel now allows the owner to request `device.status`, `apps.list`, or an allowlisted `apps.launch` on Windows, review recent command status, and explicitly approve a pending request. Server-side `GET /api/devices/{device_id}/commands` returns the owner's recent command history. The interface shows Android as pending native-agent integration.
