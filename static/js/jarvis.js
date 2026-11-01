@@ -751,7 +751,7 @@ if (SpeechRecognition) {
     isListening = false;
     voiceButton.textContent = '🎙 Voice';
     voiceButton.classList.remove('listening');
-    if (!window.JarvisVoice) {
+    if (!window.JarvisVoice || !window.JarvisVoice.isSpeaking()) {
       setVoiceState('JARVIS STANDING BY', false);
     }
   };
@@ -765,7 +765,7 @@ if (SpeechRecognition) {
       }
       return;
     }
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (window.JarvisVoice) window.JarvisVoice.stop();
     try { recognition.start(); } catch (error) {
       isListening = false;
       voiceButton.textContent = '🎙 Voice';
