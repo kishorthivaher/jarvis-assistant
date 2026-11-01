@@ -35,3 +35,8 @@ This bootstrap does not execute remote commands, open applications, capture scre
 ## Optional remote-operation protocol (disabled by default)
 
 The agent contains an opt-in poll/execute/ack loop. It runs only when the local machine has `JARVIS_ENABLE_REMOTE_EXECUTION=true`, and the server independently requires both `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=true` and `JARVIS_DEVICE_EXECUTOR_ENABLED=true`. All three switches default to off. Before running a claimed command the agent checks the command expiry, checks the current server-side capability snapshot again, and delegates to the constrained executor. Unsupported operations fail closed. Do not enable these flags on production or on an untrusted development device; this stage still needs real Windows testing, lease/recovery hardening, and security review.
+
+
+### Command lease and duplicate-launch protection
+
+The claim response includes a server-issued 90-second `lease_expires_at` in addition to the command expiry. The agent refuses to execute a missing or expired lease, and the server rejects acknowledgements after the lease expires. If the agent crashes after claiming, the server marks the command failed on the next poll rather than automatically re-queueing it. This is intentional: `apps.launch` may already have taken effect, so retrying could launch a duplicate app. Owner cancellation is supported only before claim; after claim, the UI clearly warns that cancellation cannot guarantee stopping an operation already in progress.
