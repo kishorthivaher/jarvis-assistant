@@ -419,8 +419,17 @@ if (SpeechRecognition) {
 
   recognition.onresult = event => {
 
-    const transcript =
+    const transcript = event && event.results &&
+      event.results[0] && event.results[0][0] &&
       event.results[0][0].transcript;
+
+    if (typeof transcript !== 'string' || !transcript.trim()) {
+      addMessage(
+        'Voice not clear. Mic pakkathula clear-ah pesi try pannunga.',
+        'bot'
+      );
+      return;
+    }
 
     input.value = transcript;
 
@@ -527,7 +536,14 @@ stopVoiceButton.addEventListener('click', () => {
 
   if (recognition && isListening) {
 
-    recognition.stop();
+    try {
+      recognition.stop();
+    } catch (error) {
+      console.error('Voice stop error:', error);
+      isListening = false;
+      voiceButton.textContent = '🎙 Voice';
+      voiceButton.classList.remove('listening');
+    }
 
   }
 
