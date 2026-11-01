@@ -10,14 +10,14 @@ from automation.manager import AutomationManager
 
 
 _MARKER_RE = re.compile(
-    r"<JARVIS_ACTION>\\s*(\\{.*?\\})\\s*</JARVIS_ACTION>",
+    r"<JARVIS_ACTION>\s*(\{.*?\})\s*</JARVIS_ACTION>",
     re.IGNORECASE | re.DOTALL,
 )
 
 
 def _normalise_title(value):
     value = unicodedata.normalize("NFKC", str(value or "")).casefold()
-    value = re.sub(r"[^\\w\\s]", " ", value, flags=re.UNICODE)
+    value = re.sub(r"[^\w\s]", " ", value, flags=re.UNICODE)
     return " ".join(value.split())
 
 
@@ -53,7 +53,7 @@ def process_ai_automation_action(reply, db, timezone=None):
         if not tasks:
             return "Boss, ippo active reminders edhuvum illa."
         zone = timezone or ZoneInfo("Asia/Kolkata")
-        return "Boss, unga active reminders:\\n" + "\\n".join(
+        return "Boss, unga active reminders:\n" + "\n".join(
             _format_task(task, zone) for task in tasks[:30]
         )
 
