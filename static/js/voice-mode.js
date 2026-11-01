@@ -268,7 +268,7 @@
             awaitingCommand ? 'JARVIS IS READY' : 'WAITING FOR YOUR SPEECH');
         }
         scheduleRestart(1000);
-      } else if (!processing && !wakeEnabled) {
+      } else if (!processing && !wakeEnabled && !lastRecognitionError) {
         setStatus('STANDING BY', 'Enable wake word to use hands-free voice.', 'AT YOUR SERVICE, BOSS');
       }
     };
