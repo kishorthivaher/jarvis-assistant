@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - backup-before-modular-update
+      - main
   pull_request:
     branches:
       - backup-before-modular-update
