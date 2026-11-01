@@ -8,6 +8,10 @@ android {
     namespace = "com.jarvis.assistant"
     compileSdk = 35
 
+    val androidRemoteExecution = providers.gradleProperty("jarvisAndroidRemoteExecution")
+        .orElse("false")
+        .get()
+        .toBooleanStrict()
     val jarvisBaseUrl = providers.gradleProperty("jarvisBaseUrl")
         .orElse("http://10.0.2.2:5000")
         .get()
