@@ -4,7 +4,15 @@ Development branch: `feature/universal-device-control`
 
 ## Current stage: website device management, gated Windows command execution, lease recovery/cancellation, and Android pairing, foreground/background permission-sync client implemented; Android remote execution and physical-device testing pending
 
-The additive schema is created by `init_db()` and documented in `schema.sql`. It defines:
+The additive schema is created by `init_db()` and documented in `schema.sql`. Device access uses three owner-controlled slots:
+
+- One Android **owner mobile** slot, excluded from the two additional-device slots.
+- One **temporary** non-owner device slot. The owner selects 1–720 hours; the server expires and rejects the token after that deadline.
+- One **permanent** non-owner device slot. It remains active until the owner revokes it.
+- A five-minute, one-use pairing code is generated only after the authenticated owner confirms the selected device type and session. The pairing code is restricted to the chosen platform.
+- All agent endpoints reject revoked or expired device tokens regardless of network/IP address. Pairing rate limits remain in place as an additional defense.
+
+The schema defines:
 
 - Short-lived pairing challenges, stored as hashes rather than plaintext.
 - Device identities for Windows and Android.
@@ -18,7 +26,7 @@ The SQL schema and rate-limit/upsert/one-time-claim statements were checked agai
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| POST | `/api/devices/pairing` | Authenticated owner creates a 5-minute one-time pairing code (same-origin protected) |
+| POST | `/api/devices/pairing` | Authenticated owner confirms an Android owner-mobile, temporary (1–720 hours), or permanent session and creates a platform-restricted five-minute code (same-origin protected) |
 | POST | `/api/device-agent/claim` | Agent exchanges the code for a device identity and one-time token; trusted-client-IP 10-attempt/10-minute limit |
 | GET | `/api/devices` | Authenticated owner lists active paired devices |
 | DELETE | `/api/devices/{device_id}` | Same-origin authenticated owner revokes a paired device |
@@ -37,7 +45,7 @@ The owner website now includes a Devices view to create one-time pairing codes, 
 
 ## Security requirements before enabling agents
 
-1. Pairing-code creation, command requests/approval, and device listing/revocation require the existing JARVIS server-side authenticated session.
+1. Pairing-code creation, command requests/approval, and device listing/revocation require the existing JARVIS server-side authenticated session. The owner mobile is a separate Android-only slot; at most one temporary and one permanent additional device can be active.
 2. Pairing codes expire after five minutes and can be consumed once only.
 3. Pairing codes and device tokens are stored only as keyed hashes.
 4. Device tokens are high-entropy random values, shown once, and revocable by the owner.
