@@ -2,8 +2,9 @@ name: JARVIS Free Reminder Dispatcher
 
 on:
   schedule:
-    # GitHub Free includes 2,000 minutes/month for private repositories.
-    # Every 30 minutes uses about 1,440 runner minutes in a 30-day month.
+    # GitHub Free private repos include $12/month in shared compute usage.
+    # ubuntu-slim is $0.002/min; at 1-2 minutes per run this schedule
+    # uses about $2.88-$5.76 per 30-day month, shared with other Actions jobs.
     - cron: "7,37 * * * *"
   workflow_dispatch:
 
