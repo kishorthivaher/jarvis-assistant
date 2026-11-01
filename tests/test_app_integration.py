@@ -421,8 +421,8 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_frontend_assets_require_no_inline_event_handlers(self):
         response = self.client.get("/")
         page = response.get_data(as_text=True).lower()
-        self.assertNotRegex(page, r"\\son[a-z]+\\s*=")
-        self.assertNotRegex(page, r"\\sstyle\\s*=")
+        self.assertNotRegex(page, r"\son[a-z]+\s*=")
+        self.assertNotRegex(page, r"\sstyle\s*=")
 
     def test_history_route_returns_shared_conversation_in_chronological_order(self):
         expected = [
