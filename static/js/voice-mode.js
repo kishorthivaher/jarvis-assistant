@@ -29,14 +29,14 @@
       const reply = typeof data.reply === 'string' ? data.reply : 'Sorry Boss, response varala.';
       byId('hudLastResponse').textContent = reply;
       setStatus('SPEAKING', 'JARVIS is replying…', reply);
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(reply);
-        utterance.lang = /[\u0B80-\u0BFF]/.test(reply) ? 'ta-IN' : 'en-IN';
-        utterance.onend = () => setStatus('STANDING BY', 'Press activate voice and speak', 'AT YOUR SERVICE, BOSS');
-        window.speechSynthesis.speak(utterance);
+      if (window.JarvisVoice) {
+        window.JarvisVoice.speak(reply, {
+          onStart: () => setStatus('SPEAKING', 'JARVIS is replying…', reply),
+          onEnd: () => setStatus('STANDING BY', 'Press activate voice and speak', 'AT YOUR SERVICE, BOSS'),
+          onError: message => setStatus('VOICE ERROR', message, 'VOICE PLAYBACK ISSUE')
+        });
       } else {
-        setStatus('STANDING BY', 'Speech output is not supported in this browser', reply);
+        setStatus('STANDING BY', 'JARVIS voice player is unavailable', reply);
       }
     } catch (error) {
       setStatus('ERROR', error.message, 'VOICE REQUEST FAILED');
@@ -79,7 +79,7 @@
       setStatus('STANDING BY', 'Voice listening stopped', 'AT YOUR SERVICE, BOSS');
     } else {
       try {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (window.JarvisVoice) window.JarvisVoice.stop();
         recognition.start();
       } catch (_) {
         setStatus('ERROR', 'Allow microphone permission in browser settings.', 'MICROPHONE ACCESS NEEDED');
