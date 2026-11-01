@@ -1531,7 +1531,10 @@ def calculator_command(message):
 # =========================================================
 
 def local_command(message):
-    text = message.strip().lower()
+    # Local date/time shortcuts must match a complete, direct request.
+    # Substring checks such as "today" in the full message used to hijack
+    # explicit web searches like "latest AI news today".
+    text = re.sub(r"\s+", " ", message.strip().lower()).strip(" ?.!")
 
     if text in ["hi", "hello", "hey", "vanakkam"]:
         return "Vanakkam Boss! How can I help you today?"
@@ -1546,10 +1549,19 @@ def local_command(message):
             return f"Your name is {name}, Boss."
         return "You haven't told me your name yet, Boss."
 
-    if "time" in text:
+    time_requests = {
+        "time", "current time", "time now", "what time is it",
+        "what is the time", "what's the time", "tell me the time",
+    }
+    if text in time_requests:
         return "Current time is " + current_time().strftime("%I:%M %p") + ", Boss."
 
-    if "date" in text or "today" in text:
+    date_requests = {
+        "date", "today", "today's date", "todays date", "current date",
+        "what is the date", "what's the date", "what is today's date",
+        "what's today's date", "tell me the date", "tell me today's date",
+    }
+    if text in date_requests:
         return "Today's date is " + current_time().strftime("%d-%m-%Y") + ", Boss."
 
     if text in ["help", "commands", "what can you do"]:
