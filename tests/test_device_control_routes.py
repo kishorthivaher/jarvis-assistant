@@ -171,6 +171,113 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.get_json()["retry_after_seconds"], 10)
         self.assertFalse(any("UPDATE jarvis_devices" in call[0] for call in self.db_calls))
 
+    def test_device_command_request_requires_grant_and_enters_approval_state(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT platform FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"platform": "windows"}
+            elif "SELECT enabled FROM jarvis_device_permissions" in sql:
+                result.fetchone.return_value = {"enabled": 1}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/device-test/commands",
+            headers={"Origin": "http://localhost"},
+            json={"action": "apps.launch", "arguments": {"app_id": "notepad"}},
+        )
+        self.assertEqual(response.status_code, 202)
+        payload = response.get_json()
+        self.assertEqual(payload["status"], "pending_approval")
+        self.assertTrue(payload["confirmation_required"])
+        self.assertTrue(any(
+            "INSERT INTO jarvis_device_commands" in call[0]
+            and "'pending_approval'" in call[0]
+            for call in self.db_calls
+        ))
+
+    def test_device_command_request_rejects_ungranted_action(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT platform FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"platform": "windows"}
+            elif "SELECT enabled FROM jarvis_device_permissions" in sql:
+                result.fetchone.return_value = {"enabled": 0}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/device-test/commands",
+            headers={"Origin": "http://localhost"},
+            json={"action": "apps.launch", "arguments": {"app_id": "notepad"}},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(any(
+            "INSERT INTO jarvis_device_commands" in call[0]
+            for call in self.db_calls
+        ))
+
+    def test_device_command_request_rejects_shell_or_extra_arguments(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT platform FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"platform": "windows"}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/device-test/commands",
+            headers={"Origin": "http://localhost"},
+            json={
+                "action": "apps.launch",
+                "arguments": {"app_id": "notepad", "command": "powershell -enc ..."},
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(any(
+            "INSERT INTO jarvis_device_commands" in call[0]
+            for call in self.db_calls
+        ))
+
+    def test_owner_approval_moves_pending_command_to_queue(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT c.action, c.status, c.expires_at, d.platform" in sql:
+                result.fetchone.return_value = {
+                    "action": "system.shutdown",
+                    "status": "pending_approval",
+                    "expires_at": int(jarvis_app.unix_time()) + 60,
+                    "platform": "windows",
+                }
+            elif "SELECT enabled FROM jarvis_device_permissions" in sql:
+                result.fetchone.return_value = {"enabled": 1}
+            elif "UPDATE jarvis_device_commands" in sql and "RETURNING command_id" in sql:
+                result.fetchone.return_value = {"command_id": "cmd-test"}
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/device-test/commands/cmd-test/approve",
+            headers={"Origin": "http://localhost"},
+            json={},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "queued")
+        self.assertTrue(any(
+            "SET status = 'queued', approved_at" in call[0]
+            for call in self.db_calls
+        ))
+
+    def test_agent_command_claim_is_disabled_by_default(self):
+        with patch.object(jarvis_app, "env_flag", return_value=False):
+            response = self.client.post("/api/device-agent/commands/claim", json={})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("disabled", response.get_json()["error"].lower())
+
     def test_device_agent_can_sync_its_own_permission_snapshot(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
