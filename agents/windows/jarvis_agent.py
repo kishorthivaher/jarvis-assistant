@@ -1,6 +1,7 @@
-"""JARVIS Windows device agent: secure pairing and heartbeat bootstrap.
+"""JARVIS Windows device agent: secure pairing, heartbeat and gated operations.
 
-This first-stage agent deliberately performs no remote command execution.
+Remote execution requires explicit local opt-in and independent server flags.
+The executor enforces a fixed, structured Windows action allowlist.
 """
 import argparse
 import getpass
