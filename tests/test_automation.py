@@ -77,7 +77,6 @@ class AutomationManagerTests(unittest.TestCase):
 
     def test_daily_reminder_advances_after_notification(self):
         task = self.manager.create_task("Take a break", self.future_iso(), "daily")
-        old_due = task["due_at"]
         self.manager.db.execute(
             "UPDATE jarvis_automation_tasks SET due_at = ? WHERE task_id = ?",
             (100, task["task_id"]),
@@ -86,8 +85,7 @@ class AutomationManagerTests(unittest.TestCase):
         self.assertEqual(len(claimed), 1)
         row = self.manager.list_tasks()[0]
         self.assertEqual(row["status"], "pending")
-        self.assertGreater(row["due_at"], 200)
-        self.assertGreater(row["due_at"], old_due - 366 * 86400)
+        self.assertEqual(row["due_at"], 86400 + 100)
 
     def test_complete_and_cancel_are_terminal(self):
         first = self.manager.create_task("Finish report", self.future_iso())
