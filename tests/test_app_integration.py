@@ -268,6 +268,24 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(params[0], 1234)
         self.assertNotEqual(params[1], "opaque-token")
 
+    def test_pin_recovery_rejects_cross_site_browser_requests(self):
+        with patch.object(jarvis_app, "create_and_send_otp") as send_otp:
+            response = self.client.post(
+                "/auth/forgot",
+                headers={"Sec-Fetch-Site": "cross-site"},
+            )
+        self.assertEqual(response.status_code, 403)
+        send_otp.assert_not_called()
+
+    def test_pin_recovery_rejects_mismatched_origin(self):
+        with patch.object(jarvis_app, "create_and_send_otp") as send_otp:
+            response = self.client.post(
+                "/auth/forgot",
+                headers={"Origin": "https://attacker.example"},
+            )
+        self.assertEqual(response.status_code, 403)
+        send_otp.assert_not_called()
+
     def test_audit_log_oversized_details_remain_valid_json(self):
         self.patches["log_audit"].stop()
         import json
