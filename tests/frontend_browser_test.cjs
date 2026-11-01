@@ -99,7 +99,8 @@ async function openDashboard(page, chatHandler) {
   }));
   await page.route('**/chat', chatHandler);
   await page.goto(baseUrl);
-  await page.addInitScript(() => {
+  // Install a deterministic speech stub before evaluating the frontend script.
+  await page.evaluate(() => {
     Object.defineProperty(window, 'speechSynthesis', {
       configurable: true,
       value: {
@@ -109,7 +110,6 @@ async function openDashboard(page, chatHandler) {
       }
     });
   });
-  // The app script is deferred in the real page; add it after test speech stubs.
   await page.addScriptTag({ path: path.join(root, 'static/js/jarvis.js') });
   await page.locator('#send').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#send').disabled);
