@@ -113,7 +113,7 @@ def request_json_object():
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "groq").strip().lower()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_MODEL = os.environ.get(
     "GROQ_MODEL",
