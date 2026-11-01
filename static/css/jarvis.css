@@ -250,3 +250,13 @@ a{color:var(--accent)}
 .device-pairing-expiry{color:var(--muted);font-size:11px}
 .device-security-note{margin-top:16px;padding:12px 14px;border-left:2px solid var(--accent);background:var(--bg-soft);color:var(--muted);font-size:11px;line-height:1.7}
 @media(max-width:560px){.device-item{align-items:flex-start;flex-direction:column}.device-actions{width:100%;justify-content:space-between}.device-pairing-code{font-size:27px}}
+
+.device-item{flex-wrap:wrap}
+.device-permissions-toggle{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--panel);color:var(--text);font-size:10px}
+.device-permissions{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;padding:13px;border-top:1px solid var(--line);background:var(--panel);border-radius:8px}
+.device-permissions[hidden]{display:none}
+.device-permissions>strong,.device-permission-note{grid-column:1/-1}
+.device-permissions>strong{font-size:11px}
+.device-permission-row{display:flex;align-items:center;gap:8px;color:var(--muted);font:10px 'DM Mono',monospace;overflow-wrap:anywhere}
+.device-permission-row input{accent-color:var(--accent)}
+.device-permission-note{margin:3px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
