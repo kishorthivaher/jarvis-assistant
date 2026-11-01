@@ -1,138 +1,177 @@
-
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101827">
-  <title>JARVIS Cloud</title>
-
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="JARVIS personal AI assistant dashboard">
+  <title>JARVIS — Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}">
 </head>
-
 <body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="/" aria-label="JARVIS home">
+        <span class="brand-orb">J</span>
+        <span><strong>JARVIS</strong><small>PERSONAL AI SYSTEM</small></span>
+      </a>
 
-<main>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="navigation" aria-label="Main navigation">
+        <button class="nav-item active" data-view="assistant"><span>◈</span> Assistant</button>
+        <button class="nav-item" data-view="history"><span>◷</span> Chat history</button>
+        <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
+        <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
+      </nav>
 
-  <header>
-    <div class="orb">J</div>
+      <div class="side-label system-label">SYSTEM</div>
+      <div class="provider-mini">
+        <span class="status-dot" id="sidebarProviderDot"></span>
+        <span><small>AI CORE</small><strong id="sidebarProvider">Checking status</strong></span>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="system-caption"><span class="pulse-dot"></span> SYSTEM ONLINE</div>
+        <div class="sidebar-actions">
+          <button type="button" id="themeToggle" class="icon-button" aria-label="Toggle light and dark theme" title="Toggle theme">☼</button>
+          <button type="button" id="logout" class="logout">Sign out ↗</button>
+        </div>
+        <small class="version">JARVIS CLOUD · COMMAND CENTER</small>
+      </div>
+    </aside>
 
-    <div class="header-info">
-      <h1>JARVIS CLOUD</h1>
-      <div class="sub">Your assistant, from your phone or laptop</div>
+    <div class="mobile-topbar">
+      <button type="button" id="menuToggle" class="icon-button" aria-label="Open navigation">☰</button>
+      <div class="mobile-brand"><span class="brand-orb small-orb">J</span><strong>JARVIS</strong></div>
+      <button type="button" id="mobileThemeToggle" class="icon-button" aria-label="Toggle theme">☼</button>
     </div>
 
-    <button type="button" id="logout" class="logout">
-      Logout ↗
-    </button>
-  </header>
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">PERSONAL AI COMMAND CENTER</div>
+          <h1 id="pageTitle">Good to see you, Boss<span class="title-accent">.</span></h1>
+          <p id="pageSubtitle">Your intelligence system is ready when you are.</p>
+        </div>
+        <div class="topbar-right">
+          <div class="connection-pill"><span class="pulse-dot"></span> LIVE SESSION</div>
+          <div class="top-date" id="topDate">LOCAL SYSTEM</div>
+        </div>
+      </header>
 
-  <section class="dashboard">
+      <section class="view-panel active" id="view-assistant">
+        <div class="overview-strip">
+          <article class="metric-card compact-metric">
+            <span class="metric-icon">↗</span><div><small>REQUESTS TODAY</small><strong id="requests">0 / 1,000</strong></div>
+          </article>
+          <article class="metric-card compact-metric">
+            <span class="metric-icon cyan">◉</span><div><small>TOKENS CONSUMED</small><strong id="tokens">0 / 200,000</strong></div>
+          </article>
+          <article class="metric-card compact-metric">
+            <span class="metric-icon violet">⌁</span><div><small>AI PROVIDER</small><strong id="activeProvider">Checking…</strong></div>
+          </article>
+        </div>
 
-    <div class="dashboard-title">
-      <span>⚡ API Usage Dashboard</span>
-      <span class="live">● LIVE</span>
-    </div>
+        <div class="assistant-layout">
+          <section class="chat-panel">
+            <div class="panel-heading chat-heading">
+              <div class="heading-symbol">◈</div>
+              <div><h2>JARVIS Interface</h2><p>Secure private conversation</p></div>
+              <span class="live-label"><i></i> READY</span>
+            </div>
+            <div class="voice-stage" id="voiceStage">
+              <div class="voice-orb"><span>J</span></div>
+              <div class="waveform" id="waveform" aria-label="Voice activity waveform">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+              <div class="voice-state" id="voiceState">JARVIS STANDING BY</div>
+            </div>
+            <div class="chat" id="chat" aria-live="polite" aria-label="Conversation">
+              <div class="msg bot">Vanakkam Boss! Naan JARVIS. Sollunga, enna help venum?</div>
+            </div>
+            <form id="form" class="composer">
+              <input id="message" autocomplete="off" maxlength="10000" placeholder="Message JARVIS… (English / Tamil / Tanglish)" aria-label="Message">
+              <button id="send" type="submit"><span>➤</span><b>Send</b></button>
+            </form>
+            <div class="composer-footer">
+              <div class="voice-controls">
+                <button type="button" id="voice" class="tool-button"><span>◉</span> Voice input</button>
+                <button type="button" id="stopVoice" class="tool-button"><span>Ⅱ</span> Stop audio</button>
+              </div>
+              <span class="secure-note">⌑ END-TO-END SESSION SECURITY</span>
+            </div>
+          </section>
 
-    <div class="stats">
+          <aside class="right-rail">
+            <section class="panel-card provider-card">
+              <div class="panel-heading"><div><h2>AI Core Status</h2><p>Provider connectivity</p></div><span class="mini-orb">⌘</span></div>
+              <div id="providerList" class="provider-list"><div class="loading-line">Checking AI providers…</div></div>
+            </section>
+            <section class="panel-card usage-card">
+              <div class="panel-heading"><div><h2>Daily capacity</h2><p>Token consumption</p></div><span class="mini-orb cyan">▥</span></div>
+              <div class="usage-ring-wrap">
+                <div class="usage-ring" id="usageRing"><div><strong id="percentage">0%</strong><small>USED</small></div></div>
+                <div class="usage-ring-meta"><strong id="remainingTokens">200,000</strong><small>tokens remaining</small><strong id="remainingRequests">1,000</strong><small>requests remaining</small></div>
+              </div>
+              <div class="usage-breakdown"><span>Prompt <b id="promptTokens">0</b></span><span>Completion <b id="completionTokens">0</b></span></div>
+              <div class="usage-foot" id="usageDate">Loading usage…</div>
+            </section>
+            <section class="panel-card quick-card">
+              <div class="panel-heading"><div><h2>Quick commands</h2><p>One-tap actions</p></div></div>
+              <div class="quick-grid">
+                <button type="button" data-msg="What time is it?">◷ <span>Time</span></button>
+                <button type="button" data-msg="What is today's date?">▦ <span>Date</span></button>
+                <button type="button" data-msg="Calculate 125 * 8">∑ <span>Calculator</span></button>
+                <button type="button" data-msg="Search the web for latest technology news">⌕ <span>Web search</span></button>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </section>
 
-      <div class="stat">
-        <div class="stat-label">Today's Requests</div>
-        <div class="stat-value" id="requests">0 / 1,000</div>
-      </div>
+      <section class="view-panel" id="view-history">
+        <div class="section-card">
+          <div class="section-head"><div><div class="eyebrow">YOUR CONVERSATIONS</div><h2>Chat history</h2><p>Search across the messages currently retained by JARVIS.</p></div><span class="count-chip" id="historyCount">0 MESSAGES</span></div>
+          <div class="search-box"><span>⌕</span><input id="historySearch" type="search" placeholder="Search conversation text…"></div>
+          <div id="historyList" class="history-list"><div class="empty-state">Loading conversation history…</div></div>
+          <p class="data-note">JARVIS currently retains the latest 20 messages in the shared conversation. Older messages are not available in this history view.</p>
+        </div>
+      </section>
 
-      <div class="stat">
-        <div class="stat-label">Today's Tokens</div>
-        <div class="stat-value" id="tokens">0 / 200,000</div>
-      </div>
+      <section class="view-panel" id="view-memory">
+        <div class="section-card">
+          <div class="section-head"><div><div class="eyebrow">PERSONAL KNOWLEDGE</div><h2>Memory bank</h2><p>Review and manage facts JARVIS remembers across your devices.</p></div><span class="count-chip" id="memoryCount">0 MEMORIES</span></div>
+          <form id="memoryForm" class="memory-form">
+            <input id="memoryKey" maxlength="100" placeholder="Memory name (e.g. favorite_color)" aria-label="Memory name" required>
+            <input id="memoryValue" maxlength="2000" placeholder="Memory value" aria-label="Memory value" required>
+            <button type="submit">＋ Save memory</button>
+          </form>
+          <div id="memoryList" class="memory-list"><div class="empty-state">Loading saved memories…</div></div>
+          <p class="data-note">Only the selected memory is deleted when you choose Delete. This action cannot be undone.</p>
+        </div>
+      </section>
 
-      <div class="stat">
-        <div class="stat-label">Remaining Requests</div>
-        <div class="stat-value" id="remainingRequests">1,000</div>
-      </div>
+      <section class="view-panel" id="view-usage">
+        <div class="section-card">
+          <div class="section-head"><div><div class="eyebrow">SYSTEM TELEMETRY</div><h2>Usage analytics</h2><p>Today's API consumption and remaining capacity.</p></div><span class="count-chip" id="analyticsDate">TODAY</span></div>
+          <div class="analytics-grid">
+            <article class="analytics-tile"><small>REQUESTS USED</small><strong id="analyticsRequests">0</strong><span id="analyticsRequestLimit">of 1,000 daily</span></article>
+            <article class="analytics-tile"><small>TOTAL TOKENS</small><strong id="analyticsTokens">0</strong><span id="analyticsTokenLimit">of 200,000 daily</span></article>
+            <article class="analytics-tile"><small>PROMPT TOKENS</small><strong id="analyticsPrompt">0</strong><span>Input to AI model</span></article>
+            <article class="analytics-tile"><small>COMPLETION TOKENS</small><strong id="analyticsCompletion">0</strong><span>Generated by AI model</span></article>
+          </div>
+          <div class="analytics-progress"><div><span>Daily token limit</span><strong id="analyticsPercent">0%</strong></div><div class="progress-track"><i id="analyticsBar"></i></div></div>
+          <p class="data-note">Usage figures are supplied by the existing JARVIS usage endpoint. This is daily usage, not a billing statement.</p>
+        </div>
+      </section>
 
-      <div class="stat">
-        <div class="stat-label">Remaining Tokens</div>
-        <div class="stat-value" id="remainingTokens">200,000</div>
-      </div>
-
-    </div>
-
-    <div class="progress-section">
-
-      <div class="progress-info">
-        <span>Daily Token Usage</span>
-        <span id="percentage">0%</span>
-      </div>
-
-      <div class="progress-bg">
-        <div class="progress-fill" id="progress"></div>
-      </div>
-
-    </div>
-
-    <div class="usage-note">
-      <span id="usageDate">Loading usage...</span>
-      <br>
-      Prompt: <span id="promptTokens">0</span>
-      | Completion: <span id="completionTokens">0</span>
-    </div>
-
-  </section>
-
-  <section id="chat" class="chat" aria-live="polite">
-    <div class="msg bot">
-      Vanakkam Boss! Naan JARVIS. Sollunga, enna help venum?
-    </div>
-  </section>
-
-  <form id="form" class="composer">
-
-    <input
-      id="message"
-      autocomplete="off"
-      placeholder="Type in English or Tanglish..."
-      aria-label="Message"
-    >
-
-    <button id="send" type="submit">Send</button>
-
-  </form>
-
-  <div class="quick">
-
-    <button type="button" data-msg="time">Time</button>
-
-    <button type="button" data-msg="today date enna">Date</button>
-
-    <button type="button" data-msg="calculate 10 + 20">
-      Calculator
-    </button>
-
-    <button type="button" data-msg="open youtube">
-      YouTube
-    </button>
-
-    <button type="button" id="voice" class="voice">
-      🎙 Voice
-    </button>
-
-    <button type="button" id="stopVoice" class="voice">
-      ⏹ Stop Speaking
-    </button>
-
+      <footer class="main-footer"><span>JARVIS CLOUD SYSTEM</span><span>BUILT FOR BOSS · <span id="footerYear"></span></span></footer>
+    </main>
   </div>
-
-  <p class="note">
-    Cloud note: website access works while your laptop is off.
-    Laptop-only controls (RAM, battery, Notepad) are not available
-    from cloud hosting. AI answers need an API key with available quota.
-    Voice features depend on browser support and microphone permission.
-  </p>
-
-</main>
-
-<script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
-
+  <div class="mobile-scrim" id="mobileScrim"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
 </body>
 </html>
