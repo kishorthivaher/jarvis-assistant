@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -75,6 +78,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.util.concurrent.TimeUnit
 
 private const val JARVIS_BASE_URL = "https://jarvis-assistant-f5tw.onrender.com"
@@ -92,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
 private class PersistentCookieJar(context: android.content.Context) : CookieJar {
     private val prefs = context.getSharedPreferences("jarvis_session", android.content.Context.MODE_PRIVATE)
+    private val keyAlias = "jarvis_android_cookie_key"
     private var cookies: List<Cookie> = load()
 
     @Synchronized
@@ -129,12 +138,49 @@ private class PersistentCookieJar(context: android.content.Context) : CookieJar 
                 put("httpOnly", c.httpOnly)
             })
         }
-        prefs.edit().putString("cookies", array.toString()).apply()
+        prefs.edit().putString("cookies", encrypt(array.toString())).apply()
+    }
+
+    private fun secretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getKey(keyAlias, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(value: String): String {
+        val packed = Base64.decode(value, Base64.NO_WRAP)
+        require(packed.size > 12) { "Invalid encrypted session data." }
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
     }
 
     private fun load(): List<Cookie> {
         return try {
-            val array = JSONArray(prefs.getString("cookies", "[]"))
+            val encrypted = prefs.getString("cookies", null) ?: return emptyList()
+            val array = JSONArray(decrypt(encrypted))
             buildList {
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
