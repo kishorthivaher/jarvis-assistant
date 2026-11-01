@@ -55,7 +55,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         val text = raw.trim()
 
         val emailMatch = Regex(
-            """(?:send|compose|write|email)\\s+(?:an?\\s+)?email\\s+to\\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,})(?:\\s+subject\\s+(.+?))?(?:\\s+(?:saying|with\\s+body|body)\\s+(.+))?$""",
+            """(?:send|compose|write|email)\s+(?:an?\s+)?email\s+to\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,})(?:\s+subject\s+(.+?))?(?:\s+(?:saying|with\s+body|body)\s+(.+))?$""",
             RegexOption.IGNORE_CASE
         ).find(text)
         if (emailMatch != null) {
@@ -147,7 +147,7 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
         }
 
         val appMatch = Regex(
-            """(?:open|launch|start)\\s+([A-Za-z0-9][A-Za-z0-9 ._+-]{0,39})""",
+            """(?:open|launch|start)\s+([A-Za-z0-9][A-Za-z0-9 ._+-]{0,39})""",
             RegexOption.IGNORE_CASE
         ).find(text)
         if (appMatch != null) {
