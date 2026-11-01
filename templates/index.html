@@ -26,6 +26,7 @@
         <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
         <button class="nav-item" data-view="automation"><span>◷</span> Automation</button>
+        <button class="nav-item" data-view="devices"><span>▣</span> Devices</button>
       </nav>
 
       <div class="side-label system-label">SYSTEM</div>
@@ -187,6 +188,17 @@
         </div>
       </section>
 
+      <section class="view-panel" id="view-devices">
+        <div class="section-card">
+          <div class="section-head"><div><div class="eyebrow">SECURE DEVICE NETWORK</div><h2>Paired devices</h2><p>Connect and manage your own Windows PC and Android phone.</p></div><span class="count-chip">OWNER CONTROL</span></div>
+          <div class="device-toolbar"><button type="button" id="createDevicePairing" class="primary">＋ Create pairing code</button><button type="button" id="refreshDevices">↻ Refresh devices</button></div>
+          <p id="deviceStatus" class="device-status" role="status">Loading paired devices…</p>
+          <div id="deviceList" class="device-list"><div class="empty-state">Loading paired devices…</div></div>
+          <div id="devicePairingPanel" class="device-pairing" hidden><div class="device-pairing-label">ONE-TIME PAIRING CODE</div><div id="devicePairingCode" class="device-pairing-code">00000000</div><div id="devicePairingExpiry" class="device-pairing-expiry">Expires in 5:00</div><p class="data-note">Enter this code only in your JARVIS Windows or Android agent. Never share it with anyone. Each code works once.</p></div>
+          <div class="device-security-note">Security: every operation request requires separate owner approval and a current device permission grant. Windows execution is restricted to a small local allowlist and remains disabled by default; Android agent integration and real-device testing are still pending.</div>
+        </div>
+      </section>
+
       <footer class="main-footer"><span>JARVIS CLOUD SYSTEM</span><span>BUILT FOR BOSS · <span id="footerYear"></span></span></footer>
     </main>
   </div>
@@ -194,5 +206,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
   <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/device-control.js') }}" defer></script>
 </body>
 </html>
