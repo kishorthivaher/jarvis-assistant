@@ -916,8 +916,11 @@ LOGIN_PAGE = """
 </head>
 <body>
 <div class="container">
-    <h1>JARVIS</h1>
-    <p class="subtitle">SECURE ACCESS SYSTEM</p>
+    <div class="brand-mark" aria-hidden="true"><span>J</span><i></i><b></b></div>
+    <div class="brand-kicker">PERSONAL AI INTERFACE</div>
+    <h1>J.A.R.V.I.S</h1>
+    <p class="subtitle">JUST A RATHER VERY INTELLIGENT SYSTEM</p>
+    <div class="secure-indicator"><span></span> ENCRYPTED SECURE ACCESS</div>
     <div id="loginBox">
         <h3 class="login-title">Enter Your PIN</h3>
         <input id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="6-Digit PIN" autocomplete="current-password">
