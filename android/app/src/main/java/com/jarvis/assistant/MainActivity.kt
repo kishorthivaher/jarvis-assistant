@@ -55,14 +55,37 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 private val JARVIS_BASE_URL = BuildConfig.JARVIS_BASE_URL
-private val JARVIS_HOST = android.net.Uri.parse(JARVIS_BASE_URL).host.orEmpty()
 private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
+
+internal object JarvisOriginPolicy {
+    fun isTrusted(baseUrl: String, candidateUrl: String?): Boolean {
+        if (candidateUrl.isNullOrBlank()) return false
+        return try {
+            val base = java.net.URI(baseUrl)
+            val candidate = java.net.URI(candidateUrl)
+            fun effectivePort(uri: java.net.URI): Int = when {
+                uri.port >= 0 -> uri.port
+                uri.scheme.equals("https", ignoreCase = true) -> 443
+                uri.scheme.equals("http", ignoreCase = true) -> 80
+                else -> -1
+            }
+            base.isAbsolute && candidate.isAbsolute &&
+                base.userInfo == null && candidate.userInfo == null &&
+                base.scheme.equals(candidate.scheme, ignoreCase = true) &&
+                base.host != null && base.host.equals(candidate.host, ignoreCase = true) &&
+                effectivePort(base) == effectivePort(candidate)
+        } catch (_: java.net.URISyntaxException) {
+            false
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private var actionBridge: JarvisAndroidActionBridge? = null
     private lateinit var deviceAgent: JarvisAndroidDeviceAgent
     private val agentStatus = mutableStateOf("Android device not paired")
     private val permissionSummary = mutableStateOf("No device permissions synced")
+    private val isOwnerMobile = mutableStateOf(false)
     private var agentLoop: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,8 +114,14 @@ class MainActivity : ComponentActivity() {
                     var activeWebView by remember { mutableStateOf<WebView?>(null) }
                     var showPairDialog by remember { mutableStateOf(false) }
                     var pairingCode by remember { mutableStateOf("") }
+                    var showApprovalDialog by remember { mutableStateOf(false) }
+                    var approvalPlatform by remember { mutableStateOf("windows") }
+                    var approvalSession by remember { mutableStateOf("temporary") }
+                    var approvalDurationHours by remember { mutableStateOf("2") }
+                    var generatedPairingCode by remember { mutableStateOf("") }
                     val currentAgentStatus by agentStatus
                     val currentPermissionSummary by permissionSummary
+                    val currentIsOwnerMobile by isOwnerMobile
 
                     val micPermissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission()
@@ -159,14 +188,16 @@ class MainActivity : ComponentActivity() {
                                                 view: WebView?,
                                                 request: WebResourceRequest?
                                             ): Boolean {
-                                                val host = request?.url?.host ?: return true
-                                                return host != JARVIS_HOST
+                                                return !JarvisOriginPolicy.isTrusted(
+                                                    JARVIS_BASE_URL,
+                                                    request?.url?.toString()
+                                                )
                                             }
 
                                             override fun onPageFinished(view: WebView?, url: String?) {
                                                 super.onPageFinished(view, url)
-                                                if (url?.startsWith(JARVIS_BASE_URL) == true &&
-                                                    url.contains("/login").not()
+                                                if (JarvisOriginPolicy.isTrusted(JARVIS_BASE_URL, url) &&
+                                                    url?.contains("/login") == false
                                                 ) {
                                                     view?.evaluateJavascript(VOICE_ACCESS_PAGE_SCRIPT, null)
                                                 }
@@ -189,8 +220,19 @@ class MainActivity : ComponentActivity() {
                                 Text("ANDROID DEVICE", color = Color(0xFF35C8F4), fontSize = 10.sp)
                                 Text(currentAgentStatus, color = Color.White, fontSize = 11.sp)
                                 Text(currentPermissionSummary, color = Color(0xFFB8C9D9), fontSize = 9.sp)
-                                Button(onClick = { showPairDialog = true }) {
-                                    Text(if (deviceAgent.isPaired()) "Re-pair device" else "Pair Android device")
+                                if (currentIsOwnerMobile) {
+                                    Button(onClick = {
+                                        generatedPairingCode = ""
+                                        approvalPlatform = "windows"
+                                        approvalSession = "temporary"
+                                        approvalDurationHours = "2"
+                                        showApprovalDialog = true
+                                    }) { Text("Approve new device") }
+                                }
+                                if (!currentIsOwnerMobile) {
+                                    Button(onClick = { showPairDialog = true }) {
+                                        Text(if (deviceAgent.isPaired()) "Switch to owner mobile" else "Pair owner mobile")
+                                    }
                                 }
                             }
                         } else {
@@ -218,7 +260,13 @@ class MainActivity : ComponentActivity() {
                             title = { Text("Pair Android device") },
                             text = {
                                 Column {
-                                    Text("Create a one-time code in the JARVIS website Devices page, then enter it here.")
+                                    Text(
+                                        if (deviceAgent.isPaired()) {
+                                            "If this phone was previously paired as a regular device, revoke that old device entry in the website Devices page first. Then create the one-time Owner Mobile code and enter it here."
+                                        } else {
+                                            "Create the one-time Owner Mobile code in the JARVIS website Devices page, then enter it here."
+                                        }
+                                    )
                                     OutlinedTextField(
                                         value = pairingCode,
                                         onValueChange = { value ->
@@ -249,6 +297,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 JarvisDeviceSyncWorker.schedule(applicationContext)
                                                 agentStatus.value = "Paired: " + deviceId.take(8)
+                                                isOwnerMobile.value = sync.isOwnerDevice
                                                 val enabled = sync.permissions.filterValues { it }.keys.sorted()
                                                 permissionSummary.value = if (enabled.isEmpty()) {
                                                     "All remote capabilities disabled"
@@ -265,6 +314,92 @@ class MainActivity : ComponentActivity() {
                             },
                             dismissButton = {
                                 TextButton(onClick = { showPairDialog = false }) { Text("Cancel") }
+                            }
+                        )
+                    }
+
+                    if (showApprovalDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showApprovalDialog = false },
+                            title = { Text("Approve a new JARVIS device") },
+                            text = {
+                                Column {
+                                    Text("Only this paired owner mobile can create the one-time pairing code.")
+                                    Text("Device type", color = Color(0xFF35C8F4))
+                                    Row {
+                                        TextButton(onClick = { approvalPlatform = "windows" }) {
+                                            Text(if (approvalPlatform == "windows") "✓ Windows PC" else "Windows PC")
+                                        }
+                                        TextButton(onClick = { approvalPlatform = "android" }) {
+                                            Text(if (approvalPlatform == "android") "✓ Android" else "Android")
+                                        }
+                                    }
+                                    Text("Access session", color = Color(0xFF35C8F4))
+                                    Row {
+                                        TextButton(onClick = { approvalSession = "temporary" }) {
+                                            Text(if (approvalSession == "temporary") "✓ Temporary" else "Temporary")
+                                        }
+                                        TextButton(onClick = { approvalSession = "permanent" }) {
+                                            Text(if (approvalSession == "permanent") "✓ Permanent" else "Permanent")
+                                        }
+                                    }
+                                    if (approvalSession == "temporary") {
+                                        OutlinedTextField(
+                                            value = approvalDurationHours,
+                                            onValueChange = { approvalDurationHours = it.filter(Char::isDigit).take(3) },
+                                            label = { Text("Duration in hours (1–720)") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                        )
+                                    }
+                                    if (generatedPairingCode.isNotBlank()) {
+                                        Text("One-time pairing code", color = Color(0xFF35C8F4))
+                                        Text(
+                                            generatedPairingCode.chunked(4).joinToString(" "),
+                                            color = Color.White,
+                                            fontSize = 24.sp
+                                        )
+                                        Text(
+                                            "This one-time code expires in 5 minutes. Enter it only on your own selected device.",
+                                            color = Color(0xFFB8C9D9),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    enabled = generatedPairingCode.isBlank(),
+                                    onClick = {
+                                        val hours = approvalDurationHours.toIntOrNull()
+                                        if (approvalSession == "temporary" &&
+                                            (hours == null || hours !in 1..720)
+                                        ) {
+                                            agentStatus.value = "Choose a duration from 1 to 720 hours."
+                                        } else {
+                                            lifecycleScope.launch {
+                                                try {
+                                                    agentStatus.value = "Creating owner-approved pairing code…"
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        deviceAgent.createApprovedPairing(
+                                                            approvalSession,
+                                                            approvalPlatform,
+                                                            if (approvalSession == "temporary") hours else null
+                                                        )
+                                                    }
+                                                    generatedPairingCode = result.code
+                                                    agentStatus.value = "Pairing code created by owner mobile."
+                                                } catch (error: Exception) {
+                                                    agentStatus.value = error.message?.take(100)
+                                                        ?: "Owner approval failed."
+                                                }
+                                            }
+                                        }
+                                    }
+                                ) { Text("Create code") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showApprovalDialog = false }) { Text("Close") }
                             }
                         )
                     }
@@ -292,6 +427,7 @@ class MainActivity : ComponentActivity() {
                             snapshot
                         }
                         agentStatus.value = "Paired: " + sync.deviceId.take(8)
+                        isOwnerMobile.value = sync.isOwnerDevice
                         val enabled = sync.permissions.filterValues { it }.keys.sorted()
                         permissionSummary.value = if (enabled.isEmpty()) {
                             "All remote capabilities disabled"
@@ -303,7 +439,8 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     agentStatus.value = "Android device not paired"
-                    permissionSummary.value = "Pair from the JARVIS website Devices page"
+                    isOwnerMobile.value = false
+                    permissionSummary.value = "Pair as the owner mobile from the JARVIS website Devices page"
                 }
                 delay(60_000)
             }
