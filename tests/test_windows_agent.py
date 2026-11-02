@@ -8,6 +8,23 @@ from agents.windows import jarvis_agent
 
 
 class WindowsAgentCommandTests(unittest.TestCase):
+    def test_pairing_disables_http_redirects(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "success": True, "device_id": "device-1", "device_token": "x" * 40
+        }
+        keyring = MagicMock()
+        keyring.get_password.side_effect = ["device-1", "x" * 40]
+        backend = MagicMock()
+        backend.__class__.__module__ = "keyring.backends.Windows"
+        with patch.object(jarvis_agent, "require_windows_credential_store", return_value=keyring), \\
+             patch.object(jarvis_agent.requests, "post", return_value=response) as post, \\
+             patch.object(jarvis_agent.platform, "node", return_value="test-pc"):
+            jarvis_agent.pair("https://jarvis.example", "12345678")
+        self.assertIs(post.call_args.kwargs["allow_redirects"], False)
+
     def test_remote_execution_requires_local_opt_in(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(jarvis_agent.remote_execution_opted_in())
