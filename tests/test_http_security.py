@@ -93,6 +93,15 @@ class HttpSecurityTests(unittest.TestCase):
     def test_baseline_browser_security_headers_are_present(self):
         response = self.client.get("/login")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(
+            response.headers.get("Content-Security-Policy"),
+            "default-src 'self'; base-uri 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
+            "style-src 'self' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; "
+            "connect-src 'self'; worker-src 'self' blob:",
+        )
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(
             response.headers.get("Referrer-Policy"),
