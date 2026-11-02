@@ -27,6 +27,7 @@
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
         <button class="nav-item" data-view="automation"><span>◷</span> Automation</button>
         <button class="nav-item" data-view="devices"><span>▣</span> Devices</button>
+        <button class="nav-item" data-view="downloads"><span>⇩</span> Downloads</button>
       </nav>
 
       <div class="side-label system-label">SYSTEM</div>
@@ -208,6 +209,36 @@
           <div id="deviceList" class="device-list"><div class="empty-state">Loading paired devices…</div></div>
           <div id="devicePairingPanel" class="device-pairing" hidden><div class="device-pairing-label">ONE-TIME PAIRING CODE</div><div id="devicePairingCode" class="device-pairing-code">00000000</div><div id="devicePairingExpiry" class="device-pairing-expiry">Expires in 5:00</div><p class="data-note">Enter this code only in your JARVIS Windows or Android agent. Never share it with anyone. Each code works once.</p></div>
           <div class="device-security-note">Security: network or IP address alone never grants access. Every device needs an owner-created one-time pairing code and a valid session; expired and revoked tokens are rejected on agent requests. Every operation also requires separate owner approval and a current device permission grant. Private VPN-only networking is a separate next step; the current hosted dashboard is still internet-reachable.</div>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-downloads">
+        <div class="section-card download-center">
+          <div class="section-head"><div><div class="eyebrow">JARVIS SOFTWARE CENTER</div><h2>Downloads</h2><p>Official companion apps for your Android phone and Windows PC.</p></div><span class="count-chip">OFFICIAL BUILDS</span></div>
+          <div class="download-hero">
+            <div class="download-orb"><span>J</span><i></i></div>
+            <div><div class="eyebrow">YOUR PERSONAL AI SYSTEM</div><h3>Take JARVIS everywhere.</h3><p>Install the companion app, connect it securely to your JARVIS account, and manage approved devices from one place.</p></div>
+          </div>
+          <div class="download-grid">
+            <article class="download-card">
+              <div class="download-card-icon android-icon">▣</div>
+              <div class="download-platform">ANDROID · APK</div>
+              <h3>JARVIS for Android</h3>
+              <p>Android companion app with owner pairing, device approval and secure session support.</p>
+              <a class="download-action" href="https://github.com/kishorthivaher/jarvis-assistant/releases/latest/download/JARVIS-Android.apk">Download Android APK <span>↓</span></a>
+              <small>Requires Android 8.0 or newer. Allow installation from your browser when prompted.</small>
+            </article>
+            <article class="download-card">
+              <div class="download-card-icon windows-icon">▦</div>
+              <div class="download-platform">WINDOWS · ZIP</div>
+              <h3>JARVIS for Windows</h3>
+              <p>Windows companion agent package for secure pairing, heartbeat and permission sync.</p>
+              <a class="download-action" href="https://github.com/kishorthivaher/jarvis-assistant/releases/latest/download/JARVIS-Windows.zip">Download Windows package <span>↓</span></a>
+              <small>ZIP package includes setup instructions. Python 3.11+ is required; this is not a standalone EXE installer.</small>
+            </article>
+          </div>
+          <div class="download-release-note"><span class="pulse-dot"></span><div><strong>Official JARVIS releases</strong><p>Downloads are published from the project build pipeline. If a file is not available yet, the first official release is still being prepared.</p><a href="https://github.com/kishorthivaher/jarvis-assistant/releases" target="_blank" rel="noopener noreferrer">View release history ↗</a></div></div>
+          <p class="data-note">Security note: install only packages linked from this official JARVIS page. Remote device execution remains disabled by default and requires separate owner approval.</p>
         </div>
       </section>
 
