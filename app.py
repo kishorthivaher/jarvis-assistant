@@ -76,7 +76,7 @@ def apply_security_headers(response):
     """Apply baseline browser protections to every Flask response."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault(
-        "Content-Security-Policy",
+        "Content-Security-Policy-Report-Only",
         "default-src 'self'; base-uri 'self'; object-src 'none'; "
         "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
         "style-src 'self' https://fonts.googleapis.com; "
