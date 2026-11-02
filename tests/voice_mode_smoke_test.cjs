@@ -118,7 +118,7 @@ test('wake word does not request microphone until user opts in', () => {
   const harness = createVoiceHarness();
   assert.equal(harness.recognition.startCalls, 0);
   assert.equal(harness.mic.textContent, '🎙 ENABLE WAKE WORD');
-  assert.equal(harness.mic.attributes['aria-pressed'], undefined);
+  assert.equal(harness.mic.attributes['aria-pressed'], 'false');
 });
 
 test('wake-word button starts listening and a second click stops it', () => {
