@@ -30,6 +30,9 @@ class JarvisAndroidDeviceAgent(context: Context) {
     private val credentials = AndroidDeviceCredentialStore(appContext)
     private val client = OkHttpClient.Builder()
         .callTimeout(20, TimeUnit.SECONDS)
+        // Never forward device bearer credentials through an HTTP redirect.
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
     private val baseUrl = BuildConfig.JARVIS_BASE_URL.trimEnd('/')
     private val jsonType = "application/json; charset=utf-8".toMediaType()
