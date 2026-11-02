@@ -76,6 +76,20 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response.headers.get("Cache-Control", ""))
 
+    def test_hsts_is_enabled_only_for_render_deployments(self):
+        with patch.dict(os.environ, {"RENDER": "true"}):
+            render_response = self.client.get("/login")
+        self.assertEqual(
+            render_response.headers.get("Strict-Transport-Security"),
+            "max-age=31536000",
+        )
+
+        with patch.dict(os.environ, {"RENDER": "false"}):
+            local_response = self.client.get("/login")
+        self.assertIsNone(
+            local_response.headers.get("Strict-Transport-Security")
+        )
+
     def test_baseline_browser_security_headers_are_present(self):
         response = self.client.get("/login")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
