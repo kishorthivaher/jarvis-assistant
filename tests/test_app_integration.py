@@ -295,7 +295,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(params, [
             "token-digest", "shared-session", 1234,
             1234 + int(jarvis_app.app.permanent_session_lifetime.total_seconds()),
-            7,
+            1234, 7,
         ])
 
     def test_session_cleanup_removes_only_expired_or_revoked_rows(self):
