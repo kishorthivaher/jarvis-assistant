@@ -124,6 +124,18 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertIn("html.jarvis-android-voice-only", stylesheet)
         self.assertIn("body.jarvis-android-voice-only", stylesheet)
 
+    def test_service_worker_notification_click_stays_same_origin(self):
+        project_root = os.path.dirname(os.path.dirname(__file__))
+        worker_path = os.path.join(
+            project_root, "static", "service-worker.js"
+        )
+        with open(worker_path, encoding="utf-8") as worker_file:
+            worker_source = worker_file.read()
+
+        self.assertIn("candidate.origin === self.location.origin", worker_source)
+        self.assertIn("clientOrigin === self.location.origin", worker_source)
+        self.assertIn("let target = self.location.origin + '/'", worker_source)
+
     def test_device_agent_responses_are_never_cached(self):
         response = self.client.get("/api/device-agent/permissions")
         self.assertEqual(response.status_code, 401)
