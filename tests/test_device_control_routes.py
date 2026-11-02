@@ -963,6 +963,33 @@ class DevicePairingRouteTests(unittest.TestCase):
             for call in self.db_calls
         ))
 
+    def test_all_browser_device_mutations_reject_cross_origin_requests(self):
+        attacker_origin = {"Origin": "https://attacker.example"}
+        responses = [
+            self.client.post(
+                "/api/devices/device-test/commands",
+                headers=attacker_origin,
+                json={"action": "apps.launch", "arguments": {"app_id": "notepad"}},
+            ),
+            self.client.post(
+                "/api/devices/device-test/commands/cmd-test/approve",
+                headers=attacker_origin,
+                json={},
+            ),
+            self.client.post(
+                "/api/devices/device-test/commands/cmd-test/cancel",
+                headers=attacker_origin,
+                json={},
+            ),
+            self.client.delete(
+                "/api/devices/device-test",
+                headers=attacker_origin,
+            ),
+        ]
+
+        self.assertEqual([response.status_code for response in responses], [403] * 4)
+        self.assertEqual(self.db_calls, [])
+
     def test_update_device_permissions_rejects_cross_origin(self):
         response = self.client.put(
             "/api/devices/device-test/permissions",
