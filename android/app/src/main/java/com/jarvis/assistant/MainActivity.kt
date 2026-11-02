@@ -84,6 +84,7 @@ internal object JarvisOriginPolicy {
 
 class MainActivity : ComponentActivity() {
     private var actionBridge: JarvisAndroidActionBridge? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
     private lateinit var deviceAgent: JarvisAndroidDeviceAgent
     private val agentStatus = mutableStateOf("Android device not paired")
     private val permissionSummary = mutableStateOf("No device permissions synced")
@@ -199,7 +200,17 @@ class MainActivity : ComponentActivity() {
 
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onPermissionRequest(request: PermissionRequest) {
+                                                pendingWebPermissionRequest = request
                                                 runOnUiThread {
+                                                    // A WebView can be released while Android is dispatching
+                                                    // the permission callback. Never grant a stale request.
+                                                    if (
+                                                        pendingWebPermissionRequest !== request ||
+                                                        isFinishing || isDestroyed
+                                                    ) {
+                                                        runCatching { request.deny() }
+                                                        return@runOnUiThread
+                                                    }
                                                     val wantsAudio = request.resources.contains(
                                                         PermissionRequest.RESOURCE_AUDIO_CAPTURE
                                                     )
@@ -220,6 +231,7 @@ class MainActivity : ComponentActivity() {
                                                     } else {
                                                         request.deny()
                                                     }
+                                                    pendingWebPermissionRequest = null
                                                 }
                                             }
                                         }
@@ -248,7 +260,25 @@ class MainActivity : ComponentActivity() {
                                         loadUrl(VOICE_ACCESS_URL)
                                     }
                                 },
-                                update = { view -> activeWebView = view }
+                                update = { view -> activeWebView = view },
+                                onRelease = { view ->
+                                    if (activeWebView === view) activeWebView = null
+                                    pendingWebPermissionRequest?.let { pending ->
+                                        runCatching { pending.deny() }
+                                    }
+                                    pendingWebPermissionRequest = null
+                                    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                                        runCatching {
+                                            WebViewCompat.removeWebMessageListener(view, "JarvisAndroid")
+                                        }
+                                    }
+                                    view.stopLoading()
+                                    view.webChromeClient = null
+                                    view.webViewClient = null
+                                    view.removeAllViews()
+                                    view.destroy()
+                                    actionBridge = null
+                                }
                             )
 
                             Column(
@@ -502,8 +532,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         agentLoop?.cancel()
+        pendingWebPermissionRequest?.let { pending ->
+            runCatching { pending.deny() }
+        }
+        pendingWebPermissionRequest = null
         actionBridge = null
-        // WebView is released by Compose when the activity is destroyed.
         super.onDestroy()
     }
 }
