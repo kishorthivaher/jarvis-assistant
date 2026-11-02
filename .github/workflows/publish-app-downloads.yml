@@ -7,6 +7,8 @@ on:
       - '.github/workflows/publish-app-downloads.yml'
       - 'android/**'
       - 'agents/windows/**'
+      - 'app.py'
+      - 'static/css/login.css'
 permissions:
   contents: write
 jobs:
