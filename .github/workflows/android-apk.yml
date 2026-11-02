@@ -1,15 +1,6 @@
 name: Build JARVIS Android APK
 on:
-  push:
-    branches:
-      - feature/universal-device-control
-      - integration/device-control-on-main
-    paths:
-      - "android/**"
-      - ".github/workflows/android-apk.yml"
-  pull_request:
-    branches:
-      - main
+  # Build only when explicitly requested; do not generate APKs on normal commits.
   workflow_dispatch:
 permissions:
   contents: read
