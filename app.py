@@ -796,23 +796,43 @@ def is_server_session_valid(token):
     try:
         token_hash = _session_token_hash(token)
         now = unix_time()
-        row = get_db().execute(
-            """
-            UPDATE jarvis_sessions AS sessions
-            SET last_activity = ?, expires_at = ?
-            WHERE sessions.token_hash = ?
-              AND sessions.revoked_at IS NULL
-              AND sessions.expires_at > ?
-              AND COALESCE(sessions.last_activity, sessions.created_at) > ?
-              AND sessions.auth_epoch = (
-                  SELECT auth_epoch FROM jarvis_security AS security
-                  WHERE security.id = 1
-                    AND sessions.auth_epoch = security.auth_epoch
-              )
-            RETURNING token_hash
-            """,
-            [now, now + 3600, token_hash, now, now - 3600],
-        ).fetchone()
+        if request.endpoint == "automation_due":
+            # Background reminder polling is not user activity. Validate the
+            # session without extending its one-hour inactivity deadline.
+            row = get_db().execute(
+                """
+                SELECT sessions.token_hash
+                FROM jarvis_sessions AS sessions
+                WHERE sessions.token_hash = ?
+                  AND sessions.revoked_at IS NULL
+                  AND sessions.expires_at > ?
+                  AND COALESCE(sessions.last_activity, sessions.created_at) > ?
+                  AND sessions.auth_epoch = (
+                      SELECT auth_epoch FROM jarvis_security AS security
+                      WHERE security.id = 1
+                        AND sessions.auth_epoch = security.auth_epoch
+                  )
+                """,
+                [token_hash, now, now - 3600],
+            ).fetchone()
+        else:
+            row = get_db().execute(
+                """
+                UPDATE jarvis_sessions AS sessions
+                SET last_activity = ?, expires_at = ?
+                WHERE sessions.token_hash = ?
+                  AND sessions.revoked_at IS NULL
+                  AND sessions.expires_at > ?
+                  AND COALESCE(sessions.last_activity, sessions.created_at) > ?
+                  AND sessions.auth_epoch = (
+                      SELECT auth_epoch FROM jarvis_security AS security
+                      WHERE security.id = 1
+                        AND sessions.auth_epoch = security.auth_epoch
+                  )
+                RETURNING token_hash
+                """,
+                [now, now + 3600, token_hash, now, now - 3600],
+            ).fetchone()
         return row is not None
     except Exception as error:
         # Fail closed: a DB outage must never turn a signed cookie into
