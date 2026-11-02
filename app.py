@@ -56,7 +56,9 @@ if not SECRET_KEY:
 
 app.secret_key = SECRET_KEY
 
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=1)
+# Keep the browser cookie alive across active use; the server-side session
+# independently enforces and refreshes the one-hour inactivity deadline.
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 # Bound incoming payloads before Flask parses JSON or form data. 64 KiB
 # comfortably accommodates the 10,000-character chat limit, including UTF-8.
