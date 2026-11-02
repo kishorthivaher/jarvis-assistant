@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 private val JARVIS_BASE_URL = BuildConfig.JARVIS_BASE_URL
-private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
+private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/auth/app-launch"
 
 internal object JarvisOriginPolicy {
     fun isTrusted(baseUrl: String, candidateUrl: String?): Boolean {
