@@ -298,6 +298,26 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
         self.assertEqual(secured.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(secured.headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(
+            secured.headers.get("Content-Security-Policy"),
+            "default-src 'self'; base-uri 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
+            "style-src 'self' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; "
+            "connect-src 'self'; worker-src 'self' blob:",
+        )
+
+    def test_login_page_uses_external_assets_without_inline_code(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("/static/css/login.css", html)
+        self.assertIn("/static/js/login.js", html)
+        self.assertNotIn("<script>", html)
+        self.assertNotIn("<style>", html)
+        self.assertNotIn("onclick=", html)
+        self.assertNotIn(" style=", html)
 
     def test_pairing_creation_rejects_cross_origin_request(self):
         response = self.client.post(
