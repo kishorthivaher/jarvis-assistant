@@ -212,11 +212,19 @@ class ChatRouteIntegrationTests(unittest.TestCase):
              patch.object(jarvis_app, "unix_time", return_value=1234):
             self.assertTrue(jarvis_app.is_server_session_valid("opaque-token"))
         sql, params = db.execute.call_args.args
+        self.assertIn("SET last_activity = ?, expires_at = ?", sql)
         self.assertIn("expires_at > ?", sql)
+        self.assertIn("COALESCE(last_activity, created_at) > ?", sql)
         self.assertIn("revoked_at IS NULL", sql)
-        self.assertIn("sessions.auth_epoch = security.auth_epoch", sql)
-        self.assertNotEqual(params[0], "opaque-token")
-        self.assertEqual(params[1], 1234)
+        self.assertIn("SELECT auth_epoch FROM jarvis_security", sql)
+        self.assertNotEqual(params[2], "opaque-token")
+        self.assertEqual(params, [
+            1234,
+            1234 + 3600,
+            jarvis_app._session_token_hash("opaque-token"),
+            1234,
+            1234 - 3600,
+        ])
 
     def test_server_session_is_invalidated_when_pin_auth_epoch_changes(self):
         self.patches["is_server_session_valid"].stop()
@@ -235,6 +243,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
                 session_id TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 expires_at INTEGER NOT NULL,
+                last_activity INTEGER,
                 revoked_at INTEGER,
                 auth_epoch INTEGER NOT NULL
             )
