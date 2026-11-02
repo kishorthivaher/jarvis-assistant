@@ -310,7 +310,9 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
 
     def test_login_page_uses_external_assets_without_inline_code(self):
-        response = self.client.get("/login")
+        # setUp authenticates self.client for device route tests; use a fresh
+        # browser session to exercise the unauthenticated login page itself.
+        response = jarvis_app.app.test_client().get("/login")
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertIn("/static/css/login.css", html)
