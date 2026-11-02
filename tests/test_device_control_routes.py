@@ -253,6 +253,44 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertNotEqual(insert[1][4], body["device_token"])
         self.assertEqual(insert[1][3], "windows")
 
+    def test_claim_rejects_race_when_slot_fills_before_atomic_insert(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "INSERT INTO jarvis_device_pairing_limits" in sql:
+                result.fetchone.return_value = {"attempts": 1}
+            elif "DELETE FROM jarvis_device_pairings" in sql:
+                result.fetchone.return_value = {
+                    "owner_id": "test-owner-id",
+                    "session_type": "permanent",
+                    "session_expires_at": None,
+                    "target_platform": "windows",
+                }
+            elif "INSERT INTO jarvis_devices" in sql:
+                # Another claim won the slot between the pre-check and insert.
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/claim",
+            json={
+                "pairing_code": "12345678",
+                "device_name": "Racing Windows PC",
+                "platform": "windows",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.get_json().get("device_token"))
+        insert = next(
+            sql for sql, _ in self.db_calls if "INSERT INTO jarvis_devices" in sql
+        )
+        self.assertIn("WHERE NOT EXISTS", insert)
+        self.assertIn("RETURNING device_id", insert)
+
     def test_claim_rejects_invalid_platform_before_database_access(self):
         response = self.client.post(
             "/api/device-agent/claim",
