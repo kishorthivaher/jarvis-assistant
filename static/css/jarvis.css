@@ -284,3 +284,32 @@ a{color:var(--accent)}
 .topbar-logout:hover{background:#ff718b20;border-color:var(--danger);transform:translateY(-1px)}
 .topbar-logout:disabled{opacity:.55;cursor:wait;transform:none}
 @media(max-width:760px){.topbar{align-items:flex-start}.topbar-right{gap:8px;flex-wrap:wrap;justify-content:flex-end}.topbar-logout{min-height:35px;padding:0 11px;font-size:10px}.top-date{display:none}}
+
+
+/* Official JARVIS software download center */
+.download-center{overflow:hidden}
+.download-hero{display:flex;align-items:center;gap:22px;margin:20px 0 24px;padding:24px;border:1px solid #35c8f433;border-radius:18px;background:radial-gradient(ellipse at 12% 50%,#35c8f41c,transparent 55%),linear-gradient(120deg,var(--panel),var(--bg-soft))}
+.download-orb{position:relative;display:grid;place-items:center;flex:0 0 78px;width:78px;height:78px;border:1px solid #35c8f477;border-radius:50%;background:radial-gradient(circle,#35c8f433,#07111f 70%);box-shadow:0 0 32px #35c8f422,inset 0 0 22px #35c8f422}
+.download-orb span{color:#35c8f4;font-size:35px;font-weight:800;text-shadow:0 0 18px #35c8f4}
+.download-orb i{position:absolute;inset:-6px;border:1px dashed #35c8f455;border-radius:50%;animation:downloadOrbit 18s linear infinite}
+@keyframes downloadOrbit{to{transform:rotate(360deg)}}
+.download-hero h3{margin:6px 0;font-size:clamp(19px,3vw,25px);color:var(--text)}
+.download-hero p{max-width:620px;margin:0;color:var(--muted);font-size:12px;line-height:1.8}
+.download-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.download-card{display:flex;flex-direction:column;align-items:flex-start;min-height:270px;padding:22px;border:1px solid var(--line);border-radius:15px;background:var(--panel);transition:border-color .2s,transform .2s}
+.download-card:hover{border-color:#35c8f477;transform:translateY(-2px)}
+.download-card-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;font-size:22px}
+.android-icon{background:#35c8f41c;color:#35c8f4}.windows-icon{background:#8b78ef1c;color:#a99aff}
+.download-platform{margin-top:18px;color:var(--accent);font:10px 'DM Mono',monospace;letter-spacing:1.4px}
+.download-card h3{margin:8px 0;color:var(--text);font-size:18px}
+.download-card p{margin:0 0 18px;color:var(--muted);font-size:12px;line-height:1.7}
+.download-action{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:auto;padding:12px 14px;border:1px solid #35c8f455;border-radius:10px;background:#35c8f414;color:var(--accent);font-size:12px;font-weight:800;text-decoration:none}
+.download-action:hover{background:#35c8f425;border-color:var(--accent)}
+.download-action span{font-size:19px}
+.download-card>small{margin-top:11px;color:var(--muted);font-size:10px;line-height:1.6}
+.download-release-note{display:flex;gap:12px;margin-top:18px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
+.download-release-note>.pulse-dot{flex:0 0 8px;margin-top:5px}
+.download-release-note strong{font-size:12px;color:var(--text)}
+.download-release-note p{margin:5px 0;color:var(--muted);font-size:11px;line-height:1.6}
+.download-release-note a{color:var(--accent);font-size:11px;text-decoration:none}
+@media(max-width:650px){.download-grid{grid-template-columns:1fr}.download-hero{align-items:flex-start;padding:18px;gap:15px}.download-orb{flex-basis:58px;width:58px;height:58px}.download-orb span{font-size:27px}.download-card{min-height:0}}

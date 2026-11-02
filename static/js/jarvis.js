@@ -649,7 +649,7 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'devices'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'devices', 'downloads'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
@@ -663,7 +663,8 @@ document.querySelectorAll('.nav-item').forEach(button => {
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
     automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.'],
-    devices: ['Paired devices.', 'Manage your secure Windows and Android connections.']
+    devices: ['Paired devices.', 'Manage your secure Windows and Android connections.'],
+    downloads: ['JARVIS downloads.', 'Official Android and Windows companion apps.']
   };
   byId('pageTitle').textContent = titles[name][0];
   byId('pageSubtitle').textContent = titles[name][1];
