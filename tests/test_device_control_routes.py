@@ -607,6 +607,71 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn("disabled", response.get_json()["error"].lower())
 
+    def test_agent_claim_rechecks_device_revocation_atomically(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT command_id, action, arguments_json, expires_at" in sql:
+                result.fetchone.return_value = {
+                    "command_id": "cmd-atomic",
+                    "action": "apps.list",
+                    "arguments_json": "{}",
+                    "expires_at": 9999999999,
+                }
+            elif "SELECT enabled FROM jarvis_device_permissions" in sql:
+                result.fetchone.return_value = {"enabled": 1}
+            elif "SET status = 'claimed'" in sql:
+                result.fetchone.return_value = {"command_id": "cmd-atomic"}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True), \\
+             patch.object(jarvis_app, "_device_executor_enabled", return_value=True), \\
+             patch.object(jarvis_app, "_device_from_bearer", return_value={
+                 "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+             }):
+            response = self.client.post(
+                "/api/device-agent/commands/claim",
+                headers={"Authorization": "Bearer test-device-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        claim = next(sql for sql, _ in self.db_calls if "SET status = 'claimed'" in sql)
+        self.assertIn("EXISTS", claim)
+        self.assertIn("revoked_at IS NULL", claim)
+        self.assertIn("session_expires_at > ?", claim)
+
+    def test_agent_ack_rechecks_device_revocation_atomically(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_device_commands" in sql and "RETURNING command_id, action" in sql:
+                result.fetchone.return_value = {"command_id": "cmd-atomic", "action": "apps.list"}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True), \\
+             patch.object(jarvis_app, "_device_from_bearer", return_value={
+                 "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+             }):
+            response = self.client.post(
+                "/api/device-agent/commands/cmd-atomic/ack",
+                headers={"Authorization": "Bearer test-device-token"},
+                json={"status": "completed", "result_code": "ok", "result_summary": "Done"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        update = next(sql for sql, _ in self.db_calls if "RETURNING command_id, action" in sql)
+        self.assertIn("EXISTS", update)
+        self.assertIn("revoked_at IS NULL", update)
+        self.assertIn("session_expires_at > ?", update)
+
     def test_owner_can_cancel_pending_command(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
