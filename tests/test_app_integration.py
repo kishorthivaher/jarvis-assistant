@@ -859,7 +859,6 @@ class ChatRouteIntegrationTests(unittest.TestCase):
                     "body": "Hello",
                     "approved": True,
                 },
-                headers={"Origin": "http://localhost"},
             )
         self.assertEqual(response.status_code, 403)
         send.assert_not_called()
@@ -878,6 +877,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
                     "body": "Hello",
                     "approved": True,
                 },
+                headers={"Origin": "http://localhost"},
             )
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()["success"])
