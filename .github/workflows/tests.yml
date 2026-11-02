@@ -7,13 +7,11 @@ on:
       - backup-before-modular-update
       - main
       - feature/universal-device-control
-      - integration/device-control-on-main
   pull_request:
     branches:
       - backup-before-modular-update
       - main
       - feature/universal-device-control
-      - integration/device-control-on-main
 
 permissions:
   contents: read
@@ -36,9 +34,18 @@ jobs:
       - name: Check frontend JavaScript syntax
         run: |
           node --check static/js/jarvis.js
-          node --check static/js/voice-mode.js
-          node --check static/js/voice-output.js
+
+      - name: Check device-control JavaScript syntax
+        run: |
           node --check static/js/device-control.js
+
+      - name: Check voice-mode JavaScript syntax
+        run: |
+          node --check static/js/voice-mode.js
+
+      - name: Run voice-mode smoke tests
+        run: |
+          node --test tests/voice_mode_smoke_test.cjs
 
       - name: Run frontend runtime smoke tests
         run: |
