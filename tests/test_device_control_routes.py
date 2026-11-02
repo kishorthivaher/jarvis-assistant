@@ -287,6 +287,17 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
 
+    def test_pairing_creation_rejects_missing_origin_header(self):
+        response = self.client.post(
+            "/api/devices/pairing",
+            json={
+                "target_platform": "android",
+                "session_type": "owner",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.db_calls, [])
+
     def test_pairing_creation_rejects_cross_origin_request(self):
         response = self.client.post(
             "/api/devices/pairing",
