@@ -176,7 +176,7 @@ class MainActivity : ComponentActivity() {
                                                         sourceOrigin.toString()
                                                     )
                                                 ) {
-                                                    val messageData = message.data
+                                                    val messageData = message.data.orEmpty()
                                                     if (messageData.length in 1..1024) {
                                                         val payload = runCatching {
                                                             org.json.JSONObject(messageData)
