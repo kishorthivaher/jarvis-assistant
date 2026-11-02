@@ -1,0 +1,39 @@
+* { box-sizing: border-box; }
+body {
+    margin: 0; min-height: 100vh; display: flex;
+    justify-content: center; align-items: center;
+    background: #070b16; color: #eaf5ff;
+    font-family: Arial, sans-serif;
+}
+.container {
+    width: 92%; max-width: 390px; padding: 30px;
+    border: 1px solid #174b68; border-radius: 18px;
+    background: #101a2b; box-shadow: 0 0 35px #006b9c35;
+}
+h1 { text-align: center; color: #36caff; letter-spacing: 5px; }
+.subtitle { text-align: center; color: #9bb4c8; margin-bottom: 28px; }
+input {
+    width: 100%; padding: 14px; margin: 9px 0;
+    border: 1px solid #31516a; border-radius: 9px;
+    outline: none; background: #07111f; color: white;
+    font-size: 17px; text-align: center; letter-spacing: 5px;
+}
+button {
+    width: 100%; padding: 13px; margin-top: 12px;
+    border: none; border-radius: 9px; background: #08a9e8;
+    color: white; font-size: 16px; font-weight: bold; cursor: pointer;
+}
+button:hover { background: #008ac5; }
+.secondary { background: #253b52; }
+.link {
+    display: block; width: 100%; padding: 0; border: 0;
+    background: transparent; color: #42caff; text-align: center;
+    font: inherit; margin-top: 18px; cursor: pointer;
+}
+.hidden { display: none; }
+.login-title { text-align: center; }
+.recovery-note { color: #9bb4c8; text-align: center; }
+#status {
+    min-height: 24px; text-align: center; color: #ffc66d;
+    margin-top: 15px; font-size: 14px; line-height: 1.5;
+}
