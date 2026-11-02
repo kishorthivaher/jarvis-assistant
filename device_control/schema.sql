@@ -4,7 +4,12 @@ CREATE TABLE IF NOT EXISTS jarvis_device_pairings (
     code_hash TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL,
     expires_at INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0
+    attempts INTEGER NOT NULL DEFAULT 0,
+    session_type TEXT NOT NULL DEFAULT 'permanent'
+        CHECK (session_type IN ('temporary', 'permanent', 'owner')),
+    session_expires_at INTEGER,
+    target_platform TEXT NOT NULL DEFAULT 'any'
+        CHECK (target_platform IN ('windows', 'android', 'any'))
 );
 
 CREATE TABLE IF NOT EXISTS jarvis_devices (
@@ -15,7 +20,11 @@ CREATE TABLE IF NOT EXISTS jarvis_devices (
     token_hash TEXT NOT NULL UNIQUE,
     created_at INTEGER NOT NULL,
     last_seen_at INTEGER,
-    revoked_at INTEGER
+    revoked_at INTEGER,
+    session_type TEXT NOT NULL DEFAULT 'permanent'
+        CHECK (session_type IN ('temporary', 'permanent', 'owner')),
+    session_expires_at INTEGER,
+    is_owner_device INTEGER NOT NULL DEFAULT 0 CHECK (is_owner_device IN (0, 1))
 );
 
 CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
