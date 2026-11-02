@@ -248,7 +248,7 @@ test('Flask + Chromium rejects invalid PIN and protects private routes', async (
   await page.goto(`${backendUrl}/usage`);
   await page.waitForURL(`${backendUrl}/login`);
   const violations = await page.evaluate(() => window.__cspViolations);
-  assert.deepEqual(violations, [], 'Login page should not violate its Report-Only CSP');
+  assert.deepEqual(violations, [], 'Login page should not violate its enforced CSP');
   await page.close();
 });
 
@@ -285,7 +285,7 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
     exact: true
   }).waitFor();
 
-  // Exercise each authenticated SPA view under the Report-Only policy.
+  // Exercise each authenticated SPA view under the enforced policy.
   for (const view of ['voice-mode', 'history', 'memory', 'usage', 'automation', 'email', 'devices']) {
     await page.locator(`.nav-item[data-view="${view}"]`).click();
     await page.locator(`#view-${view}.active`).waitFor();
@@ -302,7 +302,7 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
   assert.deepEqual(
     cspViolations,
     [],
-    'Login, dashboard, chat, history, and logout should not violate Report-Only CSP'
+    'Login, dashboard, chat, history, and logout should not violate enforced CSP'
   );
   await page.close();
 });
