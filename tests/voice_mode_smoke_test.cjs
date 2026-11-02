@@ -22,10 +22,17 @@ function createVoiceHarness() {
       this.listeners = {};
       this.attributes = {};
       this.dataset = {};
+      const classes = new Set();
       this.classList = {
-        add() {},
-        remove() {},
-        toggle() {}
+        add(...names) { names.forEach(name => classes.add(name)); },
+        remove(...names) { names.forEach(name => classes.delete(name)); },
+        toggle(name, force) {
+          const shouldAdd = force === undefined ? !classes.has(name) : Boolean(force);
+          if (shouldAdd) classes.add(name);
+          else classes.delete(name);
+          return shouldAdd;
+        },
+        contains(name) { return classes.has(name); }
       };
     }
     addEventListener(name, callback) { this.listeners[name] = callback; }
