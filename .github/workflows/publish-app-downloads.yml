@@ -1,6 +1,12 @@
 name: Build and publish JARVIS apps
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-app-downloads.yml'
+      - 'android/**'
+      - 'agents/windows/**'
 permissions:
   contents: write
 jobs:
