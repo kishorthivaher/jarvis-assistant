@@ -214,7 +214,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         sql, params = db.execute.call_args.args
         self.assertIn("SET last_activity = ?, expires_at = ?", sql)
         self.assertIn("expires_at > ?", sql)
-        self.assertIn("COALESCE(last_activity, created_at) > ?", sql)
+        self.assertIn("COALESCE(sessions.last_activity, sessions.created_at) > ?", sql)
         self.assertIn("revoked_at IS NULL", sql)
         self.assertIn("SELECT auth_epoch FROM jarvis_security", sql)
         self.assertNotEqual(params[2], "opaque-token")
