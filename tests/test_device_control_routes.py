@@ -175,6 +175,44 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
 
+    def test_revoked_or_expired_owner_mobile_cannot_create_pairing(self):
+        for state in ("revoked", "expired"):
+            with self.subTest(state=state):
+                self.db_calls.clear()
+
+                def execute(sql, params=None):
+                    self.db_calls.append((sql, params or []))
+                    result = MagicMock()
+                    if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                        # The database lookup excludes revoked and expired owner tokens.
+                        result.fetchone.return_value = None
+                    else:
+                        result.fetchone.return_value = None
+                    result.fetchall.return_value = []
+                    return result
+
+                self.db.execute.side_effect = execute
+                response = self.client.post(
+                    "/api/device-agent/pairing",
+                    headers={"Authorization": "Bearer stale-owner-mobile-token"},
+                    json={
+                        "target_platform": "windows",
+                        "session_type": "temporary",
+                        "duration_hours": 2,
+                    },
+                )
+                self.assertEqual(response.status_code, 403)
+                lookup = next(
+                    sql for sql, _ in self.db_calls
+                    if "SELECT device_id, owner_id FROM jarvis_devices" in sql
+                )
+                self.assertIn("revoked_at IS NULL", lookup)
+                self.assertIn("session_expires_at > ?", lookup)
+                self.assertFalse(any(
+                    "INSERT INTO jarvis_device_pairings" in sql
+                    for sql, _ in self.db_calls
+                ))
+
     def test_owner_mobile_rejects_invalid_temporary_duration(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
