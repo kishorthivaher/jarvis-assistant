@@ -1,6 +1,7 @@
 """HTTP cookie and response-header security regression tests."""
 
 import os
+import re
 import unittest
 from unittest.mock import patch
 
@@ -89,6 +90,16 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertIsNone(
             local_response.headers.get("Strict-Transport-Security")
         )
+
+    def test_login_page_uses_external_assets_without_inline_code(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('/static/css/login.css', html)
+        self.assertIn('/static/js/login.js', html)
+        self.assertNotRegex(html, re.compile(r"<script\\b(?![^>]*\\bsrc=)[^>]*>", re.IGNORECASE))
+        self.assertNotRegex(html, re.compile(r"\\son[a-z]+\\s*=", re.IGNORECASE))
+        self.assertNotRegex(html, re.compile(r"\\sstyle\\s*=", re.IGNORECASE))
 
     def test_baseline_browser_security_headers_are_present(self):
         response = self.client.get("/login")
