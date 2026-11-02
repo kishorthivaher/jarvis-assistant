@@ -4,8 +4,10 @@ import os
 import unittest
 from unittest.mock import patch
 
-os.environ.setdefault("SECRET_KEY", "jarvis-session-timeout-test-secret")
-os.environ.setdefault("JARVIS_SKIP_STARTUP", "1")
+os.environ["SECRET_KEY"] = "jarvis-session-timeout-test-secret"
+os.environ["JARVIS_SKIP_STARTUP"] = "1"
+os.environ.pop("TURSO_DATABASE_URL", None)
+os.environ.pop("TURSO_AUTH_TOKEN", None)
 
 import app as jarvis
 
