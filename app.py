@@ -56,7 +56,7 @@ if not SECRET_KEY:
 
 app.secret_key = SECRET_KEY
 
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=1)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 # Bound incoming payloads before Flask parses JSON or form data. 64 KiB
 # comfortably accommodates the 10,000-character chat limit, including UTF-8.
@@ -335,10 +335,21 @@ def init_db():
             session_id TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             expires_at INTEGER NOT NULL,
+            last_activity INTEGER,
             revoked_at INTEGER,
             auth_epoch INTEGER NOT NULL DEFAULT 1
         )
     """)
+
+    # Track authenticated activity so sessions expire after one idle hour.
+    try:
+        conn.execute("""
+            ALTER TABLE jarvis_sessions
+            ADD COLUMN last_activity INTEGER
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
 
     # Old sessions receive epoch 1 and are invalidated after the next PIN change.
     try:
@@ -758,11 +769,11 @@ def create_server_session(session_id, expected_auth_epoch=None):
         """
         INSERT INTO jarvis_sessions (
             token_hash, session_id, created_at, expires_at,
-            revoked_at, auth_epoch
+            last_activity, revoked_at, auth_epoch
         )
-        VALUES (?, ?, ?, ?, NULL, ?)
+        VALUES (?, ?, ?, ?, ?, NULL, ?)
         """,
-        [token_hash, session_id, now, expires_at, auth_epoch],
+        [token_hash, session_id, now, expires_at, now, auth_epoch],
     )
 
     # Close the race where a PIN reset occurs between the epoch read and
@@ -782,18 +793,21 @@ def create_server_session(session_id, expected_auth_epoch=None):
 def is_server_session_valid(token):
     try:
         token_hash = _session_token_hash(token)
+        now = unix_time()
         row = get_db().execute(
             """
-            SELECT sessions.token_hash
-            FROM jarvis_sessions AS sessions
-            JOIN jarvis_security AS security
-              ON security.id = 1
-             AND sessions.auth_epoch = security.auth_epoch
-            WHERE sessions.token_hash = ?
-              AND sessions.expires_at > ?
-              AND sessions.revoked_at IS NULL
+            UPDATE jarvis_sessions
+            SET last_activity = ?, expires_at = ?
+            WHERE token_hash = ?
+              AND revoked_at IS NULL
+              AND expires_at > ?
+              AND COALESCE(last_activity, created_at) > ?
+              AND auth_epoch = (
+                  SELECT auth_epoch FROM jarvis_security WHERE id = 1
+              )
+            RETURNING token_hash
             """,
-            [token_hash, unix_time()],
+            [now, now + 3600, token_hash, now, now - 3600],
         ).fetchone()
         return row is not None
     except Exception as error:
@@ -891,6 +905,9 @@ def login_required(function):
         ):
             session.clear()
             return redirect(url_for("login_page"))
+        # Refresh the browser cookie alongside the server-side idle timeout.
+        session.permanent = True
+        session.modified = True
         return function(*args, **kwargs)
     return wrapper
 
@@ -949,6 +966,19 @@ LOGIN_PAGE = """
 </body>
 </html>
 """
+
+
+@app.route("/auth/app-launch")
+def auth_app_launch():
+    """Force a fresh PIN check whenever the native Android app cold-starts."""
+    token = session.get("jarvis_server_token")
+    if token and not revoke_server_session(token):
+        return jsonify({
+            "success": False,
+            "message": "Could not safely end the previous session. Please retry."
+        }), 503
+    session.clear()
+    return redirect(url_for("login_page"))
 
 
 @app.route("/login")
