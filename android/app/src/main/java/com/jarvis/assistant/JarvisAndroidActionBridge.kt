@@ -13,7 +13,6 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.MediaStore
-import android.webkit.JavascriptInterface
 import android.widget.Toast
 
 /**
@@ -42,7 +41,6 @@ class JarvisAndroidActionBridge(private val activity: Activity) {
             PendingAction("Choose a photo to delete?", "Select one photo in your gallery. Android will show its own final deletion confirmation; nothing is deleted unless you approve it.")
     }
 
-    @JavascriptInterface
     fun handleVoiceCommand(command: String) {
         if (command.length !in 1..500) return
         val action = parseCommand(command) ?: return
