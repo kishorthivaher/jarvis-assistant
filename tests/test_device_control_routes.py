@@ -628,11 +628,13 @@ class DevicePairingRouteTests(unittest.TestCase):
             return result
 
         self.db.execute.side_effect = execute
-        with patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True), \\
-             patch.object(jarvis_app, "_device_executor_enabled", return_value=True), \\
-             patch.object(jarvis_app, "_device_from_bearer", return_value={
-                 "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
-             }):
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_executor_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+            }),
+        ):
             response = self.client.post(
                 "/api/device-agent/commands/claim",
                 headers={"Authorization": "Bearer test-device-token"},
@@ -656,10 +658,12 @@ class DevicePairingRouteTests(unittest.TestCase):
             return result
 
         self.db.execute.side_effect = execute
-        with patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True), \\
-             patch.object(jarvis_app, "_device_from_bearer", return_value={
-                 "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
-             }):
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+            }),
+        ):
             response = self.client.post(
                 "/api/device-agent/commands/cmd-atomic/ack",
                 headers={"Authorization": "Bearer test-device-token"},
