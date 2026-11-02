@@ -16,10 +16,35 @@ android {
         .orElse("http://10.0.2.2:5000")
         .get()
         .trimEnd('/')
+    val parsedJarvisBaseUrl = runCatching {
+        java.net.URI(jarvisBaseUrl)
+    }.getOrNull()
+    val configuredHost = parsedJarvisBaseUrl?.host?.lowercase()
+    val configuredPort = parsedJarvisBaseUrl?.port ?: -1
+    val validDnsHost = configuredHost != null && Regex(
+        "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$"
+    ).matches(configuredHost)
+    val validAuthority = parsedJarvisBaseUrl != null &&
+        parsedJarvisBaseUrl.rawAuthority.equals(
+            if (configuredPort == -1) configuredHost
+            else "$configuredHost:$configuredPort",
+            ignoreCase = true
+        )
+    val isHttps = parsedJarvisBaseUrl?.scheme.equals("https", ignoreCase = true)
+    val isApprovedLocalHttp = parsedJarvisBaseUrl?.scheme.equals("http", ignoreCase = true) &&
+        configuredHost in setOf("10.0.2.2", "127.0.0.1", "localhost")
     require(
-        Regex("^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://(10\\.0\\.2\\.2|127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?)$")
-            .matches(jarvisBaseUrl)
-    ) { "jarvisBaseUrl must be HTTPS or a local development host." }
+        parsedJarvisBaseUrl != null &&
+            (isHttps || isApprovedLocalHttp) &&
+            validDnsHost &&
+            validAuthority &&
+            configuredPort in -1..65535 &&
+            configuredPort != 0 &&
+            parsedJarvisBaseUrl.rawPath.isNullOrEmpty() &&
+            parsedJarvisBaseUrl.rawQuery == null &&
+            parsedJarvisBaseUrl.rawFragment == null &&
+            parsedJarvisBaseUrl.rawUserInfo == null
+    ) { "jarvisBaseUrl must be a valid HTTPS origin or an approved local HTTP origin." }
 
     defaultConfig {
         buildConfigField("String", "JARVIS_BASE_URL", "\"$jarvisBaseUrl\"")
