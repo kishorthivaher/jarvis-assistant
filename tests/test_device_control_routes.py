@@ -55,6 +55,10 @@ class DevicePairingRouteTests(unittest.TestCase):
         response = self.client.post(
             "/api/devices/pairing",
             headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "android",
+                "session_type": "owner",
+            },
         )
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
@@ -67,6 +71,221 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIsNotNone(insert)
         self.assertNotEqual(insert[1][0], body["pairing_code"])
         self.assertEqual(insert[1][1], "test-owner-id")
+
+    def test_owner_mobile_recovery_requires_old_owner_to_be_revoked(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1" in sql:
+                result.fetchone.return_value = {"occupied": 1}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={"target_platform": "android", "session_type": "owner"},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(any(
+            "INSERT INTO jarvis_device_pairings" in sql
+            for sql, _ in self.db_calls
+        ))
+
+    def test_owner_mobile_can_be_rebootstrapped_after_revocation(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            # Revoked owner-mobile records are excluded by the active-slot query.
+            if "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1" in sql:
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={"target_platform": "android", "session_type": "owner"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["pairing_code"])
+        self.assertTrue(any(
+            "INSERT INTO jarvis_device_pairings" in sql
+            for sql, _ in self.db_calls
+        ))
+
+    def test_website_cannot_create_additional_device_sessions(self):
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 2,
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.db_calls, [])
+
+    def test_owner_mobile_session_is_android_only(self):
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={
+                "target_platform": "windows",
+                "session_type": "owner",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.db_calls, [])
+
+    def test_existing_session_slot_blocks_another_pairing_code(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "owner-mobile-1",
+                    "owner_id": "test-owner-id",
+                }
+            elif "SELECT 1 FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"occupied": 1}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer owner-mobile-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "permanent",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
+
+    def test_owner_mobile_token_can_create_temporary_pairing(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "owner-mobile-1",
+                    "owner_id": "test-owner-id",
+                }
+            elif "SELECT 1 FROM jarvis_devices" in sql:
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer owner-mobile-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 3,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertRegex(body["pairing_code"], r"^[0-9]{8}$")
+        self.assertEqual(body["expires_in_seconds"], 300)
+        insert = next(
+            call for call in self.db_calls
+            if "INSERT INTO jarvis_device_pairings" in call[0]
+        )
+        self.assertEqual(insert[1][1], "test-owner-id")
+        self.assertEqual(insert[1][3], "temporary")
+        self.assertEqual(insert[1][5], "windows")
+        self.assertNotEqual(insert[1][0], body["pairing_code"])
+
+    def test_non_owner_device_cannot_create_pairing(self):
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer regular-device-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "permanent",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
+
+    def test_revoked_or_expired_owner_mobile_cannot_create_pairing(self):
+        for state in ("revoked", "expired"):
+            with self.subTest(state=state):
+                self.db_calls.clear()
+
+                def execute(sql, params=None):
+                    self.db_calls.append((sql, params or []))
+                    result = MagicMock()
+                    if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                        # The database lookup excludes revoked and expired owner tokens.
+                        result.fetchone.return_value = None
+                    else:
+                        result.fetchone.return_value = None
+                    result.fetchall.return_value = []
+                    return result
+
+                self.db.execute.side_effect = execute
+                response = self.client.post(
+                    "/api/device-agent/pairing",
+                    headers={"Authorization": "Bearer stale-owner-mobile-token"},
+                    json={
+                        "target_platform": "windows",
+                        "session_type": "temporary",
+                        "duration_hours": 2,
+                    },
+                )
+                self.assertEqual(response.status_code, 403)
+                lookup = next(
+                    sql for sql, _ in self.db_calls
+                    if "SELECT device_id, owner_id FROM jarvis_devices" in sql
+                )
+                self.assertIn("revoked_at IS NULL", lookup)
+                self.assertIn("session_expires_at > ?", lookup)
+                self.assertFalse(any(
+                    "INSERT INTO jarvis_device_pairings" in sql
+                    for sql, _ in self.db_calls
+                ))
+
+    def test_owner_mobile_rejects_invalid_temporary_duration(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, owner_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "owner-mobile-1",
+                    "owner_id": "test-owner-id",
+                }
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/pairing",
+            headers={"Authorization": "Bearer owner-mobile-secret"},
+            json={
+                "target_platform": "windows",
+                "session_type": "temporary",
+                "duration_hours": 721,
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
 
     def test_pairing_creation_rejects_cross_origin_request(self):
         response = self.client.post(
@@ -88,7 +307,14 @@ class DevicePairingRouteTests(unittest.TestCase):
             if "INSERT INTO jarvis_device_pairing_limits" in sql:
                 result.fetchone.return_value = {"attempts": 1}
             elif "DELETE FROM jarvis_device_pairings" in sql:
-                result.fetchone.return_value = {"owner_id": "test-owner-id"}
+                result.fetchone.return_value = {
+                    "owner_id": "test-owner-id",
+                    "session_type": "permanent",
+                    "session_expires_at": None,
+                    "target_platform": "windows",
+                }
+            elif "INSERT INTO jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
             else:
                 result.fetchone.return_value = None
             result.fetchall.return_value = []
@@ -112,6 +338,80 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
         self.assertNotEqual(insert[1][4], body["device_token"])
         self.assertEqual(insert[1][3], "windows")
+
+    def test_consumed_pairing_code_cannot_be_replayed(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "INSERT INTO jarvis_device_pairing_limits" in sql:
+                result.fetchone.return_value = {"attempts": 2}
+            elif "DELETE FROM jarvis_device_pairings" in sql:
+                # DELETE ... RETURNING finds no row after the first successful claim.
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/claim",
+            json={
+                "pairing_code": "12345678",
+                "device_name": "Replay Attempt",
+                "platform": "windows",
+            },
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("already used", response.get_json()["error"])
+        self.assertFalse(any(
+            "INSERT INTO jarvis_devices" in sql
+            for sql, _ in self.db_calls
+        ))
+        consume = next(
+            sql for sql, _ in self.db_calls
+            if "DELETE FROM jarvis_device_pairings" in sql
+        )
+        self.assertIn("RETURNING owner_id", consume)
+        self.assertIn("expires_at > ?", consume)
+
+    def test_claim_rejects_race_when_slot_fills_before_atomic_insert(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "INSERT INTO jarvis_device_pairing_limits" in sql:
+                result.fetchone.return_value = {"attempts": 1}
+            elif "DELETE FROM jarvis_device_pairings" in sql:
+                result.fetchone.return_value = {
+                    "owner_id": "test-owner-id",
+                    "session_type": "permanent",
+                    "session_expires_at": None,
+                    "target_platform": "windows",
+                }
+            elif "INSERT INTO jarvis_devices" in sql:
+                # Another claim won the slot between the pre-check and insert.
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/claim",
+            json={
+                "pairing_code": "12345678",
+                "device_name": "Racing Windows PC",
+                "platform": "windows",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.get_json().get("device_token"))
+        insert = next(
+            sql for sql, _ in self.db_calls if "INSERT INTO jarvis_devices" in sql
+        )
+        self.assertIn("WHERE NOT EXISTS", insert)
+        self.assertIn("RETURNING device_id", insert)
 
     def test_claim_rejects_invalid_platform_before_database_access(self):
         response = self.client.post(
@@ -307,6 +607,137 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn("disabled", response.get_json()["error"].lower())
 
+    def test_agent_claim_rechecks_device_revocation_atomically(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT command_id, action, arguments_json, expires_at" in sql:
+                result.fetchone.return_value = {
+                    "command_id": "cmd-atomic",
+                    "action": "apps.list",
+                    "arguments_json": "{}",
+                    "expires_at": 9999999999,
+                }
+            elif "SELECT enabled FROM jarvis_device_permissions" in sql:
+                result.fetchone.return_value = {"enabled": 1}
+            elif "SET status = 'claimed'" in sql:
+                result.fetchone.return_value = {"command_id": "cmd-atomic"}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_executor_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+            }),
+        ):
+            response = self.client.post(
+                "/api/device-agent/commands/claim",
+                headers={"Authorization": "Bearer test-device-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        claim = next(sql for sql, _ in self.db_calls if "SET status = 'claimed'" in sql)
+        self.assertIn("EXISTS", claim)
+        self.assertIn("revoked_at IS NULL", claim)
+        self.assertIn("session_expires_at > ?", claim)
+
+    def test_agent_ack_rechecks_device_revocation_atomically(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_device_commands" in sql and "RETURNING command_id, action" in sql:
+                result.fetchone.return_value = {"command_id": "cmd-atomic", "action": "apps.list"}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+            }),
+        ):
+            response = self.client.post(
+                "/api/device-agent/commands/cmd-atomic/ack",
+                headers={"Authorization": "Bearer test-device-token"},
+                json={"status": "completed", "result_code": "ok", "result_summary": "Done"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        update = next(sql for sql, _ in self.db_calls if "RETURNING command_id, action" in sql)
+        self.assertIn("EXISTS", update)
+        self.assertIn("revoked_at IS NULL", update)
+        self.assertIn("session_expires_at > ?", update)
+
+    def test_agent_claim_returns_no_command_if_device_is_revoked_during_claim(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT command_id, action, arguments_json, expires_at" in sql:
+                result.fetchone.return_value = {
+                    "command_id": "cmd-revoked",
+                    "action": "apps.list",
+                    "arguments_json": "{}",
+                    "expires_at": 9999999999,
+                }
+            elif "SELECT enabled FROM jarvis_device_permissions" in sql:
+                result.fetchone.return_value = {"enabled": 1}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_executor_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+            }),
+        ):
+            response = self.client.post(
+                "/api/device-agent/commands/claim",
+                headers={"Authorization": "Bearer test-device-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.get_json()["command"])
+        self.assertTrue(any("SET status = 'claimed'" in sql for sql, _ in self.db_calls))
+
+    def test_agent_ack_rejects_if_device_is_revoked_during_ack(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test", "owner_id": "test-owner-id", "platform": "windows"
+            }),
+        ):
+            response = self.client.post(
+                "/api/device-agent/commands/cmd-revoked/ack",
+                headers={"Authorization": "Bearer test-device-token"},
+                json={"status": "completed", "result_code": "ok", "result_summary": "Done"},
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("not claimable", response.get_json()["error"].lower())
+        update = next(sql for sql, _ in self.db_calls if "RETURNING command_id, action" in sql)
+        self.assertIn("EXISTS", update)
+        self.assertIn("revoked_at IS NULL", update)
+
     def test_owner_can_cancel_pending_command(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
@@ -372,10 +803,12 @@ class DevicePairingRouteTests(unittest.TestCase):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
-            if "SELECT device_id, platform FROM jarvis_devices" in sql:
+            if "SELECT device_id, platform, session_type, is_owner_device FROM jarvis_devices" in sql:
                 result.fetchone.return_value = {
                     "device_id": "device-test",
                     "platform": "windows",
+                    "session_type": "permanent",
+                    "is_owner_device": 0,
                 }
             elif "SELECT action, enabled FROM jarvis_device_permissions" in sql:
                 result.fetchall.return_value = [
