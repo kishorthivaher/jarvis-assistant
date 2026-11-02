@@ -7,6 +7,7 @@ import argparse
 import getpass
 import os
 import platform
+import re
 import sys
 import time
 from urllib.parse import urlsplit
@@ -145,7 +146,7 @@ def poll_and_execute_one(session, base_url, permissions):
     now = int(time.time())
     if (
         not isinstance(command_id, str)
-        or not command_id
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", command_id)
         or not isinstance(action, str)
         or not isinstance(arguments, dict)
         or type(expires_at) is not int
