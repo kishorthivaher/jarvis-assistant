@@ -267,13 +267,31 @@ class MainActivity : ComponentActivity() {
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                                    .background(Color(0xEE102238), RoundedCornerShape(12.dp))
-                                    .padding(10.dp)
+                                    .padding(14.dp)
+                                    .background(
+                                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            listOf(Color(0xF21A3550), Color(0xF20A192B))
+                                        ),
+                                        shape = RoundedCornerShape(22.dp)
+                                    )
+                                    .padding(horizontal = 18.dp, vertical = 16.dp)
                             ) {
-                                Text("ANDROID DEVICE", color = Color(0xFF35C8F4), fontSize = 10.sp)
-                                Text(currentAgentStatus, color = Color.White, fontSize = 11.sp)
-                                Text(currentPermissionSummary, color = Color(0xFFB8C9D9), fontSize = 9.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color(0xFF35C8F4).copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    ) {
+                                        Text("J", color = Color(0xFF35C8F4), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
+                                    }
+                                    Column(modifier = Modifier.padding(start = 10.dp)) {
+                                        Text("J.A.R.V.I.S", color = Color.White, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 2.sp)
+                                        Text("PERSONAL AI SYSTEM", color = Color(0xFF35C8F4), fontSize = 8.sp, letterSpacing = 1.4.sp)
+                                    }
+                                }
+                                Text("ANDROID DEVICE", color = Color(0xFF35C8F4), fontSize = 10.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 16.dp))
+                                Text(currentAgentStatus, color = Color.White, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp))
+                                Text(currentPermissionSummary, color = Color(0xFFB8C9D9), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
                                 if (currentIsOwnerMobile) {
                                     Button(onClick = {
                                         generatedPairingCode = ""
@@ -281,11 +299,11 @@ class MainActivity : ComponentActivity() {
                                         approvalSession = "temporary"
                                         approvalDurationHours = "2"
                                         showApprovalDialog = true
-                                    }) { Text("Approve new device") }
+                                    }, modifier = Modifier.padding(top = 10.dp)) { Text("AUTHORIZE DEVICE") }
                                 }
                                 if (!currentIsOwnerMobile) {
-                                    Button(onClick = { showPairDialog = true }) {
-                                        Text(if (deviceAgent.isPaired()) "Switch to owner mobile" else "Pair owner mobile")
+                                    Button(onClick = { showPairDialog = true }, modifier = Modifier.padding(top = 10.dp)) {
+                                        Text(if (deviceAgent.isPaired()) "OWNER MOBILE SETUP" else "PAIR OWNER MOBILE")
                                     }
                                 }
                             }
