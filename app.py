@@ -1376,7 +1376,7 @@ def get_session_id():
 
 
 def save_message(session_id, role, message):
-    """Compatibility wrapper preserving the legacy 20-message session cap."""
+    """Keep only the newest 50 messages for this shared conversation."""
     try:
         db = get_db()
         history = JarvisConversationHistory(db)
@@ -1391,7 +1391,7 @@ def save_message(session_id, role, message):
                 FROM conversations
                 WHERE session_id = ?
                 ORDER BY id DESC
-                LIMIT 20
+                LIMIT 50
             )
         """, (session_id, session_id))
 
@@ -1404,7 +1404,7 @@ def get_history(session_id):
     try:
         rows = JarvisConversationHistory(get_db()).get_history(
             session_id,
-            limit=20
+            limit=50
         )
         return [
             {

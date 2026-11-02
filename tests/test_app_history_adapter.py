@@ -56,7 +56,7 @@ class AppHistoryAdapterTests(unittest.TestCase):
             {"role": "assistant", "content": "Second"},
         ])
 
-    def test_get_history_uses_twenty_message_limit(self):
+    def test_get_history_uses_fifty_message_limit(self):
         db = FakeHistoryDB()
         with patch.object(jarvis_app, "get_db", return_value=db):
             jarvis_app.get_history("session-1")
@@ -65,9 +65,9 @@ class AppHistoryAdapterTests(unittest.TestCase):
             call for call in db.calls
             if call[0].startswith("SELECT role, message AS content")
         )
-        self.assertEqual(select_call[1], ["session-1", 20])
+        self.assertEqual(select_call[1], ["session-1", 50])
 
-    def test_save_message_uses_module_and_keeps_legacy_pruning(self):
+    def test_save_message_keeps_only_fifty_newest_messages(self):
         db = FakeHistoryDB()
         with patch.object(jarvis_app, "get_db", return_value=db):
             jarvis_app.save_message("session-1", "user", "Hello")
@@ -81,7 +81,7 @@ class AppHistoryAdapterTests(unittest.TestCase):
             if call[0].startswith("DELETE FROM conversations")
         )
         self.assertEqual(insert_call[1][0:3], ["session-1", "user", "Hello"])
-        self.assertIn("LIMIT 20", prune_call[0])
+        self.assertIn("LIMIT 50", prune_call[0])
         self.assertEqual(prune_call[1], ("session-1", "session-1"))
 
     def test_get_history_handles_database_failure_safely(self):
