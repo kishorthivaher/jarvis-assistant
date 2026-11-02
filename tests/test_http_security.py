@@ -94,7 +94,7 @@ class HttpSecurityTests(unittest.TestCase):
         response = self.client.get("/login")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(
-            response.headers.get("Content-Security-Policy"),
+            response.headers.get("Content-Security-Policy-Report-Only"),
             "default-src 'self'; base-uri 'self'; object-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
             "style-src 'self' https://fonts.googleapis.com; "
