@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 private val JARVIS_BASE_URL = BuildConfig.JARVIS_BASE_URL
-private val JARVIS_HOST = android.net.Uri.parse(JARVIS_BASE_URL).host.orEmpty()
 private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
 
 internal object JarvisOriginPolicy {
