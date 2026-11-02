@@ -285,6 +285,12 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
     exact: true
   }).waitFor();
 
+  // Exercise each authenticated SPA view under the Report-Only policy.
+  for (const view of ['voice-mode', 'history', 'memory', 'usage', 'automation', 'email', 'devices']) {
+    await page.locator(`.nav-item[data-view="${view}"]`).click();
+    await page.locator(`#view-${view}.active`).waitFor();
+  }
+
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#logout').click();
   await page.waitForURL(`${backendUrl}/login`);
