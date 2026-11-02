@@ -18,7 +18,7 @@ button,input{font:inherit}
 button{cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}
 .app-shell{min-height:100vh}
-.sidebar{position:fixed;inset:0 auto 0 0;width:var(--sidebar);padding:26px 19px 18px;background:linear-gradient(180deg,var(--panel) 0%,var(--bg-soft) 100%);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:30}
+.sidebar{overflow-y:auto;overscroll-behavior:contain;position:fixed;inset:0 auto 0 0;width:var(--sidebar);padding:26px 19px 18px;background:linear-gradient(180deg,var(--panel) 0%,var(--bg-soft) 100%);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:30}
 .brand{display:flex;align-items:center;gap:12px;color:var(--text);text-decoration:none;padding:0 7px 34px}
 .brand-orb{width:43px;height:43px;display:grid;place-items:center;border-radius:50%;font-weight:800;font-size:22px;color:#04131a;background:radial-gradient(circle at 35% 25%,#c5fff7,#47b9dc 65%,#4678d9);box-shadow:0 0 26px #55e6d044;flex:none}
 .brand strong{display:block;font-size:16px;letter-spacing:.23em}
@@ -37,7 +37,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .provider-mini strong{font-size:12px;margin-top:3px}
 .status-dot,.pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent);flex:none}
 .status-dot.offline{background:var(--danger);box-shadow:0 0 12px var(--danger)}
-.sidebar-bottom{margin-top:auto}
+.sidebar-bottom{margin-top:auto;flex-shrink:0}
 .system-caption{font:9px 'DM Mono',monospace;letter-spacing:.13em;color:var(--accent);padding:13px 9px;border-top:1px solid var(--line-soft)}
 .sidebar-actions{display:flex;gap:8px;align-items:center}
 .icon-button{width:39px;height:39px;border:1px solid var(--line);border-radius:11px;background:var(--panel-2);color:var(--text);font-size:18px}
