@@ -339,6 +339,42 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertNotEqual(insert[1][4], body["device_token"])
         self.assertEqual(insert[1][3], "windows")
 
+    def test_consumed_pairing_code_cannot_be_replayed(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "INSERT INTO jarvis_device_pairing_limits" in sql:
+                result.fetchone.return_value = {"attempts": 2}
+            elif "DELETE FROM jarvis_device_pairings" in sql:
+                # DELETE ... RETURNING finds no row after the first successful claim.
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/claim",
+            json={
+                "pairing_code": "12345678",
+                "device_name": "Replay Attempt",
+                "platform": "windows",
+            },
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("already used", response.get_json()["error"])
+        self.assertFalse(any(
+            "INSERT INTO jarvis_devices" in sql
+            for sql, _ in self.db_calls
+        ))
+        consume = next(
+            sql for sql, _ in self.db_calls
+            if "DELETE FROM jarvis_device_pairings" in sql
+        )
+        self.assertIn("RETURNING owner_id", consume)
+        self.assertIn("expires_at > ?", consume)
+
     def test_claim_rejects_race_when_slot_fills_before_atomic_insert(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
