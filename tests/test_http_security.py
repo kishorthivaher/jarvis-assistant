@@ -101,6 +101,13 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertNotRegex(html, re.compile(r"\\son[a-z]+\\s*=", re.IGNORECASE))
         self.assertNotRegex(html, re.compile(r"\\sstyle\\s*=", re.IGNORECASE))
 
+    def test_device_agent_responses_are_never_cached(self):
+        response = self.client.get("/api/device-agent/permissions")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(response.headers.get("Pragma"), "no-cache")
+        self.assertEqual(response.headers.get("Expires"), "0")
+
     def test_baseline_browser_security_headers_are_present(self):
         response = self.client.get("/login")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
