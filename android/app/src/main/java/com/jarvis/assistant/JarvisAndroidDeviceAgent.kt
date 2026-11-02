@@ -38,7 +38,16 @@ class JarvisAndroidDeviceAgent(context: Context) {
         val deviceId: String,
         val platform: String,
         val permissions: Map<String, Boolean>,
-        val remoteExecutionEnabled: Boolean
+        val remoteExecutionEnabled: Boolean,
+        val isOwnerDevice: Boolean,
+        val sessionType: String
+    )
+
+    data class PairingResult(
+        val code: String,
+        val expiresInSeconds: Int,
+        val sessionType: String,
+        val expiresAt: Long?
     )
 
     fun isPaired(): Boolean = credentials.load() != null
@@ -77,6 +86,58 @@ class JarvisAndroidDeviceAgent(context: Context) {
         return deviceId
     }
 
+    /**
+     * Creates a short-lived, platform-restricted pairing code. The server
+     * accepts this endpoint only from the registered owner Android device.
+     */
+    @Throws(IOException::class)
+    fun createApprovedPairing(
+        sessionType: String,
+        targetPlatform: String,
+        durationHours: Int?
+    ): PairingResult {
+        require(sessionType in setOf("temporary", "permanent")) {
+            "Choose temporary or permanent access."
+        }
+        require(targetPlatform in setOf("windows", "android")) {
+            "Choose Windows or Android."
+        }
+        if (sessionType == "temporary") {
+            require(durationHours != null && durationHours in 1..720) {
+                "Temporary access must be between 1 and 720 hours."
+            }
+        }
+
+        val credential = credentials.load()
+            ?: throw IOException("This Android device is not paired.")
+        val payload = JSONObject()
+            .put("session_type", sessionType)
+            .put("target_platform", targetPlatform)
+        if (sessionType == "temporary") payload.put("duration_hours", durationHours)
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/device-agent/pairing")
+            .header("Authorization", "Bearer ${credential.token}")
+            .post(payload.toString().toRequestBody(jsonType))
+            .build()
+        val body = executeAuthenticated(request)
+        if (!body.optBoolean("success")) {
+            throw IOException(body.optString("error", "Could not create pairing code."))
+        }
+        val code = body.optString("pairing_code")
+        val expires = body.optInt("expires_in_seconds", 0)
+        if (!Regex("^[0-9]{8}$").matches(code) || expires !in 1..300) {
+            throw IOException("The server returned an invalid pairing challenge.")
+        }
+        return PairingResult(
+            code = code,
+            expiresInSeconds = expires,
+            sessionType = body.optString("session_type", sessionType),
+            expiresAt = if (body.isNull("session_expires_at")) null
+                else body.optLong("session_expires_at")
+        )
+    }
+
     @Throws(IOException::class)
     fun heartbeatAndSync(): SyncResult {
         val credential = credentials.load()
@@ -109,7 +170,9 @@ class JarvisAndroidDeviceAgent(context: Context) {
             deviceId = body.optString("device_id", credential.deviceId),
             platform = body.optString("platform", "android"),
             permissions = permissions,
-            remoteExecutionEnabled = body.optBoolean("remote_execution_enabled", false)
+            remoteExecutionEnabled = body.optBoolean("remote_execution_enabled", false),
+            isOwnerDevice = body.optBoolean("is_owner_device", false),
+            sessionType = body.optString("session_type", "permanent")
         )
     }
 
