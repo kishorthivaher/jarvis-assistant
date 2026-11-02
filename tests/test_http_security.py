@@ -124,6 +124,22 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertIn("html.jarvis-android-voice-only", stylesheet)
         self.assertIn("body.jarvis-android-voice-only", stylesheet)
 
+    def test_android_webview_enables_safe_browsing_and_blocks_third_party_cookies(self):
+        project_root = os.path.dirname(os.path.dirname(__file__))
+        activity_path = os.path.join(
+            project_root,
+            "android", "app", "src", "main", "java", "com", "jarvis",
+            "assistant", "MainActivity.kt",
+        )
+        with open(activity_path, encoding="utf-8") as activity_file:
+            activity_source = activity_file.read()
+
+        self.assertIn("settings.safeBrowsingEnabled = true", activity_source)
+        self.assertIn(
+            "CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)",
+            activity_source,
+        )
+
     def test_service_worker_notification_click_stays_same_origin(self):
         project_root = os.path.dirname(os.path.dirname(__file__))
         worker_path = os.path.join(
