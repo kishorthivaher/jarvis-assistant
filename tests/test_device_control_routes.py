@@ -72,6 +72,54 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertNotEqual(insert[1][0], body["pairing_code"])
         self.assertEqual(insert[1][1], "test-owner-id")
 
+    def test_owner_mobile_recovery_requires_old_owner_to_be_revoked(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1" in sql:
+                result.fetchone.return_value = {"occupied": 1}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={"target_platform": "android", "session_type": "owner"},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(any(
+            "INSERT INTO jarvis_device_pairings" in sql
+            for sql, _ in self.db_calls
+        ))
+
+    def test_owner_mobile_can_be_rebootstrapped_after_revocation(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            # Revoked owner-mobile records are excluded by the active-slot query.
+            if "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1" in sql:
+                result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/devices/pairing",
+            headers={"Origin": "http://localhost"},
+            json={"target_platform": "android", "session_type": "owner"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["pairing_code"])
+        self.assertTrue(any(
+            "INSERT INTO jarvis_device_pairings" in sql
+            for sql, _ in self.db_calls
+        ))
+
     def test_website_cannot_create_additional_device_sessions(self):
         response = self.client.post(
             "/api/devices/pairing",
