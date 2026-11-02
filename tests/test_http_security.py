@@ -101,6 +101,29 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertNotRegex(html, re.compile(r"\\son[a-z]+\\s*=", re.IGNORECASE))
         self.assertNotRegex(html, re.compile(r"\\sstyle\\s*=", re.IGNORECASE))
 
+    def test_android_voice_access_uses_external_css_for_csp(self):
+        project_root = os.path.dirname(os.path.dirname(__file__))
+        activity_path = os.path.join(
+            project_root,
+            "android", "app", "src", "main", "java", "com", "jarvis",
+            "assistant", "MainActivity.kt",
+        )
+        stylesheet_path = os.path.join(
+            project_root, "static", "css", "voice-mode.css"
+        )
+        with open(activity_path, encoding="utf-8") as source_file:
+            activity_source = source_file.read()
+        with open(stylesheet_path, encoding="utf-8") as stylesheet_file:
+            stylesheet = stylesheet_file.read()
+
+        self.assertIn(
+            "document.documentElement.classList.add('jarvis-android-voice-only')",
+            activity_source,
+        )
+        self.assertNotIn("style.textContent", activity_source)
+        self.assertIn("html.jarvis-android-voice-only", stylesheet)
+        self.assertIn("body.jarvis-android-voice-only", stylesheet)
+
     def test_device_agent_responses_are_never_cached(self):
         response = self.client.get("/api/device-agent/permissions")
         self.assertEqual(response.status_code, 401)
