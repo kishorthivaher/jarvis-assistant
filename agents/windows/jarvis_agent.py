@@ -65,6 +65,7 @@ def pair(base_url, pairing_code, device_name=None):
         base_url + "/api/device-agent/claim",
         json={"pairing_code": pairing_code.strip(), "device_name": name, "platform": "windows"},
         timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
     )
     response.raise_for_status()
     body = response.json()
@@ -90,6 +91,7 @@ def sync_permissions(session, base_url):
     response = session.get(
         base_url + "/api/device-agent/permissions",
         timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
     )
     if response.status_code == 401:
         raise RuntimeError("Device access was revoked or the token is invalid.")
@@ -202,7 +204,8 @@ def run_agent(base_url):
     while True:
         try:
             response = session.post(
-                base_url + "/api/device-agent/heartbeat", json={}, timeout=REQUEST_TIMEOUT
+                base_url + "/api/device-agent/heartbeat", json={},
+                timeout=REQUEST_TIMEOUT, allow_redirects=False,
             )
             if response.status_code == 401:
                 raise RuntimeError("Device access was revoked or the token is invalid.")
