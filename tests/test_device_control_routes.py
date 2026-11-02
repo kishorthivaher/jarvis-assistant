@@ -607,10 +607,15 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["status"], "queued")
-        self.assertTrue(any(
-            "SET status = 'queued', approved_at" in call[0]
-            for call in self.db_calls
-        ))
+        approval_update = next(
+            sql for sql, _ in self.db_calls
+            if "SET status = 'queued', approved_at" in sql
+        )
+        self.assertIn("FROM jarvis_device_permissions", approval_update)
+        self.assertIn("enabled = 1", approval_update)
+        self.assertIn("FROM jarvis_devices", approval_update)
+        self.assertIn("revoked_at IS NULL", approval_update)
+        self.assertIn("session_expires_at > ?", approval_update)
 
     def test_agent_command_claim_is_disabled_by_default(self):
         with patch.object(jarvis_app, "env_flag", return_value=False):
