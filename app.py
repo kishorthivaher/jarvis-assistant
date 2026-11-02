@@ -2260,8 +2260,10 @@ def _same_origin_device_request():
     if fetch_site == "cross-site":
         return False
     origin = request.headers.get("Origin")
+    # These endpoints mutate authenticated device state. Fail closed when the
+    # browser omits Origin rather than treating an unverifiable request as same-origin.
     if not origin:
-        return True
+        return False
     try:
         parsed = urlsplit(origin)
     except ValueError:
