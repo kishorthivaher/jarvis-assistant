@@ -298,6 +298,14 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.db_calls, [])
 
+    def test_pairing_creation_rejects_missing_origin_and_fetch_metadata(self):
+        response = self.client.post(
+            "/api/devices/pairing",
+            json={"session_type": "owner", "target_platform": "android"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.db_calls, [])
+
     def test_claim_returns_token_once_and_stores_only_hash(self):
         calls = {"fetch": 0}
 
@@ -338,6 +346,31 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
         self.assertNotEqual(insert[1][4], body["device_token"])
         self.assertEqual(insert[1][3], "windows")
+
+    def test_pairing_claim_rate_limit_blocks_sixth_attempt(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "INSERT INTO jarvis_device_pairing_limits" in sql:
+                result.fetchone.return_value = {"attempts": 6}
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/claim",
+            json={
+                "pairing_code": "12345678",
+                "device_name": "Rate Limited PC",
+                "platform": "windows",
+            },
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertFalse(any(
+            "DELETE FROM jarvis_device_pairings" in sql
+            for sql, _ in self.db_calls
+        ))
 
     def test_consumed_pairing_code_cannot_be_replayed(self):
         def execute(sql, params=None):
