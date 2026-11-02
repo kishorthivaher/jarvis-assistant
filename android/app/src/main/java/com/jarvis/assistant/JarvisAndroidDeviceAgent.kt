@@ -22,8 +22,11 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Android pairing + foreground heartbeat/permission-sync client.
  *
- * It intentionally does not poll or execute remote operations yet. The bearer
- * token is encrypted with an Android Keystore AES-GCM key and never logged.
+ * Remote command polling is disabled by default at build time. The guarded
+ * poll path supports only the explicitly allow-listed read-only operations and
+ * additionally requires server-side relay/executor flags, owner approval and
+ * a current device capability grant. The bearer token is encrypted with an
+ * Android Keystore AES-GCM key and never logged.
  */
 class JarvisAndroidDeviceAgent(context: Context) {
     private val appContext = context.applicationContext
