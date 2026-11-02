@@ -5,6 +5,10 @@
   const pairButton = byId('createDevicePairing'), refreshButton = byId('refreshDevices');
   const pairingPanel = byId('devicePairingPanel'), pairingCode = byId('devicePairingCode');
   const pairingExpiry = byId('devicePairingExpiry');
+  const targetPlatform = byId('deviceTargetPlatform');
+  const sessionType = byId('deviceSessionType');
+  const durationHours = byId('deviceDurationHours');
+  const durationWrap = byId('deviceDurationWrap');
   let expiryTimer = null;
   if (!list || !pairButton || !refreshButton) return;
 
@@ -45,8 +49,12 @@
       const title = document.createElement('strong'); title.className = 'device-title';
       title.textContent = device.device_name || 'Unnamed device';
       const meta = document.createElement('div'); meta.className = 'device-meta';
+      const sessionLabel = device.is_owner_device ? 'OWNER MOBILE' :
+        String(device.session_type || 'permanent').toUpperCase() +
+        (device.session_expires_at ? ' · EXPIRES ' + formatDate(device.session_expires_at) : '');
       meta.textContent = String(device.platform || 'unknown').toUpperCase() +
-        ' · Paired ' + formatDate(device.created_at) + ' · ' + formatDate(device.last_seen_at);
+        ' · ' + sessionLabel + ' · Paired ' + formatDate(device.created_at) +
+        ' · Last seen ' + formatDate(device.last_seen_at);
       main.append(title, meta);
       const actions = document.createElement('div'); actions.className = 'device-actions';
       const online = Number(device.last_seen_at || 0) > 0 &&
@@ -323,12 +331,47 @@
     };
     update(); expiryTimer = window.setInterval(update, 1000);
   }
+  function syncSessionControls() {
+    const owner = sessionType.value === 'owner';
+    durationWrap.hidden = sessionType.value !== 'temporary';
+    if (owner) targetPlatform.value = 'android';
+    Array.from(targetPlatform.options).forEach(option => { option.disabled = owner && option.value !== 'android'; });
+  }
+  sessionType.addEventListener('change', syncSessionControls);
+  syncSessionControls();
+
   pairButton.addEventListener('click', async () => {
-    pairButton.disabled = true; setStatus('Creating secure one-time pairing code…');
+    const selectedType = sessionType.value;
+    const selectedPlatform = targetPlatform.value;
+    const hours = Number(durationHours.value);
+    if (selectedType === 'temporary' &&
+        (!Number.isInteger(hours) || hours < 1 || hours > 720)) {
+      setStatus('Temporary access must be between 1 and 720 hours.', true);
+      return;
+    }
+    const sessionDescription = selectedType === 'owner' ? 'your primary owner mobile' :
+      selectedType === 'permanent' ? 'your one permanent device session' :
+      'one temporary device session for ' + hours + ' hour(s)';
+    const approved = window.confirm(
+      'Approve pairing ' + selectedPlatform.toUpperCase() + ' as ' + sessionDescription + '?\n\n' +
+      'Only proceed if this is your own device. The pairing code expires in 5 minutes and works once.'
+    );
+    if (!approved) {
+      setStatus('New-device pairing cancelled. No code was created.');
+      return;
+    }
+    pairButton.disabled = true; setStatus('Creating owner-approved pairing code…');
     try {
-      const result = await api('/api/devices/pairing', {method: 'POST', body: '{}'});
+      const payload = {
+        target_platform: selectedPlatform,
+        session_type: selectedType
+      };
+      if (selectedType === 'temporary') payload.duration_hours = hours;
+      const result = await api('/api/devices/pairing', {
+        method: 'POST', body: JSON.stringify(payload)
+      });
       showPairingCode(result.pairing_code, result.expires_in_seconds);
-      setStatus('Pairing code created. It works once and expires after five minutes.');
+      setStatus('Owner-approved code created for ' + sessionDescription + '.');
     } catch (error) { setStatus(error.message, true); }
     finally { pairButton.disabled = false; }
   });
