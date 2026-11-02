@@ -290,7 +290,7 @@ class DevicePairingRouteTests(unittest.TestCase):
     def test_security_headers_include_hsts_on_render(self):
         with jarvis_app.app.test_request_context("/"):
             with patch.object(jarvis_app, "env_flag", return_value=True):
-                response = jarvis_app.make_response("")
+                response = jarvis_app.app.response_class("")
                 secured = jarvis_app.apply_security_headers(response)
         self.assertEqual(
             secured.headers.get("Strict-Transport-Security"),
