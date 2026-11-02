@@ -287,6 +287,18 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(any("INSERT INTO jarvis_device_pairings" in sql for sql, _ in self.db_calls))
 
+    def test_security_headers_include_hsts_on_render(self):
+        with jarvis_app.app.test_request_context("/"):
+            with patch.object(jarvis_app, "env_flag", return_value=True):
+                response = jarvis_app.make_response("")
+                secured = jarvis_app.apply_security_headers(response)
+        self.assertEqual(
+            secured.headers.get("Strict-Transport-Security"),
+            "max-age=31536000",
+        )
+        self.assertEqual(secured.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(secured.headers.get("X-Frame-Options"), "DENY")
+
     def test_pairing_creation_rejects_cross_origin_request(self):
         response = self.client.post(
             "/api/devices/pairing",
