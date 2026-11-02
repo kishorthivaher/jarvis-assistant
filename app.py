@@ -75,6 +75,15 @@ def request_entity_too_large(_error):
 def apply_security_headers(response):
     """Apply baseline browser protections to every Flask response."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; base-uri 'self'; object-src 'none'; "
+        "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
+        "style-src 'self' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: blob:; media-src 'self' blob:; "
+        "connect-src 'self'; worker-src 'self' blob:",
+    )
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault(
         "Referrer-Policy", "strict-origin-when-cross-origin"
