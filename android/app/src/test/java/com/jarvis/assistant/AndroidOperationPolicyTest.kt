@@ -1,5 +1,6 @@
 package com.jarvis.assistant
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,6 +84,50 @@ class JarvisOriginPolicyTest {
             JarvisOriginPolicy.isTrusted(
                 "http://10.0.2.2:5000",
                 "https://10.0.2.2:5000/"
+            )
+        )
+    }
+
+    @Test
+    fun originRuleIsExactAndNormalized() {
+        assertEquals(
+            "https://jarvis.example.com",
+            JarvisOriginPolicy.originRule("https://JARVIS.example.com:443/")
+        )
+        assertEquals(
+            "http://10.0.2.2:5000",
+            JarvisOriginPolicy.originRule("http://10.0.2.2:5000")
+        )
+        assertFalse(
+            JarvisOriginPolicy.originRule("javascript:alert(1)") != null
+        )
+    }
+
+    @Test
+    fun webPermissionRequiresTrustedOriginAndAudioOnly() {
+        val audio = android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        assertTrue(
+            JarvisOriginPolicy.allowsWebPermission(
+                "https://jarvis.example.com",
+                "https://jarvis.example.com/",
+                setOf(audio),
+                audio
+            )
+        )
+        assertFalse(
+            JarvisOriginPolicy.allowsWebPermission(
+                "https://jarvis.example.com",
+                "https://attacker.example/",
+                setOf(audio),
+                audio
+            )
+        )
+        assertFalse(
+            JarvisOriginPolicy.allowsWebPermission(
+                "https://jarvis.example.com",
+                "https://jarvis.example.com/",
+                setOf(audio, android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE),
+                audio
             )
         )
     }
