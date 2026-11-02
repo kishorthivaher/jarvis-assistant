@@ -796,7 +796,13 @@ def is_server_session_valid(token):
     try:
         token_hash = _session_token_hash(token)
         now = unix_time()
-        if request.endpoint == "automation_due":
+        try:
+            is_background_poll = request.endpoint == "automation_due"
+        except RuntimeError:
+            # Unit tests and non-request callers have no active Flask request.
+            is_background_poll = False
+
+        if is_background_poll:
             # Background reminder polling is not user activity. Validate the
             # session without extending its one-hour inactivity deadline.
             row = get_db().execute(
