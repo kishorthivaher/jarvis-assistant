@@ -99,12 +99,20 @@ def apply_security_headers(response):
             "Strict-Transport-Security", "max-age=31536000"
         )
 
-    if request.endpoint in {
-        "index", "login_page", "auth_status", "auth_login",
-        "auth_logout", "auth_forgot", "auth_verify_otp",
-        "auth_reset_pin", "usage", "history", "chat",
-    }:
+    if (
+        request.endpoint in {
+            "index", "login_page", "auth_status", "auth_login",
+            "auth_logout", "auth_forgot", "auth_verify_otp",
+            "auth_reset_pin", "usage", "history", "chat",
+        }
+        or request.path.startswith("/api/device-agent/")
+        or request.path.startswith("/api/devices")
+    ):
+        # Device pairing returns one-time codes and bearer credentials. Do not
+        # allow browsers, intermediaries, or service workers to cache them.
         response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
 
     return response
 
