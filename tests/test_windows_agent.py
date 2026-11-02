@@ -103,6 +103,31 @@ class WindowsAgentCommandTests(unittest.TestCase):
         self.assertEqual(session.post.call_count, 2)
         self.assertEqual(session.post.call_args_list[1].kwargs["json"]["status"], "completed")
 
+    def test_malformed_command_id_is_never_executed_or_acknowledged(self):
+        session = MagicMock()
+        response = MagicMock()
+        response.status_code = 200
+        response.json.return_value = {
+            "success": True,
+            "execution_enabled": True,
+            "command": {
+                "command_id": "cmd/../../unexpected",
+                "action": "apps.launch",
+                "arguments": {"app_id": "notepad"},
+                "expires_at": int(time.time()) + 60,
+                "lease_expires_at": int(time.time()) + 90,
+            },
+        }
+        session.post.return_value = response
+
+        with patch.object(jarvis_agent, "execute_operation") as execute:
+            jarvis_agent.poll_and_execute_one(
+                session, "https://jarvis.example", {"apps.launch": True}
+            )
+
+        execute.assert_not_called()
+        self.assertEqual(session.post.call_count, 1)
+
     def test_expired_claim_lease_is_never_executed(self):
         session = MagicMock()
         response = MagicMock()
