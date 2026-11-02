@@ -18,3 +18,47 @@
 .hud-mic-note{z-index:1;max-width:340px;margin:0 12px 8px;color:#79aeca;font:10px/1.6 'DM Mono',monospace}
 .hud-mic:disabled{opacity:.45;cursor:not-allowed}
 .hud-mic.listening{background:#0878a7;color:#fff;box-shadow:0 0 28px #00cfff}
+
+
+/* Native Android voice-only layout. Keep these rules in the external stylesheet
+   so the WebView can enforce the same CSP as the regular browser application. */
+html.jarvis-android-voice-only .sidebar,
+html.jarvis-android-voice-only .mobile-topbar,
+html.jarvis-android-voice-only .topbar,
+html.jarvis-android-voice-only .main-footer,
+html.jarvis-android-voice-only .voice-mode-switch,
+html.jarvis-android-voice-only .mobile-scrim,
+body.jarvis-android-voice-only .sidebar,
+body.jarvis-android-voice-only .mobile-topbar,
+body.jarvis-android-voice-only .topbar,
+body.jarvis-android-voice-only .main-footer,
+body.jarvis-android-voice-only .voice-mode-switch,
+body.jarvis-android-voice-only .mobile-scrim {
+  display: none !important;
+}
+html.jarvis-android-voice-only .app-shell,
+body.jarvis-android-voice-only .app-shell {
+  display: block !important;
+  min-height: 100vh !important;
+}
+html.jarvis-android-voice-only .main-content,
+body.jarvis-android-voice-only .main-content {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+html.jarvis-android-voice-only .view-panel:not(#view-assistant),
+body.jarvis-android-voice-only .view-panel:not(#view-assistant) {
+  display: none !important;
+}
+html.jarvis-android-voice-only #view-assistant,
+body.jarvis-android-voice-only #view-assistant {
+  display: block !important;
+  min-height: 100vh !important;
+}
+html.jarvis-android-voice-only,
+body.jarvis-android-voice-only {
+  margin: 0 !important;
+  overflow-x: hidden !important;
+}
