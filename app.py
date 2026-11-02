@@ -2568,20 +2568,44 @@ def claim_device_pairing():
         device_id = secrets.token_urlsafe(18)
         device_token = secrets.token_urlsafe(32)
         token_hash = _device_secret_hash("device-token", device_token)
-        get_db().execute(
+        # Enforce the one-device-per-slot rule in the same atomic write
+        # that creates the device. The earlier SELECT is only a friendly
+        # pre-check; it cannot protect against two simultaneous claims.
+        inserted = get_db().execute(
             """
             INSERT INTO jarvis_devices (
                 device_id, owner_id, device_name, platform, token_hash,
                 created_at, last_seen_at, revoked_at, session_type,
                 session_expires_at, is_owner_device
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM jarvis_devices
+                WHERE owner_id = ? AND revoked_at IS NULL
+                  AND (
+                    (? = 1 AND is_owner_device = 1)
+                    OR (
+                      ? = 0 AND is_owner_device = 0
+                      AND session_type = ?
+                      AND (session_expires_at IS NULL OR session_expires_at > ?)
+                    )
+                  )
+            )
+            RETURNING device_id
             """,
             [
                 device_id, challenge["owner_id"], device_name, platform,
                 token_hash, now, now, challenge["session_type"],
                 challenge["session_expires_at"], is_owner_device,
+                challenge["owner_id"], is_owner_device, is_owner_device,
+                challenge["session_type"], now,
             ],
-        )
+        ).fetchone()
+        if not inserted:
+            return jsonify({
+                "success": False,
+                "error": "The requested session slot was claimed by another device. Create a new approval code."
+            }), 409
         log_audit(
             "device_paired",
             target=device_id,
