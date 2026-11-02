@@ -686,6 +686,8 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIn("EXISTS", update)
         self.assertIn("revoked_at IS NULL", update)
         self.assertIn("session_expires_at > ?", update)
+        self.assertIn("expires_at > ?", update)
+        self.assertIn("claim_lease_expires_at > ?", update)
 
     def test_agent_claim_returns_no_command_if_device_is_revoked_during_claim(self):
         def execute(sql, params=None):
