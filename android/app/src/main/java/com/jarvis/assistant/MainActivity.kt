@@ -503,27 +503,15 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
 (function () {
   function showVoiceAccessOnly() {
     try {
+      document.documentElement.classList.add('jarvis-android-voice-only');
+      document.body.classList.add('jarvis-android-voice-only');
+
       if (typeof window.jarvisShowView === 'function') {
         window.jarvisShowView('assistant');
       } else {
         document.querySelectorAll('.view-panel').forEach(function (panel) {
           panel.classList.toggle('active', panel.id === 'view-assistant');
         });
-      }
-
-      var style = document.getElementById('jarvis-android-voice-only');
-      if (!style) {
-        style = document.createElement('style');
-        style.id = 'jarvis-android-voice-only';
-        style.textContent = [
-          '.sidebar, .mobile-topbar, .topbar, .main-footer, .voice-mode-switch, .mobile-scrim { display:none !important; }',
-          '.app-shell { display:block !important; min-height:100vh !important; }',
-          '.main-content { width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; }',
-          '.view-panel:not(#view-assistant) { display:none !important; }',
-          '#view-assistant { display:block !important; min-height:100vh !important; }',
-          'body { margin:0 !important; overflow-x:hidden !important; }'
-        ].join('');
-        document.head.appendChild(style);
       }
 
       document.querySelectorAll('.view-panel').forEach(function (panel) {
