@@ -222,11 +222,13 @@ class DevicePairingRouteTests(unittest.TestCase):
                 result.fetchone.return_value = {"attempts": 1}
             elif "DELETE FROM jarvis_device_pairings" in sql:
                 result.fetchone.return_value = {
-                "owner_id": "test-owner-id",
-                "session_type": "permanent",
-                "session_expires_at": None,
-                "target_platform": "windows",
-            }
+                    "owner_id": "test-owner-id",
+                    "session_type": "permanent",
+                    "session_expires_at": None,
+                    "target_platform": "windows",
+                }
+            elif "INSERT INTO jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
             else:
                 result.fetchone.return_value = None
             result.fetchall.return_value = []
