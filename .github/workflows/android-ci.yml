@@ -57,7 +57,7 @@ jobs:
         working-directory: android
         run: |
           gradle --no-daemon \
-            -PjarvisBaseUrl="${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}" \
+            -PjarvisBaseUrl="${{ inputs.jarvis_base_url || 'https://jarvis-assistant-f5tw.onrender.com' }}" \
             :app:testDebugUnitTest :app:assembleDebug
 
       - name: Upload debug APK artifact
