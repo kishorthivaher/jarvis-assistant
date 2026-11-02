@@ -2156,7 +2156,7 @@ def run_chat_orchestrator(user_message, session_id):
 
 
 # =========================================================
-# UNIVERSAL DEVICE PAIRING (NO REMOTE COMMAND EXECUTION)
+# UNIVERSAL DEVICE PAIRING AND OPTIONAL COMMAND RELAY (DISABLED BY DEFAULT)
 # =========================================================
 
 def _device_secret_hash(purpose, value):
