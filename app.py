@@ -2950,6 +2950,30 @@ def claim_device_command():
     if not candidate:
         return jsonify({"success": True, "command": None}), 200
 
+    # The Android agent deliberately implements only read-only status and app
+    # listing. Enforce that boundary server-side as well as in the APK so a
+    # stale or manually inserted queued command cannot widen Android authority.
+    if device["platform"] == "android" and candidate["action"] not in {
+        "device.status", "apps.list"
+    }:
+        db.execute(
+            """
+            UPDATE jarvis_device_commands
+            SET status = 'cancelled', completed_at = ?,
+                result_code = 'unsupported_android_operation',
+                result_summary = 'Operation is not supported by the Android agent.'
+            WHERE command_id = ? AND device_id = ? AND status = 'queued'
+            """,
+            [now, candidate["command_id"], device["device_id"]],
+        )
+        log_audit(
+            "device_command_blocked",
+            target=device["device_id"],
+            status="unsupported_android_operation",
+            details={"command_id": candidate["command_id"], "action": candidate["action"]},
+        )
+        return jsonify({"success": True, "command": None}), 200
+
     grant = db.execute(
         """
         SELECT enabled FROM jarvis_device_permissions
