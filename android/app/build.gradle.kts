@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,12 +19,12 @@ android {
         .get()
         .trimEnd('/')
     val parsedJarvisBaseUrl = runCatching {
-        java.net.URI(jarvisBaseUrl)
+        URI(jarvisBaseUrl)
     }.getOrNull()
     val configuredHost = parsedJarvisBaseUrl?.host?.lowercase()
     val configuredPort = parsedJarvisBaseUrl?.port ?: -1
     val validDnsHost = configuredHost != null && Regex(
-        "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$"
+        "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:[.](?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$"
     ).matches(configuredHost)
     val validAuthority = parsedJarvisBaseUrl != null &&
         parsedJarvisBaseUrl.rawAuthority.equals(
