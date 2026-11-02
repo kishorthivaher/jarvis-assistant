@@ -41,22 +41,81 @@ jobs:
           path: release-assets/JARVIS-Android.apk
           retention-days: 30
   windows:
-    name: Package Windows companion
-    runs-on: ubuntu-latest
+    name: Build Windows EXE and installer
+    runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-      - name: Create Windows package
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Windows agent dependencies and packager
+        shell: pwsh
         run: |
-          mkdir -p release-assets/JARVIS-Windows
-          cp agents/windows/jarvis_agent.py agents/windows/executor.py agents/windows/requirements.txt agents/windows/README.md release-assets/JARVIS-Windows/
-          cd release-assets
-          zip -r JARVIS-Windows.zip JARVIS-Windows
-      - name: Upload Windows build artifact
+          python -m pip install --upgrade pip
+          python -m pip install -r agents/windows/requirements.txt pyinstaller
+      - name: Build standalone Windows agent
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --console --name JARVIS-Agent --collect-all keyring --collect-all win32ctypes --hidden-import keyring.backends.Windows.WinVaultKeyring --hidden-import win32timezone agents/windows/jarvis_agent.py
+          New-Item -ItemType Directory -Force release-assets/JARVIS-Windows | Out-Null
+          Copy-Item dist/JARVIS-Agent.exe release-assets/JARVIS-Windows/JARVIS-Agent.exe
+          Copy-Item agents/windows/README.md release-assets/JARVIS-Windows/README.txt
+          @'
+          @echo off
+          set "JARVIS_BASE_URL=https://jarvis-assistant-f5tw.onrender.com"
+          "%~dp0JARVIS-Agent.exe" --pair
+          pause
+          '@ | Set-Content -Encoding ASCII release-assets/JARVIS-Windows/Pair-JARVIS-PC.bat
+          @'
+          @echo off
+          set "JARVIS_BASE_URL=https://jarvis-assistant-f5tw.onrender.com"
+          "%~dp0JARVIS-Agent.exe"
+          '@ | Set-Content -Encoding ASCII release-assets/JARVIS-Windows/Start-JARVIS-Agent.bat
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          @'
+          [Setup]
+          AppId={{D4C11A57-4D5E-4B55-9A6D-1E7C6A4F9021}
+          AppName=JARVIS Windows Agent
+          AppVersion=1.0.0
+          AppPublisher=JARVIS
+          DefaultDirName={autopf}\JARVIS Windows Agent
+          DefaultGroupName=JARVIS
+          OutputDir=release-assets
+          OutputBaseFilename=JARVIS-Windows-Setup
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesInstallIn64BitMode=x64
+          UninstallDisplayIcon={app}\JARVIS-Agent.exe
+          [Files]
+          Source: "release-assets\JARVIS-Windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          [Icons]
+          Name: "{group}\Pair JARVIS PC"; Filename: "{app}\Pair-JARVIS-PC.bat"
+          Name: "{group}\Start JARVIS Agent"; Filename: "{app}\Start-JARVIS-Agent.bat"
+          Name: "{commondesktop}\JARVIS Agent"; Filename: "{app}\Start-JARVIS-Agent.bat"
+          [Run]
+          Filename: "{app}\README.txt"; Description: "View setup instructions"; Flags: postinstall shellexec skipifsilent
+          '@ | Set-Content -Encoding ASCII setup.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+      - name: Create Windows ZIP package
+        shell: pwsh
+        run: Compress-Archive -Path release-assets/JARVIS-Windows/* -DestinationPath release-assets/JARVIS-Windows.zip -Force
+      - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: jarvis-windows-package
-          path: release-assets/JARVIS-Windows.zip
+          name: jarvis-windows-installer
+          path: |
+            release-assets/JARVIS-Windows-Setup.exe
+            release-assets/JARVIS-Windows/JARVIS-Agent.exe
+            release-assets/JARVIS-Windows.zip
           retention-days: 30
   publish:
     name: Publish official downloads
@@ -68,10 +127,10 @@ jobs:
         with:
           name: jarvis-android-apk
           path: release-assets
-      - name: Download Windows artifact
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
-          name: jarvis-windows-package
+          name: jarvis-windows-installer
           path: release-assets
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
@@ -82,4 +141,6 @@ jobs:
           make_latest: true
           files: |
             release-assets/JARVIS-Android.apk
+            release-assets/JARVIS-Windows-Setup.exe
+            release-assets/JARVIS-Windows/JARVIS-Agent.exe
             release-assets/JARVIS-Windows.zip
