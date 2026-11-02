@@ -649,7 +649,7 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'devices'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);

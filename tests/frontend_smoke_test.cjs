@@ -380,3 +380,8 @@ test('stop speaking recovers the voice button if recognition.stop throws', () =>
   assert.equal(harness.elements.voice.textContent, '🎙 Voice');
   assert.equal(harness.elements.voice.classes.has('listening'), false);
 });
+
+
+test('Devices is an allowed dashboard view', () => {
+  assert.match(source, /const allowed = \[[^\]]*['"]devices['"]/);
+});
