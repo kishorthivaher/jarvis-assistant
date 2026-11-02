@@ -659,6 +659,46 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIn("FROM jarvis_device_permissions", claim)
         self.assertIn("enabled = 1", claim)
 
+    def test_android_agent_cannot_claim_operations_outside_read_only_allowlist(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT command_id, action, arguments_json, expires_at" in sql:
+                result.fetchone.return_value = {
+                    "command_id": "cmd-android-launch",
+                    "action": "apps.launch",
+                    "arguments_json": '{"app_id":"notepad"}',
+                    "expires_at": 9999999999,
+                }
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_executor_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "android-test", "owner_id": "test-owner-id", "platform": "android"
+            }),
+        ):
+            response = self.client.post(
+                "/api/device-agent/commands/claim",
+                headers={"Authorization": "Bearer android-device-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.get_json()["command"])
+        self.assertTrue(any(
+            "unsupported_android_operation" in sql
+            for sql, _ in self.db_calls
+        ))
+        self.assertFalse(any(
+            "SET status = 'claimed'" in sql
+            for sql, _ in self.db_calls
+        ))
+
     def test_agent_ack_rechecks_device_revocation_atomically(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
