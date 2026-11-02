@@ -3062,9 +3062,14 @@ def claim_device_command():
         UPDATE jarvis_device_commands
         SET status = 'claimed', claimed_at = ?, claim_lease_expires_at = ?
         WHERE command_id = ? AND device_id = ? AND status = 'queued' AND expires_at > ?
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE device_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
         RETURNING command_id
         """,
-        [now, now + 90, candidate["command_id"], device["device_id"], now],
+        [now, now + 90, candidate["command_id"], device["device_id"], now, device["device_id"], now],
     ).fetchone()
     if not claimed:
         return jsonify({"success": True, "command": None}), 200
@@ -3123,9 +3128,14 @@ def acknowledge_device_command(command_id):
         SET status = ?, completed_at = ?, result_code = ?, result_summary = ?
         WHERE command_id = ? AND device_id = ? AND status = 'claimed'
           AND expires_at > ? AND claim_lease_expires_at > ?
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE device_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
         RETURNING command_id, action
         """,
-        [status, now, result_code, result_summary, command_id, device["device_id"], now, now],
+        [status, now, result_code, result_summary, command_id, device["device_id"], now, now, device["device_id"], now],
     ).fetchone()
     if not updated:
         return jsonify({"success": False, "error": "Command is not claimable for acknowledgement."}), 409
