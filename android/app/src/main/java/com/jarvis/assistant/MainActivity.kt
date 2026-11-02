@@ -176,13 +176,18 @@ class MainActivity : ComponentActivity() {
                                                         sourceOrigin.toString()
                                                     )
                                                 ) {
-                                                    val payload = runCatching {
-                                                        org.json.JSONObject(message.data)
-                                                    }.getOrNull()
-                                                    if (payload?.optString("type") == "voice_command") {
-                                                        bridge.handleVoiceCommand(
-                                                            payload.optString("command")
-                                                        )
+                                                    val messageData = message.data
+                                                    if (messageData.length in 1..1024) {
+                                                        val payload = runCatching {
+                                                            org.json.JSONObject(messageData)
+                                                        }.getOrNull()
+                                                        val command = payload?.optString("command").orEmpty()
+                                                        if (
+                                                            payload?.optString("type") == "voice_command" &&
+                                                            command.length in 1..500
+                                                        ) {
+                                                            bridge.handleVoiceCommand(command)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -531,9 +536,13 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
     window.fetch = function(input, init) {
       try {
         var url = typeof input === 'string' ? input : (input && input.url) || '';
-        if (url.indexOf('/chat') !== -1 && init && typeof init.body === 'string') {
+        var requestUrl = new URL(url, window.location.href);
+        if (requestUrl.origin === window.location.origin &&
+            requestUrl.pathname === '/chat' &&
+            init && typeof init.body === 'string') {
           var payload = JSON.parse(init.body);
-          if (payload && typeof payload.message === 'string') {
+          if (payload && typeof payload.message === 'string' &&
+              payload.message.length > 0 && payload.message.length <= 500) {
             window.JarvisAndroid.postMessage(JSON.stringify({
               type: 'voice_command',
               command: payload.message
