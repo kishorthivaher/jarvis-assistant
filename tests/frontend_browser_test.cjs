@@ -256,6 +256,15 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', event => {
+      window.__cspViolations.push({
+        directive: event.violatedDirective,
+        blockedURI: event.blockedURI
+      });
+    });
+  });
 
   await page.goto(`${backendUrl}/login`);
   await page.locator('#loginPin').fill('123456');
@@ -283,6 +292,12 @@ test('Flask + Chromium completes real login, chat, history, and logout flow', as
   await page.waitForURL(`${backendUrl}/login`);
 
   assert.deepEqual(pageErrors, []);
+  const cspViolations = await page.evaluate(() => window.__cspViolations);
+  assert.deepEqual(
+    cspViolations,
+    [],
+    'Login, dashboard, chat, history, and logout should not violate Report-Only CSP'
+  );
   await page.close();
 });
 
