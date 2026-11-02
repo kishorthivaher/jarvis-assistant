@@ -2983,9 +2983,16 @@ def claim_device_command():
               WHERE device_id = ? AND revoked_at IS NULL
                 AND (session_expires_at IS NULL OR session_expires_at > ?)
           )
+          AND EXISTS (
+              SELECT 1 FROM jarvis_device_permissions
+              WHERE device_id = ? AND action = ? AND enabled = 1
+          )
         RETURNING command_id
         """,
-        [now, now + 90, candidate["command_id"], device["device_id"], now, device["device_id"], now],
+        [
+            now, now + 90, candidate["command_id"], device["device_id"], now,
+            device["device_id"], now, device["device_id"], candidate["action"],
+        ],
     ).fetchone()
     if not claimed:
         return jsonify({"success": True, "command": None}), 200
