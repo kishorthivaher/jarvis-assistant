@@ -796,14 +796,16 @@ def is_server_session_valid(token):
         now = unix_time()
         row = get_db().execute(
             """
-            UPDATE jarvis_sessions
+            UPDATE jarvis_sessions AS sessions
             SET last_activity = ?, expires_at = ?
-            WHERE token_hash = ?
-              AND revoked_at IS NULL
-              AND expires_at > ?
-              AND COALESCE(last_activity, created_at) > ?
-              AND auth_epoch = (
-                  SELECT auth_epoch FROM jarvis_security WHERE id = 1
+            WHERE sessions.token_hash = ?
+              AND sessions.revoked_at IS NULL
+              AND sessions.expires_at > ?
+              AND COALESCE(sessions.last_activity, sessions.created_at) > ?
+              AND sessions.auth_epoch = (
+                  SELECT auth_epoch FROM jarvis_security AS security
+                  WHERE security.id = 1
+                    AND sessions.auth_epoch = security.auth_epoch
               )
             RETURNING token_hash
             """,
