@@ -149,6 +149,8 @@ class MainActivity : ComponentActivity() {
                                         activeWebView = this
                                         setBackgroundColor(AndroidColor.rgb(7, 17, 31))
                                         settings.javaScriptEnabled = true
+                                        // Keep Chromium Safe Browsing enabled for all WebView navigations.
+                                        settings.safeBrowsingEnabled = true
                                         settings.domStorageEnabled = true
                                         settings.databaseEnabled = true
                                         settings.mediaPlaybackRequiresUserGesture = false
@@ -158,6 +160,8 @@ class MainActivity : ComponentActivity() {
                                         settings.loadsImagesAutomatically = true
                                         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                         CookieManager.getInstance().setAcceptCookie(true)
+                                        // JARVIS does not need cross-site cookies; block third-party cookie access.
+                                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                                         val bridge = JarvisAndroidActionBridge(this@MainActivity)
                                         actionBridge = bridge
                                         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
