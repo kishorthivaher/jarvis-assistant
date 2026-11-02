@@ -224,6 +224,15 @@ test('Chromium restores only user and assistant conversation history', async () 
 
 test('Flask + Chromium rejects invalid PIN and protects private routes', async () => {
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', event => {
+      window.__cspViolations.push({
+        directive: event.violatedDirective,
+        blockedURI: event.blockedURI
+      });
+    });
+  });
   await page.goto(`${backendUrl}/login`);
 
   await page.locator('#loginPin').fill('123');
@@ -238,6 +247,8 @@ test('Flask + Chromium rejects invalid PIN and protects private routes', async (
 
   await page.goto(`${backendUrl}/usage`);
   await page.waitForURL(`${backendUrl}/login`);
+  const violations = await page.evaluate(() => window.__cspViolations);
+  assert.deepEqual(violations, [], 'Login page should not violate its Report-Only CSP');
   await page.close();
 });
 
