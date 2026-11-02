@@ -83,6 +83,12 @@ def apply_security_headers(response):
     response.headers.setdefault(
         "Permissions-Policy", "microphone=(self), camera=(), geolocation=()"
     )
+    # Render terminates public HTTPS at its edge. Emit HSTS only in that
+    # deployment environment; avoid pinning local HTTP development to HTTPS.
+    if env_flag("RENDER", default=False):
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000"
+        )
 
     if request.endpoint in {
         "index", "login_page", "auth_status", "auth_login",
