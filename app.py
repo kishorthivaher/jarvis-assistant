@@ -2339,7 +2339,9 @@ def _same_origin_device_request():
         return False
     origin = request.headers.get("Origin")
     if not origin:
-        return True
+        # Browser state-changing requests must prove same-origin via Fetch Metadata
+        # when the Origin header is omitted. Unknown/legacy contexts fail closed.
+        return fetch_site == "same-origin"
     try:
         parsed = urlsplit(origin)
     except ValueError:
@@ -2601,7 +2603,7 @@ def claim_device_pairing():
         print("JARVIS device pairing rate limit error:", type(error).__name__)
         return jsonify({"success": False, "error": "Pairing temporarily unavailable."}), 503
 
-    if not rate or int(rate["attempts"]) > 10:
+    if not rate or int(rate["attempts"]) > 5:
         return jsonify({"success": False, "error": "Too many pairing attempts. Try again later."}), 429
 
     code_hash = _device_secret_hash("device-pairing", code)
