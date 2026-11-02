@@ -86,6 +86,16 @@ def apply_security_headers(response):
     response.headers.setdefault(
         "Permissions-Policy", "microphone=(self), camera=(), geolocation=()"
     )
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "form-action 'self'; script-src 'self'; "
+        "style-src 'self' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: blob:; media-src 'self' blob:; "
+        "connect-src 'self'; worker-src 'self' blob:"
+    )
     if env_flag("RENDER", default=False):
         # Render terminates TLS at its edge; enforce HTTPS in future browser visits.
         response.headers.setdefault(
@@ -901,135 +911,34 @@ LOGIN_PAGE = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JARVIS Secure Login</title>
-<style>
-* { box-sizing: border-box; }
-body {
-    margin: 0; min-height: 100vh; display: flex;
-    justify-content: center; align-items: center;
-    background: #070b16; color: #eaf5ff;
-    font-family: Arial, sans-serif;
-}
-.container {
-    width: 92%; max-width: 390px; padding: 30px;
-    border: 1px solid #174b68; border-radius: 18px;
-    background: #101a2b; box-shadow: 0 0 35px #006b9c35;
-}
-h1 { text-align: center; color: #36caff; letter-spacing: 5px; }
-.subtitle { text-align: center; color: #9bb4c8; margin-bottom: 28px; }
-input {
-    width: 100%; padding: 14px; margin: 9px 0;
-    border: 1px solid #31516a; border-radius: 9px;
-    outline: none; background: #07111f; color: white;
-    font-size: 17px; text-align: center; letter-spacing: 5px;
-}
-button {
-    width: 100%; padding: 13px; margin-top: 12px;
-    border: none; border-radius: 9px; background: #08a9e8;
-    color: white; font-size: 16px; font-weight: bold; cursor: pointer;
-}
-button:hover { background: #008ac5; }
-.secondary { background: #253b52; }
-.link { display: block; text-align: center; color: #42caff; margin-top: 18px; cursor: pointer; }
-.hidden { display: none; }
-#status {
-    min-height: 24px; text-align: center; color: #ffc66d;
-    margin-top: 15px; font-size: 14px; line-height: 1.5;
-}
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 </head>
 <body>
 <div class="container">
     <h1>JARVIS</h1>
     <p class="subtitle">SECURE ACCESS SYSTEM</p>
     <div id="loginBox">
-        <h3 style="text-align:center">Enter Your PIN</h3>
+        <h3 class="login-title">Enter Your PIN</h3>
         <input id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="6-Digit PIN" autocomplete="current-password">
-        <button onclick="login()">UNLOCK JARVIS</button>
-        <span class="link" onclick="showForgot()">Forgot PIN?</span>
+        <button type="button" data-action="login">UNLOCK JARVIS</button>
+        <button type="button" class="link" data-action="forgot">Forgot PIN?</button>
     </div>
     <div id="forgotBox" class="hidden">
-        <h3 style="text-align:center">Reset PIN</h3>
-        <p style="color:#9bb4c8;text-align:center">Request a recovery OTP through your recovery email.</p>
-        <button onclick="sendOtp()">SEND OTP TO EMAIL</button>
+        <h3 class="login-title">Reset PIN</h3>
+        <p class="recovery-note">Request a recovery OTP through your recovery email.</p>
+        <button type="button" data-action="send-otp">SEND OTP TO EMAIL</button>
         <input id="otp" inputmode="numeric" maxlength="6" placeholder="Enter OTP">
-        <button onclick="verifyOtp()">VERIFY OTP</button>
+        <button type="button" data-action="verify-otp">VERIFY OTP</button>
         <div id="resetBox" class="hidden">
             <input id="newPin" type="password" inputmode="numeric" maxlength="6" placeholder="New 6-Digit PIN" autocomplete="new-password">
             <input id="confirmPin" type="password" inputmode="numeric" maxlength="6" placeholder="Confirm New PIN" autocomplete="new-password">
-            <button onclick="resetPin()">SAVE NEW PIN</button>
+            <button type="button" data-action="reset-pin">SAVE NEW PIN</button>
         </div>
-        <span class="link" onclick="showLogin()">Back to Login</span>
+        <button type="button" class="link" data-action="show-login">Back to Login</button>
     </div>
     <div id="status"></div>
 </div>
-<script>
-const statusBox = document.getElementById("status");
-function showMessage(message) { statusBox.textContent = message; }
-function showForgot() {
-    document.getElementById("loginBox").classList.add("hidden");
-    document.getElementById("forgotBox").classList.remove("hidden");
-    showMessage("");
-}
-function showLogin() {
-    document.getElementById("forgotBox").classList.add("hidden");
-    document.getElementById("loginBox").classList.remove("hidden");
-    document.getElementById("resetBox").classList.add("hidden");
-    showMessage("");
-}
-async function postData(url, data = {}) {
-    const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data)
-    });
-    return await response.json();
-}
-async function login() {
-    const pin = document.getElementById("loginPin").value;
-    if (!/^[0-9]{6}$/.test(pin)) { showMessage("Enter a valid 6-digit PIN."); return; }
-    try {
-        const result = await postData("/auth/login", {pin});
-        if (result.success) { window.location.href = "/"; return; }
-        showMessage(result.message || "Incorrect PIN.");
-    } catch (error) { showMessage("Connection problem. Please try again."); }
-}
-async function sendOtp() {
-    try {
-        const result = await postData("/auth/forgot");
-        showMessage(result.message || "Request processed.");
-    } catch (error) { showMessage("Could not send OTP. Please try again."); }
-}
-async function verifyOtp() {
-    const otp = document.getElementById("otp").value;
-    if (!/^[0-9]{6}$/.test(otp)) { showMessage("Enter the 6-digit OTP."); return; }
-    try {
-        const result = await postData("/auth/verify-otp", {otp});
-        if (result.success) {
-            document.getElementById("resetBox").classList.remove("hidden");
-            showMessage("OTP verified. Enter your new PIN.");
-        } else { showMessage(result.message || "Invalid or expired OTP."); }
-    } catch (error) { showMessage("Verification failed. Try again."); }
-}
-async function resetPin() {
-    const pin = document.getElementById("newPin").value;
-    const confirm = document.getElementById("confirmPin").value;
-    if (!/^[0-9]{6}$/.test(pin)) { showMessage("New PIN must contain exactly 6 digits."); return; }
-    if (pin !== confirm) { showMessage("PINs do not match."); return; }
-    try {
-        const result = await postData("/auth/reset-pin", {pin});
-        if (result.success) {
-            document.getElementById("loginPin").value = "";
-            document.getElementById("newPin").value = "";
-            document.getElementById("confirmPin").value = "";
-            showLogin();
-            showMessage("PIN updated successfully. Please log in.");
-        } else { showMessage(result.message || "PIN reset failed."); }
-    } catch (error) { showMessage("Could not reset PIN. Try again."); }
-}
-document.getElementById("loginPin").addEventListener("keydown", function(event) {
-    if (event.key === "Enter") login();
-});
-</script>
+<script src="{{ url_for('static', filename='js/login.js') }}" defer></script>
 </body>
 </html>
 """
