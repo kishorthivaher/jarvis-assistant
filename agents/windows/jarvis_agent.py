@@ -125,6 +125,7 @@ def poll_and_execute_one(session, base_url, permissions):
         base_url + "/api/device-agent/commands/claim",
         json={},
         timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
     )
     if response.status_code == 503:
         print("Remote command relay is disabled on the JARVIS server.")
@@ -183,6 +184,7 @@ def poll_and_execute_one(session, base_url, permissions):
             "result_summary": result_code[:500],
         },
         timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
     )
     if ack.status_code == 401:
         raise RuntimeError("Device access was revoked before command acknowledgement.")
