@@ -487,6 +487,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activeWebView?.onResume()
+        activeWebView?.resumeTimers()
         val pausedAt = pausedAtElapsedRealtime
         pausedAtElapsedRealtime = null
         if (pausedAt != null && SystemClock.elapsedRealtime() - pausedAt >= 60L * 60L * 1000L) {
@@ -531,6 +533,12 @@ class MainActivity : ComponentActivity() {
         pausedAtElapsedRealtime = SystemClock.elapsedRealtime()
         agentLoop?.cancel()
         agentLoop = null
+        pendingWebPermissionRequest?.let { pending ->
+            runCatching { pending.deny() }
+        }
+        pendingWebPermissionRequest = null
+        activeWebView?.onPause()
+        activeWebView?.pauseTimers()
         super.onPause()
     }
 
