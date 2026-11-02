@@ -34,6 +34,7 @@ jobs:
       - name: Check frontend JavaScript syntax
         run: |
           node --check static/js/jarvis.js
+          node --check static/js/login.js
 
       - name: Check device-control JavaScript syntax
         run: |
