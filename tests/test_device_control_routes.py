@@ -656,6 +656,8 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIn("EXISTS", claim)
         self.assertIn("revoked_at IS NULL", claim)
         self.assertIn("session_expires_at > ?", claim)
+        self.assertIn("FROM jarvis_device_permissions", claim)
+        self.assertIn("enabled = 1", claim)
 
     def test_agent_ack_rechecks_device_revocation_atomically(self):
         def execute(sql, params=None):
