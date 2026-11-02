@@ -30,6 +30,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -77,6 +79,35 @@ internal object JarvisOriginPolicy {
         } catch (_: java.net.URISyntaxException) {
             false
         }
+    }
+
+    fun originRule(baseUrl: String): String? {
+        return try {
+            val uri = java.net.URI(baseUrl)
+            if (!uri.isAbsolute || uri.host.isNullOrBlank() || uri.userInfo != null) return null
+            val scheme = uri.scheme.lowercase()
+            if (scheme != "https" && scheme != "http") return null
+            val port = when {
+                uri.port < 0 -> ""
+                scheme == "https" && uri.port == 443 -> ""
+                scheme == "http" && uri.port == 80 -> ""
+                else -> ":${uri.port}"
+            }
+            "$scheme://${uri.host.lowercase()}$port"
+        } catch (_: java.net.URISyntaxException) {
+            null
+        }
+    }
+
+    fun allowsWebPermission(
+        baseUrl: String,
+        candidateOrigin: String?,
+        requestedResources: Set<String>,
+        audioCaptureResource: String
+    ): Boolean {
+        return isTrusted(baseUrl, candidateOrigin) &&
+            requestedResources.isNotEmpty() &&
+            requestedResources.all { it == audioCaptureResource }
     }
 }
 
@@ -158,12 +189,35 @@ class MainActivity : ComponentActivity() {
                                         CookieManager.getInstance().setAcceptCookie(true)
                                         val bridge = JarvisAndroidActionBridge(this@MainActivity)
                                         actionBridge = bridge
-                                        addJavascriptInterface(bridge, "JarvisAndroid")
+                                        val trustedOriginRule = JarvisOriginPolicy.originRule(JARVIS_BASE_URL)
+                                        if (trustedOriginRule != null &&
+                                            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                                        ) {
+                                            WebViewCompat.addWebMessageListener(
+                                                this,
+                                                "JarvisAndroid",
+                                                setOf(trustedOriginRule)
+                                            ) { _, message, sourceOrigin, isMainFrame, _ ->
+                                                val command = message.data
+                                                if (isMainFrame &&
+                                                    command != null &&
+                                                    JarvisOriginPolicy.isTrusted(
+                                                        JARVIS_BASE_URL,
+                                                        sourceOrigin.toString()
+                                                    )
+                                                ) {
+                                                    bridge.handleVoiceCommand(command)
+                                                }
+                                            }
+                                        }
 
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onPermissionRequest(request: PermissionRequest) {
                                                 runOnUiThread {
-                                                    val wantsAudio = request.resources.contains(
+                                                    val trustedAudioRequest = JarvisOriginPolicy.allowsWebPermission(
+                                                        JARVIS_BASE_URL,
+                                                        request.origin.toString(),
+                                                        request.resources.toSet(),
                                                         PermissionRequest.RESOURCE_AUDIO_CAPTURE
                                                     )
                                                     val hasMicPermission =
@@ -172,7 +226,7 @@ class MainActivity : ComponentActivity() {
                                                             Manifest.permission.RECORD_AUDIO
                                                         ) == PackageManager.PERMISSION_GRANTED
 
-                                                    if (wantsAudio && hasMicPermission) {
+                                                    if (trustedAudioRequest && hasMicPermission) {
                                                         request.grant(
                                                             arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                                                         )
@@ -513,7 +567,7 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
         if (url.indexOf('/chat') !== -1 && init && typeof init.body === 'string') {
           var payload = JSON.parse(init.body);
           if (payload && typeof payload.message === 'string') {
-            window.JarvisAndroid.handleVoiceCommand(payload.message);
+            window.JarvisAndroid.postMessage(payload.message);
           }
         }
       } catch (error) { console.debug('JARVIS native action bridge skipped', error); }
