@@ -22,14 +22,22 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = new URL(
-    event.notification.data && event.notification.data.url || '/',
-    self.location.origin
-  ).href;
+  let target = self.location.origin + '/';
+  try {
+    const candidate = new URL(
+      event.notification.data && event.notification.data.url || '/',
+      self.location.origin
+    );
+    if (candidate.origin === self.location.origin) target = candidate.href;
+  } catch (_) {
+    // Invalid notification destinations fail closed to the JARVIS home page.
+  }
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     for (const client of clients) {
-      if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+      let clientOrigin = '';
+      try { clientOrigin = new URL(client.url).origin; } catch (_) {}
+      if (clientOrigin === self.location.origin && 'focus' in client) {
         await client.focus();
         return;
       }
