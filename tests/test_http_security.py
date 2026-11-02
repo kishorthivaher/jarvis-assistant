@@ -135,6 +135,11 @@ class HttpSecurityTests(unittest.TestCase):
             activity_source = activity_file.read()
 
         self.assertIn("settings.safeBrowsingEnabled = true", activity_source)
+        self.assertIn("pendingWebPermissionRequest !== request", activity_source)
+        self.assertIn("onRelease = { view ->", activity_source)
+        self.assertIn('WebViewCompat.removeWebMessageListener(view, "JarvisAndroid")', activity_source)
+        self.assertIn("view.stopLoading()", activity_source)
+        self.assertIn("view.destroy()", activity_source)
         self.assertIn(
             "CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)",
             activity_source,
