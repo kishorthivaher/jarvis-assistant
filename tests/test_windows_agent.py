@@ -42,6 +42,7 @@ class WindowsAgentCommandTests(unittest.TestCase):
             jarvis_agent.poll_and_execute_one(session, "https://jarvis.example", {})
         execute.assert_not_called()
         self.assertEqual(session.post.call_count, 1)
+        self.assertIs(session.post.call_args.kwargs["allow_redirects"], False)
 
     def test_command_requires_server_execution_enabled(self):
         session = MagicMock()
@@ -119,6 +120,8 @@ class WindowsAgentCommandTests(unittest.TestCase):
         execute.assert_called_once_with("apps.launch", {"app_id": "notepad"})
         self.assertEqual(session.post.call_count, 2)
         self.assertEqual(session.post.call_args_list[1].kwargs["json"]["status"], "completed")
+        self.assertIs(session.post.call_args_list[0].kwargs["allow_redirects"], False)
+        self.assertIs(session.post.call_args_list[1].kwargs["allow_redirects"], False)
 
     def test_malformed_command_id_is_never_executed_or_acknowledged(self):
         session = MagicMock()
