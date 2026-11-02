@@ -2847,9 +2847,21 @@ def approve_device_command(device_id, command_id):
         UPDATE jarvis_device_commands
         SET status = 'queued', approved_at = ?
         WHERE command_id = ? AND device_id = ? AND status = 'pending_approval' AND expires_at > ?
+          AND EXISTS (
+              SELECT 1 FROM jarvis_device_permissions
+              WHERE device_id = ? AND action = ? AND enabled = 1
+          )
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
         RETURNING command_id
         """,
-        [now, command_id, device_id, now],
+        [
+            now, command_id, device_id, now, device_id, command["action"],
+            device_id, _device_owner_id(), now,
+        ],
     ).fetchone()
     if not approved:
         return jsonify({"success": False, "error": "Command approval raced with expiry or cancellation."}), 409
