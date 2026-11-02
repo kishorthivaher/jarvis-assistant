@@ -11,6 +11,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -158,7 +160,33 @@ class MainActivity : ComponentActivity() {
                                         CookieManager.getInstance().setAcceptCookie(true)
                                         val bridge = JarvisAndroidActionBridge(this@MainActivity)
                                         actionBridge = bridge
-                                        addJavascriptInterface(bridge, "JarvisAndroid")
+                                        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                                            val trustedOriginRule = java.net.URI(JARVIS_BASE_URL).let { uri ->
+                                                "${uri.scheme}://${uri.rawAuthority}"
+                                            }
+                                            WebViewCompat.addWebMessageListener(
+                                                this,
+                                                "JarvisAndroid",
+                                                setOf(trustedOriginRule)
+                                            ) { _, message, sourceOrigin, isMainFrame, _ ->
+                                                if (
+                                                    isMainFrame &&
+                                                    JarvisOriginPolicy.isTrusted(
+                                                        JARVIS_BASE_URL,
+                                                        sourceOrigin.toString()
+                                                    )
+                                                ) {
+                                                    val payload = runCatching {
+                                                        org.json.JSONObject(message.data)
+                                                    }.getOrNull()
+                                                    if (payload?.optString("type") == "voice_command") {
+                                                        bridge.handleVoiceCommand(
+                                                            payload.optString("command")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
 
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onPermissionRequest(request: PermissionRequest) {
@@ -508,7 +536,8 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
 
   // Forward only the voice command sent to the existing /chat endpoint.
   // The native side validates the command and always asks before launching an action.
-  if (!window.__jarvisAndroidFetchHook && window.JarvisAndroid) {
+  if (!window.__jarvisAndroidFetchHook && window.JarvisAndroid &&
+      typeof window.JarvisAndroid.postMessage === 'function') {
     window.__jarvisAndroidFetchHook = true;
     var originalFetch = window.fetch.bind(window);
     window.fetch = function(input, init) {
@@ -517,7 +546,10 @@ private val VOICE_ACCESS_PAGE_SCRIPT = """
         if (url.indexOf('/chat') !== -1 && init && typeof init.body === 'string') {
           var payload = JSON.parse(init.body);
           if (payload && typeof payload.message === 'string') {
-            window.JarvisAndroid.handleVoiceCommand(payload.message);
+            window.JarvisAndroid.postMessage(JSON.stringify({
+              type: 'voice_command',
+              command: payload.message
+            }));
           }
         }
       } catch (error) { console.debug('JARVIS native action bridge skipped', error); }
