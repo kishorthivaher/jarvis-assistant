@@ -58,6 +58,29 @@ private val JARVIS_BASE_URL = BuildConfig.JARVIS_BASE_URL
 private val JARVIS_HOST = android.net.Uri.parse(JARVIS_BASE_URL).host.orEmpty()
 private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/"
 
+internal object JarvisOriginPolicy {
+    fun isTrusted(baseUrl: String, candidateUrl: String?): Boolean {
+        if (candidateUrl.isNullOrBlank()) return false
+        return try {
+            val base = java.net.URI(baseUrl)
+            val candidate = java.net.URI(candidateUrl)
+            fun effectivePort(uri: java.net.URI): Int = when {
+                uri.port >= 0 -> uri.port
+                uri.scheme.equals("https", ignoreCase = true) -> 443
+                uri.scheme.equals("http", ignoreCase = true) -> 80
+                else -> -1
+            }
+            base.isAbsolute && candidate.isAbsolute &&
+                base.userInfo == null && candidate.userInfo == null &&
+                base.scheme.equals(candidate.scheme, ignoreCase = true) &&
+                base.host != null && base.host.equals(candidate.host, ignoreCase = true) &&
+                effectivePort(base) == effectivePort(candidate)
+        } catch (_: java.net.URISyntaxException) {
+            false
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private var actionBridge: JarvisAndroidActionBridge? = null
     private lateinit var deviceAgent: JarvisAndroidDeviceAgent
@@ -166,14 +189,16 @@ class MainActivity : ComponentActivity() {
                                                 view: WebView?,
                                                 request: WebResourceRequest?
                                             ): Boolean {
-                                                val host = request?.url?.host ?: return true
-                                                return host != JARVIS_HOST
+                                                return !JarvisOriginPolicy.isTrusted(
+                                                    JARVIS_BASE_URL,
+                                                    request?.url?.toString()
+                                                )
                                             }
 
                                             override fun onPageFinished(view: WebView?, url: String?) {
                                                 super.onPageFinished(view, url)
-                                                if (url?.startsWith(JARVIS_BASE_URL) == true &&
-                                                    url.contains("/login").not()
+                                                if (JarvisOriginPolicy.isTrusted(JARVIS_BASE_URL, url) &&
+                                                    url?.contains("/login") == false
                                                 ) {
                                                     view?.evaluateJavascript(VOICE_ACCESS_PAGE_SCRIPT, null)
                                                 }
