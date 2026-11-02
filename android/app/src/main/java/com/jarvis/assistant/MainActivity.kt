@@ -274,7 +274,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     view.stopLoading()
                                     view.webChromeClient = null
-                                    view.webViewClient = null
+                                    view.webViewClient = WebViewClient()
                                     view.removeAllViews()
                                     view.destroy()
                                     actionBridge = null
