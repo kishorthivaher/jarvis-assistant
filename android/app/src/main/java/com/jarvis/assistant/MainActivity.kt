@@ -166,13 +166,17 @@ class MainActivity : ComponentActivity() {
                                                     val wantsAudio = request.resources.contains(
                                                         PermissionRequest.RESOURCE_AUDIO_CAPTURE
                                                     )
+                                                    val trustedRequestOrigin = JarvisOriginPolicy.isTrusted(
+                                                        JARVIS_BASE_URL,
+                                                        request.origin?.toString()
+                                                    )
                                                     val hasMicPermission =
                                                         ContextCompat.checkSelfPermission(
                                                             this@MainActivity,
                                                             Manifest.permission.RECORD_AUDIO
                                                         ) == PackageManager.PERMISSION_GRANTED
 
-                                                    if (wantsAudio && hasMicPermission) {
+                                                    if (wantsAudio && trustedRequestOrigin && hasMicPermission) {
                                                         request.grant(
                                                             arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                                                         )
