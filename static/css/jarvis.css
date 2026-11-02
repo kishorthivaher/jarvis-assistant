@@ -277,3 +277,10 @@ a{color:var(--accent)}
 .device-command-item button{flex-shrink:0;min-height:29px}
 .device-command-item button:disabled,.device-operation-form button:disabled{opacity:.55;cursor:wait}
 @media(max-width:560px){.device-operation-form{align-items:stretch;flex-direction:column}.device-operation-form select,.device-operation-form button{width:100%}.device-command-item{align-items:flex-start;flex-direction:column}}
+
+
+/* JARVIS command-header actions: keep account controls visible on every screen. */
+.topbar-logout{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:38px;padding:0 15px;border:1px solid #ff718b55;border-radius:11px;background:linear-gradient(135deg,#ff718b18,#4a243522);color:var(--danger);font-size:11px;font-weight:800;letter-spacing:.02em;white-space:nowrap;transition:background .2s,border-color .2s,transform .2s}
+.topbar-logout:hover{background:#ff718b20;border-color:var(--danger);transform:translateY(-1px)}
+.topbar-logout:disabled{opacity:.55;cursor:wait;transform:none}
+@media(max-width:760px){.topbar{align-items:flex-start}.topbar-right{gap:8px;flex-wrap:wrap;justify-content:flex-end}.topbar-logout{min-height:35px;padding:0 11px;font-size:10px}.top-date{display:none}}

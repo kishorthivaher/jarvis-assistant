@@ -38,7 +38,7 @@ jobs:
           gradle-version: "8.9"
       - name: Build APK
         working-directory: android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: gradle --no-daemon -PjarvisBaseUrl=https://jarvis-assistant-f5tw.onrender.com :app:testDebugUnitTest :app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
