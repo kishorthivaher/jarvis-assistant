@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
     private val permissionSummary = mutableStateOf("No device permissions synced")
     private val isOwnerMobile = mutableStateOf(false)
     private var agentLoop: Job? = null
+    private var activeWebView: WebView? = null
+    private var pausedAtElapsedRealtime: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,7 +117,6 @@ class MainActivity : ComponentActivity() {
                             ) == PackageManager.PERMISSION_GRANTED
                         )
                     }
-                    var activeWebView by remember { mutableStateOf<WebView?>(null) }
                     var showPairDialog by remember { mutableStateOf(false) }
                     var pairingCode by remember { mutableStateOf("") }
                     var showApprovalDialog by remember { mutableStateOf(false) }
@@ -147,7 +149,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize(),
                                 factory = { context ->
                                     WebView(context).apply {
-                                        activeWebView = this
+                                        this@MainActivity.activeWebView = this
                                         setBackgroundColor(AndroidColor.rgb(7, 17, 31))
                                         settings.javaScriptEnabled = true
                                         // Keep Chromium Safe Browsing enabled for all WebView navigations.
@@ -475,8 +477,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    BackHandler(enabled = activeWebView?.canGoBack() == true) {
-                        activeWebView?.goBack()
+                    BackHandler(enabled = this@MainActivity.activeWebView?.canGoBack() == true) {
+                        this@MainActivity.activeWebView?.goBack()
                     }
                 }
             }
@@ -485,6 +487,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val pausedAt = pausedAtElapsedRealtime
+        pausedAtElapsedRealtime = null
+        if (pausedAt != null && SystemClock.elapsedRealtime() - pausedAt >= 60L * 60L * 1000L) {
+            // Revalidate the server-side idle session when returning after an hour.
+            // The server redirects expired sessions to the PIN screen.
+            activeWebView?.reload()
+        }
         if (!::deviceAgent.isInitialized || agentLoop?.isActive == true) return
         agentLoop = lifecycleScope.launch {
             while (isActive) {
@@ -519,6 +528,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        pausedAtElapsedRealtime = SystemClock.elapsedRealtime()
         agentLoop?.cancel()
         agentLoop = null
         super.onPause()
@@ -536,6 +546,11 @@ class MainActivity : ComponentActivity() {
             runCatching { pending.deny() }
         }
         pendingWebPermissionRequest = null
+        activeWebView?.let { webView ->
+            runCatching { webView.stopLoading() }
+            runCatching { webView.destroy() }
+        }
+        activeWebView = null
         actionBridge = null
         super.onDestroy()
     }
