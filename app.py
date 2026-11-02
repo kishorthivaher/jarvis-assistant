@@ -86,6 +86,11 @@ def apply_security_headers(response):
     response.headers.setdefault(
         "Permissions-Policy", "microphone=(self), camera=(), geolocation=()"
     )
+    if env_flag("RENDER", default=False):
+        # Render terminates TLS at its edge; enforce HTTPS in future browser visits.
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000"
+        )
 
     if request.endpoint in {
         "index", "login_page", "auth_status", "auth_login",
