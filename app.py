@@ -23,6 +23,9 @@ from flask import (
 )
 
 from security.auth import JarvisAuth
+from device_control.permissions import (
+    supported_actions, validate_operation, requires_owner_confirmation,
+)
 from database.turso import TursoCursor, TursoConnection, get_db
 from memory.manager import JarvisMemoryManager
 from memory.preference_parser import (
@@ -83,6 +86,22 @@ def apply_security_headers(response):
     response.headers.setdefault(
         "Permissions-Policy", "microphone=(self), camera=(), geolocation=()"
     )
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "form-action 'self'; script-src 'self'; "
+        "style-src 'self' https://fonts.googleapis.com; "
+        "style-src-attr 'unsafe-inline'; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: blob:; media-src 'self' blob:; "
+        "connect-src 'self'; worker-src 'self' blob:"
+    )
+    if env_flag("RENDER", default=False):
+        # Render terminates TLS at its edge; enforce HTTPS in future browser visits.
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000"
+        )
 
     if request.endpoint in {
         "index", "login_page", "auth_status", "auth_login",
@@ -422,9 +441,35 @@ def init_db():
             revoked_at INTEGER
         )
     """)
+    # Additive session metadata migration. Existing paired devices retain permanent access
+    # until the owner explicitly changes/revokes them.
+    for table, column, definition in (
+        ("jarvis_device_pairings", "session_type", "TEXT NOT NULL DEFAULT 'permanent'"),
+        ("jarvis_device_pairings", "session_expires_at", "INTEGER"),
+        ("jarvis_device_pairings", "target_platform", "TEXT NOT NULL DEFAULT 'any'"),
+        ("jarvis_devices", "session_type", "TEXT NOT NULL DEFAULT 'permanent'"),
+        ("jarvis_devices", "session_expires_at", "INTEGER"),
+        ("jarvis_devices", "is_owner_device", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        except Exception as error:
+            if "duplicate column" not in str(error).lower():
+                raise
+
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
         ON jarvis_devices(owner_id, revoked_at)
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_permissions (
+            device_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (device_id, action),
+            FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+        )
     """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_device_pairing_limits (
@@ -433,6 +478,48 @@ def init_db():
             attempts INTEGER NOT NULL DEFAULT 0
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_heartbeat_limits (
+            device_id TEXT PRIMARY KEY,
+            last_request_at INTEGER NOT NULL,
+            FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_device_commands (
+            command_id TEXT PRIMARY KEY,
+            device_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            arguments_json TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (
+                status IN ('pending_approval', 'queued', 'claimed', 'completed', 'failed', 'expired', 'cancelled')
+            ),
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            approved_at INTEGER,
+            claimed_at INTEGER,
+            claim_lease_expires_at INTEGER,
+            completed_at INTEGER,
+            result_code TEXT,
+            result_summary TEXT,
+            FOREIGN KEY (device_id) REFERENCES jarvis_devices(device_id)
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_device_commands_claim
+        ON jarvis_device_commands(device_id, status, expires_at)
+    """)
+
+    # Add the command claim lease column to existing installations without
+    # dropping or rebuilding the command table.
+    try:
+        conn.execute("""
+            ALTER TABLE jarvis_device_commands
+            ADD COLUMN claim_lease_expires_at INTEGER
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
 
     print("JARVIS database initialized.")
 
@@ -825,135 +912,34 @@ LOGIN_PAGE = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>JARVIS Secure Login</title>
-<style>
-* { box-sizing: border-box; }
-body {
-    margin: 0; min-height: 100vh; display: flex;
-    justify-content: center; align-items: center;
-    background: #070b16; color: #eaf5ff;
-    font-family: Arial, sans-serif;
-}
-.container {
-    width: 92%; max-width: 390px; padding: 30px;
-    border: 1px solid #174b68; border-radius: 18px;
-    background: #101a2b; box-shadow: 0 0 35px #006b9c35;
-}
-h1 { text-align: center; color: #36caff; letter-spacing: 5px; }
-.subtitle { text-align: center; color: #9bb4c8; margin-bottom: 28px; }
-input {
-    width: 100%; padding: 14px; margin: 9px 0;
-    border: 1px solid #31516a; border-radius: 9px;
-    outline: none; background: #07111f; color: white;
-    font-size: 17px; text-align: center; letter-spacing: 5px;
-}
-button {
-    width: 100%; padding: 13px; margin-top: 12px;
-    border: none; border-radius: 9px; background: #08a9e8;
-    color: white; font-size: 16px; font-weight: bold; cursor: pointer;
-}
-button:hover { background: #008ac5; }
-.secondary { background: #253b52; }
-.link { display: block; text-align: center; color: #42caff; margin-top: 18px; cursor: pointer; }
-.hidden { display: none; }
-#status {
-    min-height: 24px; text-align: center; color: #ffc66d;
-    margin-top: 15px; font-size: 14px; line-height: 1.5;
-}
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 </head>
 <body>
 <div class="container">
     <h1>JARVIS</h1>
     <p class="subtitle">SECURE ACCESS SYSTEM</p>
     <div id="loginBox">
-        <h3 style="text-align:center">Enter Your PIN</h3>
+        <h3 class="login-title">Enter Your PIN</h3>
         <input id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="6-Digit PIN" autocomplete="current-password">
-        <button onclick="login()">UNLOCK JARVIS</button>
-        <span class="link" onclick="showForgot()">Forgot PIN?</span>
+        <button type="button" data-action="login">UNLOCK JARVIS</button>
+        <button type="button" class="link" data-action="forgot">Forgot PIN?</button>
     </div>
     <div id="forgotBox" class="hidden">
-        <h3 style="text-align:center">Reset PIN</h3>
-        <p style="color:#9bb4c8;text-align:center">Request a recovery OTP through your recovery email.</p>
-        <button onclick="sendOtp()">SEND OTP TO EMAIL</button>
+        <h3 class="login-title">Reset PIN</h3>
+        <p class="recovery-note">Request a recovery OTP through your recovery email.</p>
+        <button type="button" data-action="send-otp">SEND OTP TO EMAIL</button>
         <input id="otp" inputmode="numeric" maxlength="6" placeholder="Enter OTP">
-        <button onclick="verifyOtp()">VERIFY OTP</button>
+        <button type="button" data-action="verify-otp">VERIFY OTP</button>
         <div id="resetBox" class="hidden">
             <input id="newPin" type="password" inputmode="numeric" maxlength="6" placeholder="New 6-Digit PIN" autocomplete="new-password">
             <input id="confirmPin" type="password" inputmode="numeric" maxlength="6" placeholder="Confirm New PIN" autocomplete="new-password">
-            <button onclick="resetPin()">SAVE NEW PIN</button>
+            <button type="button" data-action="reset-pin">SAVE NEW PIN</button>
         </div>
-        <span class="link" onclick="showLogin()">Back to Login</span>
+        <button type="button" class="link" data-action="show-login">Back to Login</button>
     </div>
     <div id="status"></div>
 </div>
-<script>
-const statusBox = document.getElementById("status");
-function showMessage(message) { statusBox.textContent = message; }
-function showForgot() {
-    document.getElementById("loginBox").classList.add("hidden");
-    document.getElementById("forgotBox").classList.remove("hidden");
-    showMessage("");
-}
-function showLogin() {
-    document.getElementById("forgotBox").classList.add("hidden");
-    document.getElementById("loginBox").classList.remove("hidden");
-    document.getElementById("resetBox").classList.add("hidden");
-    showMessage("");
-}
-async function postData(url, data = {}) {
-    const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data)
-    });
-    return await response.json();
-}
-async function login() {
-    const pin = document.getElementById("loginPin").value;
-    if (!/^[0-9]{6}$/.test(pin)) { showMessage("Enter a valid 6-digit PIN."); return; }
-    try {
-        const result = await postData("/auth/login", {pin});
-        if (result.success) { window.location.href = "/"; return; }
-        showMessage(result.message || "Incorrect PIN.");
-    } catch (error) { showMessage("Connection problem. Please try again."); }
-}
-async function sendOtp() {
-    try {
-        const result = await postData("/auth/forgot");
-        showMessage(result.message || "Request processed.");
-    } catch (error) { showMessage("Could not send OTP. Please try again."); }
-}
-async function verifyOtp() {
-    const otp = document.getElementById("otp").value;
-    if (!/^[0-9]{6}$/.test(otp)) { showMessage("Enter the 6-digit OTP."); return; }
-    try {
-        const result = await postData("/auth/verify-otp", {otp});
-        if (result.success) {
-            document.getElementById("resetBox").classList.remove("hidden");
-            showMessage("OTP verified. Enter your new PIN.");
-        } else { showMessage(result.message || "Invalid or expired OTP."); }
-    } catch (error) { showMessage("Verification failed. Try again."); }
-}
-async function resetPin() {
-    const pin = document.getElementById("newPin").value;
-    const confirm = document.getElementById("confirmPin").value;
-    if (!/^[0-9]{6}$/.test(pin)) { showMessage("New PIN must contain exactly 6 digits."); return; }
-    if (pin !== confirm) { showMessage("PINs do not match."); return; }
-    try {
-        const result = await postData("/auth/reset-pin", {pin});
-        if (result.success) {
-            document.getElementById("loginPin").value = "";
-            document.getElementById("newPin").value = "";
-            document.getElementById("confirmPin").value = "";
-            showLogin();
-            showMessage("PIN updated successfully. Please log in.");
-        } else { showMessage(result.message || "PIN reset failed."); }
-    } catch (error) { showMessage("Could not reset PIN. Try again."); }
-}
-document.getElementById("loginPin").addEventListener("keydown", function(event) {
-    if (event.key === "Enter") login();
-});
-</script>
+<script src="{{ url_for('static', filename='js/login.js') }}" defer></script>
 </body>
 </html>
 """
@@ -2268,7 +2254,9 @@ def _same_origin_device_request():
         return False
     origin = request.headers.get("Origin")
     if not origin:
-        return True
+        # Browser state-changing requests must prove same-origin via Fetch Metadata
+        # when the Origin header is omitted. Unknown/legacy contexts fail closed.
+        return fetch_site == "same-origin"
     try:
         parsed = urlsplit(origin)
     except ValueError:
@@ -2290,25 +2278,205 @@ def _same_origin_device_request():
 def create_device_pairing():
     if not _same_origin_device_request():
         return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    data = request_json_object()
+    session_type = str(data.get("session_type", "temporary")).strip().lower()
+    target_platform = str(data.get("target_platform", "any")).strip().lower()
+    duration_hours = data.get("duration_hours", 1)
+    if session_type not in {"temporary", "permanent", "owner"}:
+        return jsonify({"success": False, "error": "Choose a temporary, permanent, or owner-mobile session."}), 400
+    # The website may bootstrap the one trusted Android owner mobile only.
+    # All later Windows/Android additions must be approved from that mobile.
+    if session_type != "owner":
+        return jsonify({
+            "success": False,
+            "error": "After owner-mobile setup, approve additional devices from your paired JARVIS owner mobile."
+        }), 403
+    if target_platform not in {"windows", "android"}:
+        return jsonify({"success": False, "error": "Choose Windows or Android for the new device."}), 400
+    if session_type == "owner" and target_platform != "android":
+        return jsonify({"success": False, "error": "The owner mobile session must be an Android device."}), 400
+    if session_type == "temporary" and (
+        type(duration_hours) is not int or duration_hours < 1 or duration_hours > 720
+    ):
+        return jsonify({"success": False, "error": "Temporary access must be between 1 and 720 hours."}), 400
+    if session_type != "temporary":
+        duration_hours = None
+
     now = unix_time()
-    # Remove expired challenges before creating another one for this owner.
+    owner_id = _device_owner_id()
+    session_expires_at = now + duration_hours * 3600 if session_type == "temporary" else None
     db = get_db()
+    # Expired temporary sessions are revoked before checking the two non-owner slots.
+    db.execute(
+        """
+        UPDATE jarvis_devices SET revoked_at = ?
+        WHERE owner_id = ? AND revoked_at IS NULL AND is_owner_device = 0
+          AND session_expires_at IS NOT NULL AND session_expires_at <= ?
+        """,
+        [now, owner_id, now],
+    )
+    if session_type == "owner":
+        occupied = db.execute(
+            "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1 AND revoked_at IS NULL LIMIT 1",
+            [owner_id],
+        ).fetchone()
+    else:
+        occupied = db.execute(
+            """
+            SELECT 1 FROM jarvis_devices
+            WHERE owner_id = ? AND session_type = ? AND is_owner_device = 0
+              AND revoked_at IS NULL
+            LIMIT 1
+            """,
+            [owner_id, session_type],
+        ).fetchone()
+    if occupied:
+        return jsonify({
+            "success": False,
+            "error": "That session slot is already in use. Revoke its device before adding another."
+        }), 409
+
+    # Only one short-lived pairing challenge may be active for this owner.
     db.execute(
         "DELETE FROM jarvis_device_pairings WHERE owner_id = ? OR expires_at <= ?",
-        [_device_owner_id(), now],
+        [owner_id, now],
     )
     code = f"{secrets.randbelow(100000000):08d}"
     db.execute(
-        "INSERT INTO jarvis_device_pairings (code_hash, owner_id, expires_at, attempts) VALUES (?, ?, ?, 0)",
-        [_device_secret_hash("device-pairing", code), _device_owner_id(), now + 300],
+        """
+        INSERT INTO jarvis_device_pairings
+            (code_hash, owner_id, expires_at, attempts, session_type,
+             session_expires_at, target_platform)
+        VALUES (?, ?, ?, 0, ?, ?, ?)
+        """,
+        [
+            _device_secret_hash("device-pairing", code), owner_id, now + 300,
+            session_type, session_expires_at, target_platform,
+        ],
     )
-    log_audit("device_pairing_created", status="success")
+    log_audit(
+        "device_pairing_created",
+        status="success",
+        details={"session_type": session_type, "target_platform": target_platform},
+    )
     return jsonify({
         "success": True,
         "pairing_code": code,
         "expires_in_seconds": 300,
-        "message": "Enter this one-time code in your JARVIS device agent."
+        "session_type": session_type,
+        "session_expires_at": session_expires_at,
+        "message": "Owner-approved one-time code. It can only pair the selected platform."
     })
+
+
+@app.route("/api/device-agent/pairing", methods=["POST"])
+def owner_mobile_create_device_pairing():
+    """Only the already-paired Android owner mobile can approve another device."""
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Owner mobile token required."}), 401
+    supplied_token = authorization[7:].strip()
+    if not supplied_token or len(supplied_token) > 200:
+        return jsonify({"success": False, "error": "Invalid owner mobile token."}), 401
+
+    token_hash = _device_secret_hash("device-token", supplied_token)
+    now = unix_time()
+    db = get_db()
+    try:
+        owner_device = db.execute(
+            """
+            SELECT device_id, owner_id FROM jarvis_devices
+            WHERE token_hash = ? AND platform = 'android'
+              AND is_owner_device = 1 AND session_type = 'owner'
+              AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            """,
+            [token_hash, now],
+        ).fetchone()
+        if not owner_device:
+            return jsonify({"success": False, "error": "Only your active owner mobile can approve new devices."}), 403
+
+        data = request_json_object()
+        session_type = str(data.get("session_type", "")).strip().lower()
+        target_platform = str(data.get("target_platform", "")).strip().lower()
+        duration_hours = data.get("duration_hours")
+        if session_type not in {"temporary", "permanent"}:
+            return jsonify({"success": False, "error": "Choose temporary or permanent access."}), 400
+        if target_platform not in {"windows", "android"}:
+            return jsonify({"success": False, "error": "Choose Windows or Android."}), 400
+        if session_type == "temporary" and (
+            type(duration_hours) is not int or duration_hours < 1 or duration_hours > 720
+        ):
+            return jsonify({"success": False, "error": "Temporary access must be between 1 and 720 hours."}), 400
+        if session_type == "permanent":
+            duration_hours = None
+
+        db.execute(
+            """
+            UPDATE jarvis_devices SET revoked_at = ?
+            WHERE owner_id = ? AND is_owner_device = 0
+              AND session_type = 'temporary' AND revoked_at IS NULL
+              AND session_expires_at IS NOT NULL AND session_expires_at <= ?
+            """,
+            [now, owner_device["owner_id"], now],
+        )
+        occupied = db.execute(
+            """
+            SELECT 1 FROM jarvis_devices
+            WHERE owner_id = ? AND is_owner_device = 0
+              AND session_type = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            LIMIT 1
+            """,
+            [owner_device["owner_id"], session_type, now],
+        ).fetchone()
+        if occupied:
+            return jsonify({
+                "success": False,
+                "error": "That session slot is already occupied. Revoke its device before adding another."
+            }), 409
+
+        db.execute(
+            "DELETE FROM jarvis_device_pairings WHERE owner_id = ? OR expires_at <= ?",
+            [owner_device["owner_id"], now],
+        )
+        code = f"{secrets.randbelow(100000000):08d}"
+        session_expires_at = (
+            now + duration_hours * 3600 if session_type == "temporary" else None
+        )
+        db.execute(
+            """
+            INSERT INTO jarvis_device_pairings
+                (code_hash, owner_id, expires_at, attempts, session_type,
+                 session_expires_at, target_platform)
+            VALUES (?, ?, ?, 0, ?, ?, ?)
+            """,
+            [
+                _device_secret_hash("device-pairing", code),
+                owner_device["owner_id"], now + 300, session_type,
+                session_expires_at, target_platform,
+            ],
+        )
+        log_audit(
+            "device_pairing_created",
+            target=owner_device["device_id"],
+            status="success",
+            details={
+                "approved_by": "owner_mobile",
+                "session_type": session_type,
+                "target_platform": target_platform,
+            },
+        )
+        return jsonify({
+            "success": True,
+            "pairing_code": code,
+            "expires_in_seconds": 300,
+            "session_type": session_type,
+            "session_expires_at": session_expires_at,
+        })
+    except Exception as error:
+        print("JARVIS owner-mobile pairing error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Owner-mobile pairing request failed."}), 503
 
 
 @app.route("/api/device-agent/claim", methods=["POST"])
@@ -2350,7 +2518,7 @@ def claim_device_pairing():
         print("JARVIS device pairing rate limit error:", type(error).__name__)
         return jsonify({"success": False, "error": "Pairing temporarily unavailable."}), 503
 
-    if not rate or int(rate["attempts"]) > 10:
+    if not rate or int(rate["attempts"]) > 5:
         return jsonify({"success": False, "error": "Too many pairing attempts. Try again later."}), 429
 
     code_hash = _device_secret_hash("device-pairing", code)
@@ -2359,28 +2527,80 @@ def claim_device_pairing():
             """
             DELETE FROM jarvis_device_pairings
             WHERE code_hash = ? AND expires_at > ? AND attempts < 5
-            RETURNING owner_id
+              AND target_platform IN (?, 'any')
+            RETURNING owner_id, session_type, session_expires_at, target_platform
             """,
-            [code_hash, now],
+            [code_hash, now, platform],
         ).fetchone()
         if not challenge:
             return jsonify({"success": False, "error": "Pairing code is invalid, expired, or already used."}), 401
 
+        if challenge["target_platform"] not in {platform, "any"}:
+            return jsonify({"success": False, "error": "This pairing code was created for a different device type."}), 403
+        is_owner_device = 1 if challenge["session_type"] == "owner" else 0
+        if is_owner_device and platform != "android":
+            return jsonify({"success": False, "error": "Only an Android device can be the owner mobile."}), 403
+        # Recheck the slot at claim time so a stale/racing code cannot overbook access.
+        if is_owner_device:
+            occupied = get_db().execute(
+                "SELECT 1 FROM jarvis_devices WHERE owner_id = ? AND is_owner_device = 1 AND revoked_at IS NULL LIMIT 1",
+                [challenge["owner_id"]],
+            ).fetchone()
+        else:
+            occupied = get_db().execute(
+                """
+                SELECT 1 FROM jarvis_devices
+                WHERE owner_id = ? AND session_type = ? AND is_owner_device = 0
+                  AND revoked_at IS NULL
+                  AND (session_expires_at IS NULL OR session_expires_at > ?)
+                LIMIT 1
+                """,
+                [challenge["owner_id"], challenge["session_type"], now],
+            ).fetchone()
+        if occupied:
+            return jsonify({"success": False, "error": "The requested session slot is already occupied."}), 409
+
         device_id = secrets.token_urlsafe(18)
         device_token = secrets.token_urlsafe(32)
         token_hash = _device_secret_hash("device-token", device_token)
-        get_db().execute(
+        # Enforce the one-device-per-slot rule in the same atomic write
+        # that creates the device. The earlier SELECT is only a friendly
+        # pre-check; it cannot protect against two simultaneous claims.
+        inserted = get_db().execute(
             """
             INSERT INTO jarvis_devices (
                 device_id, owner_id, device_name, platform, token_hash,
-                created_at, last_seen_at, revoked_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+                created_at, last_seen_at, revoked_at, session_type,
+                session_expires_at, is_owner_device
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM jarvis_devices
+                WHERE owner_id = ? AND revoked_at IS NULL
+                  AND (
+                    (? = 1 AND is_owner_device = 1)
+                    OR (
+                      ? = 0 AND is_owner_device = 0
+                      AND session_type = ?
+                      AND (session_expires_at IS NULL OR session_expires_at > ?)
+                    )
+                  )
+            )
+            RETURNING device_id
             """,
             [
                 device_id, challenge["owner_id"], device_name, platform,
-                token_hash, now, now
+                token_hash, now, now, challenge["session_type"],
+                challenge["session_expires_at"], is_owner_device,
+                challenge["owner_id"], is_owner_device, is_owner_device,
+                challenge["session_type"], now,
             ],
-        )
+        ).fetchone()
+        if not inserted:
+            return jsonify({
+                "success": False,
+                "error": "The requested session slot was claimed by another device. Create a new approval code."
+            }), 409
         log_audit(
             "device_paired",
             target=device_id,
@@ -2404,12 +2624,14 @@ def claim_device_pairing():
 def list_paired_devices():
     rows = get_db().execute(
         """
-        SELECT device_id, device_name, platform, created_at, last_seen_at
+        SELECT device_id, device_name, platform, created_at, last_seen_at,
+               session_type, session_expires_at, is_owner_device
         FROM jarvis_devices
         WHERE owner_id = ? AND revoked_at IS NULL
-        ORDER BY created_at DESC
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        ORDER BY is_owner_device DESC, created_at DESC
         """,
-        [_device_owner_id()],
+        [_device_owner_id(), unix_time()],
     ).fetchall()
     return jsonify({"success": True, "devices": rows})
 
@@ -2434,6 +2656,542 @@ def revoke_paired_device(device_id):
     return jsonify({"success": True, "device_id": device_id})
 
 
+
+@app.route("/api/devices/<device_id>/permissions", methods=["GET"])
+@login_required
+def get_device_permissions(device_id):
+    device = get_db().execute(
+        """
+        SELECT platform FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [device_id, _device_owner_id(), unix_time()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    actions = sorted(supported_actions(device["platform"]))
+    rows = get_db().execute(
+        """
+        SELECT action, enabled FROM jarvis_device_permissions
+        WHERE device_id = ?
+        """,
+        [device_id],
+    ).fetchall()
+    grants = {row["action"]: bool(row["enabled"]) for row in rows}
+    return jsonify({
+        "success": True,
+        "device_id": device_id,
+        "platform": device["platform"],
+        "available_actions": actions,
+        "permissions": {action: grants.get(action, False) for action in actions},
+        "confirmation_required": sorted(
+            action for action in actions if requires_owner_confirmation(action)
+        ),
+    })
+
+
+@app.route("/api/devices/<device_id>/permissions", methods=["PUT"])
+@login_required
+def update_device_permissions(device_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    data = request_json_object()
+    permissions = data.get("permissions")
+    if not isinstance(permissions, dict) or not permissions:
+        return jsonify({"success": False, "error": "A permissions object is required."}), 400
+    if len(permissions) > 20 or any(type(value) is not bool for value in permissions.values()):
+        return jsonify({"success": False, "error": "Invalid permission settings."}), 400
+
+    device = get_db().execute(
+        """
+        SELECT platform FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [device_id, _device_owner_id(), unix_time()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    allowed = supported_actions(device["platform"])
+    if any(action not in allowed for action in permissions):
+        return jsonify({"success": False, "error": "One or more actions are not supported by this device."}), 400
+
+    now = unix_time()
+    db = get_db()
+    for action, enabled in permissions.items():
+        db.execute(
+            """
+            INSERT INTO jarvis_device_permissions (device_id, action, enabled, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(device_id, action) DO UPDATE SET
+                enabled = excluded.enabled,
+                updated_at = excluded.updated_at
+            """,
+            [device_id, action, 1 if enabled else 0, now],
+        )
+
+    log_audit(
+        "device_permissions_updated",
+        target=device_id,
+        status="success",
+        details={"changed_actions": sorted(permissions.keys())},
+    )
+    return jsonify({
+        "success": True,
+        "device_id": device_id,
+        "updated": {action: enabled for action, enabled in permissions.items()},
+        "message": "Device permissions saved. Remote execution remains disabled until the command relay is enabled.",
+    })
+
+
+def _device_command_relay_enabled():
+    return env_flag("JARVIS_DEVICE_COMMAND_RELAY_ENABLED", default=False)
+
+
+def _device_executor_enabled():
+    return env_flag("JARVIS_DEVICE_EXECUTOR_ENABLED", default=False)
+
+
+def _device_from_bearer():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return None
+    token = authorization[7:].strip()
+    if not token or len(token) > 200:
+        return None
+    token_hash = _device_secret_hash("device-token", token)
+    return get_db().execute(
+        """
+        SELECT device_id, owner_id, platform
+        FROM jarvis_devices
+        WHERE token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [token_hash, unix_time()],
+    ).fetchone()
+
+
+@app.route("/api/devices/<device_id>/commands", methods=["GET"])
+@login_required
+def list_device_commands(device_id):
+    device = get_db().execute(
+        """
+        SELECT device_id FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [device_id, _device_owner_id(), unix_time()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    rows = get_db().execute(
+        """
+        SELECT command_id, action, arguments_json, status, created_at,
+               expires_at, approved_at, claimed_at, claim_lease_expires_at,
+               completed_at, result_code, result_summary
+        FROM jarvis_device_commands
+        WHERE device_id = ?
+        ORDER BY created_at DESC LIMIT 30
+        """,
+        [device_id],
+    ).fetchall()
+    commands = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["arguments"] = json.loads(item.pop("arguments_json"))
+        except (TypeError, ValueError):
+            item["arguments"] = {}
+            item.pop("arguments_json", None)
+        commands.append(item)
+    return jsonify({"success": True, "commands": commands})
+
+
+@app.route("/api/devices/<device_id>/commands", methods=["POST"])
+@login_required
+def create_device_command(device_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    data = request_json_object()
+    action = data.get("action")
+    arguments = data.get("arguments", {})
+    device = get_db().execute(
+        """
+        SELECT platform FROM jarvis_devices
+        WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [device_id, _device_owner_id(), unix_time()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device not found."}), 404
+
+    valid, reason = validate_operation(device["platform"], action, arguments)
+    if not valid:
+        return jsonify({"success": False, "error": "Unsupported operation or invalid arguments.", "code": reason}), 400
+
+    grant = get_db().execute(
+        """
+        SELECT enabled FROM jarvis_device_permissions
+        WHERE device_id = ? AND action = ?
+        """,
+        [device_id, action],
+    ).fetchone()
+    if not grant or not bool(grant["enabled"]):
+        return jsonify({"success": False, "error": "This device has not been granted that capability."}), 403
+
+    now = unix_time()
+    command_id = secrets.token_urlsafe(24)
+    expires_at = now + 120
+    get_db().execute(
+        """
+        INSERT INTO jarvis_device_commands
+            (command_id, device_id, action, arguments_json, status, created_at, expires_at)
+        VALUES (?, ?, ?, ?, 'pending_approval', ?, ?)
+        """,
+        [command_id, device_id, action, json.dumps(arguments, separators=(",", ":"), sort_keys=True), now, expires_at],
+    )
+    log_audit(
+        "device_command_requested",
+        target=device_id,
+        status="pending_approval",
+        details={"command_id": command_id, "action": action},
+    )
+    return jsonify({
+        "success": True,
+        "command_id": command_id,
+        "status": "pending_approval",
+        "expires_at": expires_at,
+        "confirmation_required": True,
+        "message": "Review and explicitly approve this operation before the device can receive it.",
+    }), 202
+
+
+@app.route("/api/devices/<device_id>/commands/<command_id>/approve", methods=["POST"])
+@login_required
+def approve_device_command(device_id, command_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    now = unix_time()
+    db = get_db()
+    command = db.execute(
+        """
+        SELECT c.action, c.status, c.expires_at, d.platform
+        FROM jarvis_device_commands c
+        JOIN jarvis_devices d ON d.device_id = c.device_id
+        WHERE c.command_id = ? AND c.device_id = ? AND d.owner_id = ?
+          AND d.revoked_at IS NULL
+          AND (d.session_expires_at IS NULL OR d.session_expires_at > ?)
+        """,
+        [command_id, device_id, _device_owner_id(), now],
+    ).fetchone()
+    if not command:
+        return jsonify({"success": False, "error": "Command not found."}), 404
+    if command["status"] != "pending_approval":
+        return jsonify({"success": False, "error": "Command is no longer awaiting approval."}), 409
+    if int(command["expires_at"]) <= now:
+        db.execute(
+            "UPDATE jarvis_device_commands SET status = 'expired' WHERE command_id = ? AND status = 'pending_approval'",
+            [command_id],
+        )
+        return jsonify({"success": False, "error": "Command has expired. Create a new request."}), 410
+
+    grant = db.execute(
+        """
+        SELECT enabled FROM jarvis_device_permissions
+        WHERE device_id = ? AND action = ?
+        """,
+        [device_id, command["action"]],
+    ).fetchone()
+    if not grant or not bool(grant["enabled"]):
+        return jsonify({"success": False, "error": "Capability grant was removed; command cannot be approved."}), 403
+
+    approved = db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'queued', approved_at = ?
+        WHERE command_id = ? AND device_id = ? AND status = 'pending_approval' AND expires_at > ?
+        RETURNING command_id
+        """,
+        [now, command_id, device_id, now],
+    ).fetchone()
+    if not approved:
+        return jsonify({"success": False, "error": "Command approval raced with expiry or cancellation."}), 409
+    log_audit(
+        "device_command_approved",
+        target=device_id,
+        status="success",
+        details={"command_id": command_id, "action": command["action"]},
+    )
+    return jsonify({"success": True, "command_id": command_id, "status": "queued"})
+
+
+@app.route("/api/devices/<device_id>/commands/<command_id>/cancel", methods=["POST"])
+@login_required
+def cancel_device_command(device_id, command_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    now = unix_time()
+    db = get_db()
+    cancelled = db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'cancelled', completed_at = ?,
+            result_code = 'owner_cancelled',
+            result_summary = 'Cancelled by device owner before claim.'
+        WHERE command_id = ? AND device_id = ?
+          AND status IN ('pending_approval', 'queued')
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE jarvis_devices.device_id = jarvis_device_commands.device_id
+                AND owner_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
+        RETURNING action
+        """,
+        [now, command_id, device_id, _device_owner_id(), now],
+    ).fetchone()
+    if not cancelled:
+        owned = db.execute(
+            """
+            SELECT c.status FROM jarvis_device_commands c
+            JOIN jarvis_devices d ON d.device_id = c.device_id
+            WHERE c.command_id = ? AND c.device_id = ?
+              AND d.owner_id = ? AND d.revoked_at IS NULL
+              AND (d.session_expires_at IS NULL OR d.session_expires_at > ?)
+            """,
+            [command_id, device_id, _device_owner_id(), now],
+        ).fetchone()
+        if not owned:
+            return jsonify({"success": False, "error": "Command not found."}), 404
+        return jsonify({
+            "success": False,
+            "error": "Only unclaimed requests can be cancelled. A claimed operation may already be running.",
+            "status": owned["status"],
+        }), 409
+
+    log_audit(
+        "device_command_cancelled",
+        target=device_id,
+        status="success",
+        details={"command_id": command_id, "action": cancelled["action"]},
+    )
+    return jsonify({"success": True, "command_id": command_id, "status": "cancelled"})
+
+
+@app.route("/api/device-agent/commands/claim", methods=["POST"])
+def claim_device_command():
+    if not _device_command_relay_enabled() or not _device_executor_enabled():
+        return jsonify({"success": False, "error": "Device command execution is disabled."}), 503
+    device = _device_from_bearer()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    now = unix_time()
+    db = get_db()
+    # Expired leases are terminal, not automatically re-queued: an app launch
+    # may have happened just before the agent crashed, so replay is unsafe.
+    db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'failed', completed_at = ?, result_code = 'claim_lease_expired',
+            result_summary = 'Agent lease expired before acknowledgement; automatic replay prevented.'
+        WHERE device_id = ? AND status = 'claimed'
+          AND claim_lease_expires_at IS NOT NULL
+          AND claim_lease_expires_at <= ?
+        """,
+        [now, device["device_id"], now],
+    )
+    db.execute(
+        """
+        UPDATE jarvis_device_commands SET status = 'expired'
+        WHERE device_id = ? AND status = 'queued' AND expires_at <= ?
+        """,
+        [device["device_id"], now],
+    )
+    candidate = db.execute(
+        """
+        SELECT command_id, action, arguments_json, expires_at
+        FROM jarvis_device_commands
+        WHERE device_id = ? AND status = 'queued' AND expires_at > ?
+        ORDER BY created_at ASC LIMIT 1
+        """,
+        [device["device_id"], now],
+    ).fetchone()
+    if not candidate:
+        return jsonify({"success": True, "command": None}), 200
+
+    grant = db.execute(
+        """
+        SELECT enabled FROM jarvis_device_permissions
+        WHERE device_id = ? AND action = ?
+        """,
+        [device["device_id"], candidate["action"]],
+    ).fetchone()
+    if not grant or not bool(grant["enabled"]):
+        db.execute(
+            """
+            UPDATE jarvis_device_commands SET status = 'cancelled'
+            WHERE command_id = ? AND status = 'queued'
+            """,
+            [candidate["command_id"]],
+        )
+        log_audit(
+            "device_command_blocked",
+            target=device["device_id"],
+            status="permission_revoked",
+            details={"command_id": candidate["command_id"], "action": candidate["action"]},
+        )
+        return jsonify({"success": True, "command": None}), 200
+
+    claimed = db.execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = 'claimed', claimed_at = ?, claim_lease_expires_at = ?
+        WHERE command_id = ? AND device_id = ? AND status = 'queued' AND expires_at > ?
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE device_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
+          AND EXISTS (
+              SELECT 1 FROM jarvis_device_permissions
+              WHERE device_id = ? AND action = ? AND enabled = 1
+          )
+        RETURNING command_id
+        """,
+        [
+            now, now + 90, candidate["command_id"], device["device_id"], now,
+            device["device_id"], now, device["device_id"], candidate["action"],
+        ],
+    ).fetchone()
+    if not claimed:
+        return jsonify({"success": True, "command": None}), 200
+
+    try:
+        arguments = json.loads(candidate["arguments_json"])
+    except (TypeError, ValueError):
+        db.execute(
+            "UPDATE jarvis_device_commands SET status = 'failed', completed_at = ?, result_code = 'invalid_payload' WHERE command_id = ? AND status = 'claimed'",
+            [now, candidate["command_id"]],
+        )
+        return jsonify({"success": False, "error": "Stored command payload is invalid."}), 500
+
+    log_audit(
+        "device_command_claimed",
+        target=device["device_id"],
+        status="success",
+        details={"command_id": candidate["command_id"], "action": candidate["action"]},
+    )
+    return jsonify({
+        "success": True,
+        "command": {
+            "command_id": candidate["command_id"],
+            "action": candidate["action"],
+            "arguments": arguments,
+            "expires_at": int(candidate["expires_at"]),
+            "lease_expires_at": now + 90,
+        },
+        "execution_enabled": True,
+    })
+
+
+@app.route("/api/device-agent/commands/<command_id>/ack", methods=["POST"])
+def acknowledge_device_command(command_id):
+    if not _device_command_relay_enabled():
+        return jsonify({"success": False, "error": "Device command relay is disabled."}), 503
+    device = _device_from_bearer()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    data = request_json_object()
+    status = data.get("status")
+    result_code = data.get("result_code", "")
+    result_summary = data.get("result_summary", "")
+    if status not in {"completed", "failed"}:
+        return jsonify({"success": False, "error": "Invalid command result status."}), 400
+    if not isinstance(result_code, str) or not re.fullmatch(r"[a-z0-9_]{0,40}", result_code):
+        return jsonify({"success": False, "error": "Invalid result code."}), 400
+    if not isinstance(result_summary, str) or len(result_summary) > 500:
+        return jsonify({"success": False, "error": "Invalid result summary."}), 400
+
+    now = unix_time()
+    updated = get_db().execute(
+        """
+        UPDATE jarvis_device_commands
+        SET status = ?, completed_at = ?, result_code = ?, result_summary = ?
+        WHERE command_id = ? AND device_id = ? AND status = 'claimed'
+          AND expires_at > ? AND claim_lease_expires_at > ?
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE device_id = ? AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
+        RETURNING command_id, action
+        """,
+        [status, now, result_code, result_summary, command_id, device["device_id"], now, now, device["device_id"], now],
+    ).fetchone()
+    if not updated:
+        return jsonify({"success": False, "error": "Command is not claimable for acknowledgement."}), 409
+    log_audit(
+        "device_command_acknowledged",
+        target=device["device_id"],
+        status=status,
+        details={"command_id": command_id, "action": updated["action"], "result_code": result_code},
+    )
+    return jsonify({"success": True, "command_id": command_id, "status": status})
+
+
+@app.route("/api/device-agent/permissions", methods=["GET"])
+def device_agent_permissions():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Device token required."}), 401
+    supplied_token = authorization[7:].strip()
+    if not supplied_token or len(supplied_token) > 200:
+        return jsonify({"success": False, "error": "Invalid device token."}), 401
+
+    token_hash = _device_secret_hash("device-token", supplied_token)
+    db = get_db()
+    device = db.execute(
+        """
+        SELECT device_id, platform, session_type, is_owner_device FROM jarvis_devices
+        WHERE token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [token_hash, unix_time()],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    actions = sorted(supported_actions(device["platform"]))
+    rows = db.execute(
+        "SELECT action, enabled FROM jarvis_device_permissions WHERE device_id = ?",
+        [device["device_id"]],
+    ).fetchall()
+    grants = {row["action"]: bool(row["enabled"]) for row in rows}
+    return jsonify({
+        "success": True,
+        "device_id": device["device_id"],
+        "platform": device["platform"],
+        "session_type": device["session_type"],
+        "is_owner_device": bool(device["is_owner_device"]),
+        "permissions": {action: grants.get(action, False) for action in actions},
+        "confirmation_required": sorted(
+            action for action in actions if requires_owner_confirmation(action)
+        ),
+        "remote_execution_enabled": False,
+    })
+
+
 @app.route("/api/device-agent/heartbeat", methods=["POST"])
 def device_agent_heartbeat():
     authorization = request.headers.get("Authorization", "")
@@ -2443,18 +3201,52 @@ def device_agent_heartbeat():
     if not supplied_token or len(supplied_token) > 200:
         return jsonify({"success": False, "error": "Invalid device token."}), 401
     token_hash = _device_secret_hash("device-token", supplied_token)
-    result = get_db().execute(
+    db = get_db()
+    now = unix_time()
+    device = db.execute(
+        """
+        SELECT device_id FROM jarvis_devices
+        WHERE token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
+        """,
+        [token_hash, now],
+    ).fetchone()
+    if not device:
+        return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
+
+    # Atomic per-device throttle. The Windows agent sends a heartbeat every
+    # 60 seconds; a 10-second floor limits abusive clients without rejecting it.
+    accepted = db.execute(
+        """
+        INSERT INTO jarvis_device_heartbeat_limits (device_id, last_request_at)
+        VALUES (?, ?)
+        ON CONFLICT(device_id) DO UPDATE SET
+            last_request_at = excluded.last_request_at
+        WHERE jarvis_device_heartbeat_limits.last_request_at <= excluded.last_request_at - 10
+        RETURNING device_id
+        """,
+        [device["device_id"], now],
+    ).fetchone()
+    if not accepted:
+        return jsonify({
+            "success": False,
+            "error": "Heartbeat rate limit exceeded. Retry shortly.",
+            "retry_after_seconds": 10,
+        }), 429
+
+    updated = db.execute(
         """
         UPDATE jarvis_devices
         SET last_seen_at = ?
-        WHERE token_hash = ? AND revoked_at IS NULL
+        WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
+          AND (session_expires_at IS NULL OR session_expires_at > ?)
         RETURNING device_id
         """,
-        [unix_time(), token_hash],
+        [now, device["device_id"], token_hash, now],
     ).fetchone()
-    if not result:
+    if not updated:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
-    return jsonify({"success": True, "device_id": result["device_id"]})
+    return jsonify({"success": True, "device_id": updated["device_id"]})
 
 
 @app.route("/")

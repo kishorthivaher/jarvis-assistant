@@ -34,8 +34,19 @@ jobs:
       - name: Check frontend JavaScript syntax
         run: |
           node --check static/js/jarvis.js
+          node --check static/js/login.js
+
+      - name: Check device-control JavaScript syntax
+        run: |
+          node --check static/js/device-control.js
+
+      - name: Check voice-mode JavaScript syntax
+        run: |
           node --check static/js/voice-mode.js
-          node --check static/js/voice-output.js
+
+      - name: Run voice-mode smoke tests
+        run: |
+          node --test tests/voice_mode_smoke_test.cjs
 
       - name: Run frontend runtime smoke tests
         run: |
@@ -45,6 +56,10 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Compile Windows agent source
+        run: |
+          python -m py_compile agents/windows/jarvis_agent.py agents/windows/executor.py
 
       - name: Install dependencies
         run: |
