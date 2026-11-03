@@ -119,6 +119,7 @@ def issue_owner_challenge(
               AND is_owner_device = 1 AND revoked_at IS NULL
               AND (session_expires_at IS NULL OR session_expires_at > ?)
         )
+        RETURNING challenge_id
         """,
         (
             challenge_id, owner_id, owner_device_id, action, target_id,
