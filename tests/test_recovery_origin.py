@@ -106,6 +106,24 @@ class RecoveryOriginTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 403)
 
+    def test_missing_csrf_token_blocks_same_origin_login(self):
+        response = self.client.post(
+            "/auth/login",
+            json={"pin": "123"},
+            headers={"X-JARVIS-CSRF": ""},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("CSRF", response.get_json()["error"])
+
+    def test_mismatched_csrf_token_blocks_same_origin_login(self):
+        response = self.client.post(
+            "/auth/login",
+            json={"pin": "123"},
+            headers={"X-JARVIS-CSRF": "attacker-controlled-token"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("CSRF", response.get_json()["error"])
+
     def test_same_origin_login_request_reaches_login_validation(self):
         with patch.dict(os.environ, {"RENDER": "false"}):
             response = self.client.post(
