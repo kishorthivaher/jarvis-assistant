@@ -167,3 +167,14 @@ Do not create a new Owner Mobile row, issue an Owner pairing code, rotate creden
 - **Attestation remains a blocker:** Android currently checks hardware backing locally, but the server does not yet verify Android Key Attestation certificates/challenge binding. The enrollment helper therefore requires a server-verified attestation result and must not be called with a client-supplied boolean.
 - The current Turso wrapper sends each SQL statement as a separate pipeline request; do not split the atomic bootstrap completion into multiple calls. The single conditional update is intentional.
 - Current CI for the latest branch commit is pending. No route, Android enrollment UI, recovery flow, or privileged action endpoint has been enabled.
+
+### Sixth implementation increment — Android Key Attestation material
+
+- Added `createAttestedKeyMaterial()` to `AndroidOwnerSigningKey.kt`.
+- It creates a fresh P-256 Android Keystore signing key with the server-provided 16–128 byte attestation challenge, requests StrongBox first and hardware-backed TEE fallback second, and returns the public key plus the X.509 certificate chain as Base64 DER.
+- It refuses to overwrite an existing signing-key alias, requires hardware backing locally, requires a certificate chain with at least a leaf and issuer, and verifies that the leaf certificate public key matches the generated public key.
+- The locally returned `hardwareBacked` flag is informational only. The backend must not trust it; only independently verified certificate-chain and attestation-extension evidence can authorize enrollment.
+- Android's official guidance requires server-side chain validation against Google's current attestation trust roots, certificate revocation checks, and parsing the Android Key Attestation extension. The trust-root set is versioned/updated; the documentation notes a new root begins signing chains on 2026-02-01. Do not hardcode only the older root.
+- The backend verifier is **not implemented yet**. It must use a maintained Android Key Attestation verification library or an equivalently reviewed ASN.1 parser, validate the certificate chain against the current Google roots, check the official revocation status list, validate the challenge, verify P-256 public-key correspondence, and require TEE or StrongBox security level. It must also enforce any app/package identity constraints that are applicable to JARVIS.
+- The Android helper only prepares attestation material; it does not call an API, enroll a key, or grant Owner privileges. No bootstrap token has been issued.
+- CI: commit `07403ae2df09dbdfa68d2c2343e8c1c6f50d7634` has both JARVIS Module Tests and Android CI passing. The new attestation-helper commits `98111fac241b851f184579ff7bebb08013b2ec1b` and `cd3f1d5801be381cf997a07a29de06f96e7c798b` have fresh CI runs pending at the time of this update.
