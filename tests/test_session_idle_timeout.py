@@ -79,7 +79,7 @@ class SessionIdleTimeoutTests(unittest.TestCase):
         self.assertFalse(self.validate_at(4601))
 
     def test_absolute_session_expiry_and_revocation_still_apply(self):
-        self.insert_session(last_activity=4590, expires_at=4600)
+        self.insert_session(last_activity=4590, expires_at=4595)
         self.assertFalse(self.validate_at(4595))
 
         self.db.execute("DELETE FROM jarvis_sessions")
