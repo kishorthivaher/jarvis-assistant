@@ -64,6 +64,28 @@ Remaining gaps:
 
 An Android origin-policy unit-test file has been added at `android/app/src/test/java/com/jarvis/assistant/JarvisOriginPolicyTest.kt`. It covers same-origin paths/default HTTPS port and rejects scheme, host, port, lookalike-host, user-info, null, blank, and malformed URLs. The test has not yet been executed and CI is not verified.
 
+## Browser CSRF route inventory
+
+A route inventory of `app.py` shows `_same_origin_device_request()` is applied to the following browser mutation routes:
+- `POST /api/devices/pairing`
+- `DELETE /api/devices/<device_id>`
+- `PUT /api/devices/<device_id>/permissions`
+- `POST /api/devices/<device_id>/commands`
+- `POST /api/devices/<device_id>/commands/<command_id>/approve`
+- `POST /api/devices/<device_id>/commands/<command_id>/cancel`
+- `POST /api/email/send`
+
+The same explicit Origin/Fetch-Metadata check was not present in the route bodies inspected for these other cookie-session mutations:
+- `POST /chat`
+- `POST /api/voice/speak`
+- `POST /api/dashboard/memories` and `DELETE /api/dashboard/memories`
+- `POST /api/automation/tasks`
+- `PATCH /api/automation/tasks/<task_id>`
+- `POST /api/automation/push/subscriptions` and `DELETE /api/automation/push/subscriptions`
+- Authentication flow mutations: `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgot`, `POST /auth/verify-otp`, and `POST /auth/reset-pin`.
+
+This inventory is a source-review finding, not a demonstrated exploit. Before adding a session CSRF token, trace every frontend fetch/form call and response behavior so the token is sent consistently without breaking the native Android WebView, login recovery, or service-worker flows. Keep strict Origin validation as defense in depth. Device-agent routes authenticated only by Authorization Bearer are not cookie-session CSRF endpoints; do not add browser CSRF tokens to those agent calls.
+
 ## Current review conclusion
 
 The code already has useful safeguards: one-time hashed pairing challenges, pairing rate limits, owner-bound device records, revocation checks, per-device permission grants, command approval states, command expiry/leases, no-store responses, HTTPS enforcement in the Windows agent, and protected credential storage.
