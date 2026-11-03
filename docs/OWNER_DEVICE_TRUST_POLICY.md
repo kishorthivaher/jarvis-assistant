@@ -338,3 +338,13 @@ Consequences for implementation:
 - Until the website release pipeline and physical-device upgrade tests pass, keep the current production website/app distribution untouched.
 
 This choice resolves only the distribution-channel question. It does not authorize Owner enrollment, production deployment, a Play Integrity dependency, or a change to the protected `main` branch.
+
+
+## 2026-11-03 — Active Owner challenge guard and integration boundary
+
+- `security/owner_challenges.py` now creates a challenge only when the exact `jarvis_devices` row is an active Android Owner device: matching owner/device IDs, `platform='android'`, `session_type='owner'`, `is_owner_device=1`, not revoked, and not expired.
+- Challenge consumption repeats the same active-Owner predicate inside the atomic `DELETE ... RETURNING` statement. Revocation, expiry, or Owner-role removal therefore blocks consumption of a previously issued challenge.
+- The challenge insertion uses `INSERT ... SELECT ... RETURNING` and fails closed if no active Owner row matched. Unit fixtures now explicitly create the minimal active Owner device row.
+- The module remains a persistence/cryptographic primitive, not an enabled Flask feature. Existing pairing and privileged routes remain bearer/session-based and are not yet protected by Owner signatures.
+- **Critical integration boundary:** one-time challenge consumption and the resulting approve/reject/revoke database mutation must be one indivisible transaction. The current `TursoConnection.execute()` sends each SQL statement as a separate request; do not call `verify_and_consume_owner_challenge()` and then perform a separate action statement and claim the overall action is atomic. Before wiring routes, implement and test a supported transaction/batch boundary (or a reviewed single-statement design), including concurrent replay and concurrent revoke tests.
+- No production schema, live database, `main` branch, or Render deployment was changed.
