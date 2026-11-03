@@ -3338,6 +3338,167 @@ def acknowledge_device_command(command_id):
     return jsonify({"success": True, "command_id": command_id, "status": status})
 
 
+@app.route("/api/device-agent/credential/rotation/begin", methods=["POST"])
+def begin_device_credential_rotation():
+    """Create or retry one staged device credential rotation atomically."""
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Device token required."}), 401
+    old_token = authorization[7:].strip()
+    if not old_token or len(old_token) > 200:
+        return jsonify({"success": False, "error": "Invalid device token."}), 401
+
+    data = request_json_object()
+    nonce = data.get("rotation_nonce")
+    if not isinstance(nonce, str) or not ROTATION_NONCE_PATTERN.fullmatch(nonce):
+        return jsonify({"success": False, "error": "A valid rotation nonce is required."}), 400
+
+    now = unix_time()
+    old_hash = _device_secret_hash("device-token", old_token)
+    nonce_hash = _device_secret_hash("device-rotation-nonce", nonce)
+    try:
+        # Derivation is retry-stable: the same device, old credential and nonce
+        # always produce the same replacement, without persisting raw secrets.
+        replacement_token = derive_rotation_token(
+            SECRET_KEY, "pending", old_hash, nonce
+        )
+        # Bind the replacement to the device below by deriving again after the
+        # active device ID is returned only when the SQL reservation succeeds.
+        candidate = get_db().execute(
+            """
+            SELECT device_id FROM jarvis_devices
+            WHERE token_hash = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+              AND (credential_expires_at IS NULL OR credential_expires_at > ?)
+            """,
+            [old_hash, now, now],
+        ).fetchone()
+        if not candidate:
+            return jsonify({"success": False, "error": "Device token is invalid, expired, or revoked."}), 401
+
+        replacement_token = derive_rotation_token(
+            SECRET_KEY, candidate["device_id"], old_hash, nonce
+        )
+        replacement_hash = _device_secret_hash("device-token", replacement_token)
+        reserved = get_db().execute(
+            """
+            UPDATE jarvis_devices
+            SET pending_rotation_nonce_hash = ?,
+                pending_rotation_token_hash = ?,
+                pending_rotation_expires_at = CASE
+                    WHEN pending_rotation_nonce_hash = ?
+                     AND pending_rotation_expires_at > ?
+                    THEN pending_rotation_expires_at
+                    ELSE ?
+                END
+            WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+              AND (credential_expires_at IS NULL OR credential_expires_at > ?)
+              AND (
+                  pending_rotation_expires_at IS NULL
+                  OR pending_rotation_expires_at <= ?
+                  OR pending_rotation_nonce_hash = ?
+              )
+            RETURNING device_id, pending_rotation_expires_at
+            """,
+            [
+                nonce_hash, replacement_hash, nonce_hash, now,
+                now + ROTATION_PENDING_TTL_SECONDS,
+                candidate["device_id"], old_hash, now, now, now, nonce_hash,
+            ],
+        ).fetchone()
+        if not reserved:
+            return jsonify({
+                "success": False,
+                "error": "A different credential rotation is already pending. Retry with its saved nonce."
+            }), 409
+
+        log_audit(
+            "device_credential_rotation_started",
+            target=reserved["device_id"],
+            status="success",
+        )
+        return jsonify({
+            "success": True,
+            "device_id": reserved["device_id"],
+            "replacement_token": replacement_token,
+            "pending_expires_at": reserved["pending_rotation_expires_at"],
+            "credential_ttl_seconds": DEVICE_TOKEN_TTL_SECONDS,
+        })
+    except Exception as error:
+        print("JARVIS device credential rotation begin error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Credential rotation is temporarily unavailable."}), 503
+
+
+@app.route("/api/device-agent/credential/rotation/confirm", methods=["POST"])
+def confirm_device_credential_rotation():
+    """Promote a durably-stored replacement token; retries are idempotent."""
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Replacement device token required."}), 401
+    replacement_token = authorization[7:].strip()
+    if not replacement_token or len(replacement_token) > 200:
+        return jsonify({"success": False, "error": "Invalid replacement device token."}), 401
+
+    now = unix_time()
+    replacement_hash = _device_secret_hash("device-token", replacement_token)
+    expiry = credential_expiry(now)
+    try:
+        promoted = get_db().execute(
+            """
+            UPDATE jarvis_devices
+            SET token_hash = pending_rotation_token_hash,
+                credential_expires_at = ?,
+                pending_rotation_nonce_hash = NULL,
+                pending_rotation_token_hash = NULL,
+                pending_rotation_expires_at = NULL
+            WHERE pending_rotation_token_hash = ?
+              AND pending_rotation_expires_at > ?
+              AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            RETURNING device_id
+            """,
+            [expiry, replacement_hash, now, now],
+        ).fetchone()
+        if promoted:
+            log_audit(
+                "device_credential_rotation_confirmed",
+                target=promoted["device_id"],
+                status="success",
+            )
+            return jsonify({
+                "success": True,
+                "device_id": promoted["device_id"],
+                "credential_expires_at": expiry,
+            })
+
+        # A lost confirmation response is safe: the promoted token itself is
+        # accepted idempotently, but an expired or revoked token is not.
+        current = get_db().execute(
+            """
+            SELECT device_id, credential_expires_at FROM jarvis_devices
+            WHERE token_hash = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+              AND (credential_expires_at IS NULL OR credential_expires_at > ?)
+            """,
+            [replacement_hash, now, now],
+        ).fetchone()
+        if current:
+            return jsonify({
+                "success": True,
+                "device_id": current["device_id"],
+                "credential_expires_at": current["credential_expires_at"],
+                "already_confirmed": True,
+            })
+        return jsonify({
+            "success": False,
+            "error": "Replacement token is invalid, expired, or its rotation window has closed."
+        }), 401
+    except Exception as error:
+        print("JARVIS device credential rotation confirm error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Credential confirmation is temporarily unavailable."}), 503
+
+
 @app.route("/api/device-agent/permissions", methods=["GET"])
 def device_agent_permissions():
     authorization = request.headers.get("Authorization", "")
