@@ -2747,6 +2747,11 @@ def revoke_authenticated_session(session_ref):
     if not re.fullmatch(r"[a-f0-9]{64}", session_ref):
         return jsonify({"success": False, "error": "Invalid session reference."}), 400
     current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    admin = get_db().execute(
+        "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+    ).fetchone()
+    if not admin or not hmac.compare_digest(admin["token_hash"], current_hash):
+        return jsonify({"success": False, "error": "Only the current Admin Device can revoke sessions."}), 403
     if hmac.compare_digest(current_hash, session_ref):
         return jsonify({"success": False, "error": "This device cannot revoke its own active session here."}), 403
     now = unix_time()
