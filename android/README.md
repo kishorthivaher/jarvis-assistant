@@ -30,15 +30,28 @@ Push to `feature/universal-device-control` or run **Build JARVIS Android APK** m
 
 The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
 
-## Owner mobile setup
+## Owner mobile security status
 
-1. Sign in to the development JARVIS website and open Devices.
-2. Create the one-time pairing code for **My owner mobile (Android only)**. This is the one-time trust bootstrap.
-3. Enter that code in the Android app using **Pair owner mobile**.
-4. Once the app reports the owner mobile is paired, use **Approve new device** in the Android app to add a Windows PC or another Android device. Select Temporary and choose 1–720 hours, or select Permanent.
-5. Additional device pairing codes cannot be created from the website. Revoke an existing temporary/permanent device from the authenticated Devices dashboard before reusing its slot.
+**Cryptographic Owner enrollment is not ready. Do not enroll the personal Owner phone using the legacy website-generated pairing code.**
 
-The owner mobile token is stored encrypted using Android Keystore. A copied website login session alone cannot create further device pairing codes after the owner mobile is registered.
+The Owner trust upgrade is being implemented in stages:
+- The intended Owner is one Android phone, enrolled later through a server-issued, one-time attestation challenge.
+- The Android client has a P-256 Android Keystore helper that can produce attestation material, but the server-side Google attestation verifier, release app-signing allowlist, enrollment API, signed approval/rejection endpoints, and recovery ceremony are not complete.
+- The existing legacy bearer-token pairing flow has not yet been replaced. A pairing code or bearer token from that legacy flow must not be interpreted as cryptographic Owner authentication.
+- No Owner key has been registered by this work. Existing access and production data are left unchanged.
+
+Do not use the Owner Mobile approval controls for security-critical enrollment until the complete verifier and server-side signed-action protocol have passed CI and physical-device tests.
+
+## Release signing
+
+Debug CI builds use the normal debug signing identity and are for development testing only. A production release identity must be supplied outside source control through all four environment variables:
+
+- `JARVIS_RELEASE_STORE_FILE`
+- `JARVIS_RELEASE_STORE_PASSWORD`
+- `JARVIS_RELEASE_KEY_ALIAS`
+- `JARVIS_RELEASE_KEY_PASSWORD`
+
+If any variable is partially configured, Gradle fails. If a release task is requested without all four values, Gradle fails closed. Never commit the keystore or passwords. The production certificate SHA-256 must be independently extracted from the signed release artifact and reviewed before it is accepted by the attestation verifier.
 
 ## Current limitations
 
