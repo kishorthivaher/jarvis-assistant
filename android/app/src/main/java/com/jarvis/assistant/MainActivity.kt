@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 private val JARVIS_BASE_URL = BuildConfig.JARVIS_BASE_URL
-private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/auth/app-launch"
+private val VOICE_ACCESS_URL = "$JARVIS_BASE_URL/login"
 
 internal object JarvisOriginPolicy {
     fun isTrusted(baseUrl: String, candidateUrl: String?): Boolean {
@@ -271,7 +271,12 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
 
-                                        loadUrl(VOICE_ACCESS_URL)
+                                        // Remove the previous WebView session so every fresh app launch
+                                        // starts at the live PIN login page, without requiring a backend route.
+                                        CookieManager.getInstance().removeAllCookies {
+                                            CookieManager.getInstance().flush()
+                                            post { loadUrl(VOICE_ACCESS_URL) }
+                                        }
                                     }
                                 },
                                 update = { view -> activeWebView = view },
