@@ -2422,6 +2422,9 @@ def owner_mobile_create_device_pairing():
             return jsonify({"success": False, "error": "Choose temporary or permanent access."}), 400
         if target_platform not in {"windows", "android"}:
             return jsonify({"success": False, "error": "Choose Windows or Android."}), 400
+        # Windows/laptop access is temporary-only; never issue a permanent laptop session.
+        if target_platform == "windows" and session_type != "temporary":
+            return jsonify({"success": False, "error": "Windows access must be temporary."}), 400
         if session_type == "temporary" and (
             type(duration_hours) is not int or duration_hours < 1 or duration_hours > 720
         ):
@@ -2664,6 +2667,7 @@ def revoke_paired_device(device_id):
         UPDATE jarvis_devices
         SET revoked_at = ?
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND is_owner_device = 0
         RETURNING device_id
         """,
         [unix_time(), device_id, _device_owner_id()],
