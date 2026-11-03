@@ -213,3 +213,16 @@ No Flask enrollment route, verifier service, bootstrap token, owner public-key e
 - Do not create or deploy the verifier service until the release signing key is securely established, the exact package/signing digest is verified from a signed release artifact, the upstream verifier snapshot is reviewed/pinned, and revocation-list freshness behavior is tested.
 - Revocation policy: use Google's official status endpoint and honor its Cache-Control freshness. If the list is unavailable, malformed, or beyond the accepted freshness window, reject enrollment. Do not fall back to an empty revoked-serial set.
 - The app's current Android helper only requests hardware-backed storage locally; that is not server proof. Server acceptance still requires independently verified chain and extension claims.
+
+
+### Verifier source review — tagged release and reproducible build gate
+
+A follow-up review checked the upstream repository's published tags and release metadata rather than relying only on its moving default branch:
+
+- The newest published tag observed is `v0.4`, pointing to commit `621149c4ebaeeea844d6f43098687c73c4d370a3`. GitHub reports the target commit as unsigned. The preceding `v0.3` target is also reported unsigned.
+- The `v0.4` GitHub release has no attached binary assets. The upstream build publishes a Maven publication from source; the checked source defaults to a snapshot version unless an explicit release version is supplied.
+- The tagged source is a Kotlin/JVM library and its Gradle build requests Java 21. Its declared runtime dependencies include Bouncy Castle, protobuf, Guava, Gson, CBOR, Kotlin coroutines, and AndroidX annotations. These require a version-specific dependency and vulnerability review before inclusion in a verifier image.
+- The README explicitly requires challenge freshness/replay handling and checking the Attestation Application ID; it also warns that an attestation challenge by itself does not fully prevent relay attacks. JARVIS must retain its own server-side single-use challenge binding and verify the expected package/signing certificate identity.
+- Apache-2.0 licensing is present in the tagged source. This is a license observation, not a supply-chain provenance guarantee.
+
+**Decision remains: do not vendor or consume this dependency yet.** An unsigned tag/commit and no attached binary release mean the exact source snapshot, dependency graph, build output, and provenance still need independent review and reproducible verification. The verifier service remains blocked until the JARVIS release signing certificate is established and the verifier's trust-root/revocation freshness tests are ready. No verifier dependency, service, endpoint, token, or Owner enrollment was added by this review.
