@@ -4,6 +4,7 @@ import os
 import re
 import unittest
 from unittest.mock import patch
+from csrf_test_client import csrf_test_client
 
 try:
     with patch.dict(os.environ, {
@@ -22,7 +23,7 @@ except ModuleNotFoundError as error:
 class HttpSecurityTests(unittest.TestCase):
 
     def setUp(self):
-        self.client = jarvis_app.app.test_client()
+        self.client = csrf_test_client(jarvis_app.app)
 
     def test_session_cookie_is_secure_httponly_samesite_and_persistent(self):
         original_secure = jarvis_app.app.config["SESSION_COOKIE_SECURE"]
