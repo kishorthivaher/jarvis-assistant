@@ -29,8 +29,12 @@ class JarvisAuth:
         login_lock_seconds=300,
     ):
         self.db = db
+        # An explicitly supplied empty key must remain empty (fail closed);
+        # only None requests environment-based configuration.
         self.secret_key = (
-            secret_key or os.environ.get("SECRET_KEY", "")
+            secret_key
+            if secret_key is not None
+            else os.environ.get("SECRET_KEY", "")
         )
         self.initial_pin = (
             initial_pin
