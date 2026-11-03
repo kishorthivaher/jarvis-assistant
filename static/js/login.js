@@ -12,8 +12,18 @@ function showLogin() {
   document.getElementById('resetBox').classList.add('hidden');
   showMessage('');
 }
+function csrfToken() {
+  return document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
+}
 async function postData(url, data = {}) {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-JARVIS-CSRF': csrfToken()
+    },
+    body: JSON.stringify(data)
+  });
   return await response.json();
 }
 async function login() {
