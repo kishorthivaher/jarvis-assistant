@@ -967,7 +967,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         sql, params = db.execute.call_args.args
         self.assertIn("UPDATE jarvis_devices", sql)
         self.assertIn("is_owner_device = 1", sql)
-        self.assertIn("UPDATE jarvis_sessions", sql)
+        self.assertIn("FROM jarvis_sessions", sql)
         self.assertIn("security.auth_epoch = ?", sql)
         self.assertIn("RETURNING device_id", sql)
         self.assertNotIn("123456", str(params))
