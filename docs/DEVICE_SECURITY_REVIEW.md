@@ -48,3 +48,21 @@ The highest-priority design gap is that permanent/owner device credentials do no
 ## Release gate
 
 Do not merge this work to `main` or deploy it to the live Render service until automated CI, the required negative/concurrency tests, the backend security review, and physical Windows-device testing are all verified PASS.
+
+## Token lifecycle implementation constraints
+
+The credential-expiry change must be coordinated across the server and both device clients. The current Android agent clears its locally stored credential on HTTP 401 and stores the token encrypted with Android Keystore; the Windows agent treats HTTP 401 as a re-pair-required condition and stores the token in Windows Credential Manager. Neither client currently performs token rotation.
+
+A safe implementation must therefore:
+
+1. Add a credential-expiry field distinct from `session_expires_at`. Session expiry controls the owner's granted access duration; credential expiry controls the lifetime of the bearer secret. These must not be conflated.
+2. Add a server-side rotation operation authenticated by the current device credential, with atomic compare-and-swap semantics so concurrent rotation requests cannot overwrite a newer credential.
+3. Define a bounded overlap/recovery behavior for a lost rotation response. A rotation must not strand the owner Android device merely because the response was lost after the database commit.
+4. Update Android Keystore and Windows Credential Manager clients to persist the replacement token before discarding the prior token, and test storage failures and process interruption.
+5. Return no raw token except in the one-time rotation response; continue storing only keyed hashes server-side.
+6. Apply expiry and revocation checks consistently to every bearer-authenticated route, including owner-mobile pairing, heartbeat, permissions, command claim, and acknowledgement.
+7. Preserve existing paired devices during the additive migration. Do not silently set an expiry that invalidates current owner access before the coordinated client update and recovery path are deployed.
+
+## Implementation decision
+
+Do not add a database-only expiry column or expire existing permanent/owner tokens as a standalone change. That would create a partial lifecycle: clients cannot renew, and expiry of the owner mobile could remove the only approval path for additional devices. Implement the server migration, rotation/recovery protocol, Android client, Windows client, and negative/concurrency tests as one coordinated development-branch change. Keep production and `main` untouched throughout.
