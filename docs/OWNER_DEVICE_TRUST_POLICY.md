@@ -248,3 +248,12 @@ Release identity remains a hard blocker:
 - Debug signing is not an acceptable substitute for the production release identity.
 - Do not finalize the expected `AttestationApplicationId` signing digest or enable Owner enrollment until the release signing identity is established and independently checked.
 - No release keystore or passwords are stored in the repository; never request or transmit signing passwords in chat.
+
+
+### Official Android verifier source and platform attestation options — 2026-11-03
+
+A further source review found Google's Android-maintained Key Attestation Library in the Android Gitiles repository (`platform/external/android-key-attestation`). Its README describes server-side certificate-chain validation as the recommended practice and says the library is maintained alongside Android's key-attestation capabilities. This is a stronger provenance candidate to evaluate than an unverified third-party mirror, but it is not automatically approved: pin an exact immutable revision, audit its build and transitive dependencies, verify the license, and reproduce its tests before adoption.
+
+Google's current Android guidance also recommends evaluating Play Integrity API as the managed route for platform attestation. It may simplify certificate/root/revocation maintenance, but JARVIS must first establish whether the app's distribution and account setup satisfy Play Integrity requirements and whether its verdict semantics meet the Owner-key binding policy. Do not replace the explicit Android Keystore P-256 signing key with a generic integrity verdict; the backend still needs proof of possession of the exact registered public key for every privileged action.
+
+Decision remains **no verifier dependency selected and no Owner enrollment enabled** until source pinning, package/signing identity, private verifier boundary, revocation freshness, and test vectors are independently verified.
