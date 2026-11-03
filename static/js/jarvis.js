@@ -759,7 +759,10 @@ logoutButton.addEventListener('click', async () => {
   try {
     const response = await fetch('/auth/logout', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-JARVIS-CSRF': jarvisCsrfToken()
+      },
       cache: 'no-store'
     });
     if (response.status === 401) { goToLogin(); return; }
