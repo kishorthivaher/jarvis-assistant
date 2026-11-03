@@ -225,3 +225,117 @@ class OwnerChallengeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _SQLiteAtomicAdapter:
+    """Exercise transaction semantics locally without a live Turso database."""
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, params=()):
+        return self.connection.execute(sql, params)
+
+    def execute_transaction(self, statements, *, require_changes=None):
+        guards = require_changes or {}
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            for index, (sql, params) in enumerate(statements):
+                cursor = self.connection.execute(sql, params)
+                if index in guards and cursor.rowcount != guards[index]:
+                    raise RuntimeError("integer overflow: affected-row guard failed")
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
+
+
+class OwnerChallengeAtomicMutationTests(OwnerChallengeTests):
+    def setUp(self):
+        super().setUp()
+        from security.owner_challenges import verify_and_apply_owner_challenge
+        self.apply = verify_and_apply_owner_challenge
+        self.atomic_db = _SQLiteAtomicAdapter(self.db)
+        self.db.execute("""
+            CREATE TABLE protected_requests (
+                request_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL
+            )
+        """)
+        self.db.execute(
+            "INSERT INTO protected_requests VALUES ('request_123', 'pending')"
+        )
+
+    def apply_challenge(self, challenge, signature, **overrides):
+        values = {
+            "public_key_b64": self.public_key_b64,
+            "signature_b64": signature,
+            "challenge_id": challenge.challenge_id,
+            "payload": challenge.payload,
+            "owner_id": self.owner_id,
+            "owner_device_id": self.device_id,
+            "action": "approve_request",
+            "target_id": "request_123",
+            "mutation_sql": (
+                "UPDATE protected_requests SET status = 'approved' "
+                "WHERE request_id = ? AND status = 'pending'"
+            ),
+            "mutation_params": ["request_123"],
+            "now": 1001,
+        }
+        values.update(overrides)
+        return self.apply(self.atomic_db, **values)
+
+    def test_valid_proof_consumes_and_applies_mutation_atomically(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.assertTrue(self.apply_challenge(challenge, signature))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM protected_requests WHERE request_id = 'request_123'"
+            ).fetchone()[0],
+            "approved",
+        )
+        self.assertFalse(self.apply_challenge(challenge, signature))
+
+    def test_stale_target_rolls_back_challenge_consumption(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.db.execute(
+            "UPDATE protected_requests SET status = 'already_done'"
+        )
+        self.assertFalse(self.apply_challenge(challenge, signature))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM jarvis_owner_challenges WHERE challenge_id = ?",
+                (challenge.challenge_id,),
+            ).fetchone()[0],
+            1,
+        )
+
+    def test_expired_or_wrongly_signed_proof_never_mutates(self):
+        challenge = self.issue()
+        self.assertFalse(self.apply_challenge(challenge, "invalid"))
+        self.assertFalse(self.apply_challenge(
+            challenge, self.sign(challenge.payload), now=1090
+        ))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM protected_requests WHERE request_id = 'request_123'"
+            ).fetchone()[0],
+            "pending",
+        )
+
+    def test_owner_revocation_between_issue_and_apply_blocks_mutation(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.db.execute(
+            "UPDATE jarvis_devices SET revoked_at = 1001 WHERE device_id = ?",
+            (self.device_id,),
+        )
+        self.assertFalse(self.apply_challenge(challenge, signature))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM protected_requests WHERE request_id = 'request_123'"
+            ).fetchone()[0],
+            "pending",
+        )
