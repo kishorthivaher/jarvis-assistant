@@ -334,6 +334,25 @@ def init_db():
         )
     """)
 
+    # Session inventory and single-admin ownership. Token hashes only; never persist raw tokens.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_session_metadata (
+            token_hash TEXT PRIMARY KEY,
+            device_name TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            user_agent TEXT,
+            last_active_at INTEGER NOT NULL,
+            FOREIGN KEY (token_hash) REFERENCES jarvis_sessions(token_hash)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_session_admin (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            token_hash TEXT NOT NULL,
+            assigned_at INTEGER NOT NULL
+        )
+    """)
+
     # Old sessions receive epoch 1 and are invalidated after the next PIN change.
     try:
         conn.execute("""
@@ -1019,7 +1038,41 @@ def auth_login():
             session["jarvis_authenticated"] = True
             session["jarvis_session_id"] = session_id
             session["jarvis_server_token"] = server_token
-            log_audit("login", status="success", details={"method": "pin"})
+            token_hash = _session_token_hash(server_token)
+            user_agent = request.headers.get("User-Agent", "")[:500]
+            ua_lower = user_agent.lower()
+            if "android" in ua_lower:
+                platform, device_name = "android", "Android device"
+            elif any(marker in ua_lower for marker in ("windows", "macintosh", "linux")):
+                platform, device_name = "desktop", "Desktop browser"
+            elif "iphone" in ua_lower or "ipad" in ua_lower:
+                platform, device_name = "ios", "Apple mobile device"
+            else:
+                platform, device_name = "web", "Web browser"
+            get_db().execute(
+                """
+                INSERT INTO jarvis_session_metadata (
+                    token_hash, device_name, platform, user_agent, last_active_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(token_hash) DO UPDATE SET
+                    device_name = excluded.device_name,
+                    platform = excluded.platform,
+                    user_agent = excluded.user_agent,
+                    last_active_at = excluded.last_active_at
+                """,
+                [token_hash, device_name, platform, user_agent, unix_time()],
+            )
+            # First successful login becomes the initial Admin Device. A later login
+            # can never silently replace the existing administrator.
+            get_db().execute(
+                """
+                INSERT INTO jarvis_session_admin (id, token_hash, assigned_at)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                [token_hash, unix_time()],
+            )
+            log_audit("login", status="success", details={"method": "pin", "platform": platform})
             return jsonify({"success": True, "message": "Login successful."})
 
         record_failed_login()
@@ -2620,6 +2673,46 @@ def claim_device_pairing():
         # Fail closed. Never return a token if persistence did not complete.
         print("JARVIS device claim error:", type(error).__name__)
         return jsonify({"success": False, "error": "Device pairing could not be completed."}), 503
+
+
+@app.route("/api/device-management/sessions", methods=["GET"])
+@login_required
+def list_authenticated_sessions():
+    """List every active PIN-authenticated web/app session, not only paired agents."""
+    now = unix_time()
+    current_token_hash = _session_token_hash(session.get("jarvis_server_token"))
+    rows = get_db().execute(
+        """
+        SELECT s.token_hash, s.created_at, s.expires_at,
+               COALESCE(m.device_name, 'Existing device') AS device_name,
+               COALESCE(m.platform, 'unknown') AS platform,
+               COALESCE(m.last_active_at, s.created_at) AS last_active_at,
+               CASE WHEN a.token_hash = s.token_hash THEN 1 ELSE 0 END AS is_admin,
+               CASE WHEN s.token_hash = ? THEN 1 ELSE 0 END AS is_current
+        FROM jarvis_sessions AS s
+        LEFT JOIN jarvis_session_metadata AS m ON m.token_hash = s.token_hash
+        LEFT JOIN jarvis_session_admin AS a ON a.id = 1
+        JOIN jarvis_security AS security
+          ON security.id = 1 AND security.auth_epoch = s.auth_epoch
+        WHERE s.revoked_at IS NULL AND s.expires_at > ?
+        ORDER BY is_admin DESC, s.created_at DESC
+        """,
+        [current_token_hash, now],
+    ).fetchall()
+    sessions = []
+    for row in rows:
+        sessions.append({
+            "session_id": row["token_hash"][:16],
+            "device_name": row["device_name"],
+            "platform": row["platform"],
+            "login_at": row["created_at"],
+            "last_active_at": row["last_active_at"],
+            "expires_at": row["expires_at"],
+            "is_admin": bool(row["is_admin"]),
+            "is_current": bool(row["is_current"]),
+            "status": "current" if row["is_current"] else "active",
+        })
+    return jsonify({"success": True, "sessions": sessions})
 
 
 @app.route("/api/devices", methods=["GET"])
