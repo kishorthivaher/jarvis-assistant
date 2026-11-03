@@ -348,3 +348,20 @@ This choice resolves only the distribution-channel question. It does not authori
 - The module remains a persistence/cryptographic primitive, not an enabled Flask feature. Existing pairing and privileged routes remain bearer/session-based and are not yet protected by Owner signatures.
 - **Critical integration boundary:** one-time challenge consumption and the resulting approve/reject/revoke database mutation must be one indivisible transaction. The current `TursoConnection.execute()` sends each SQL statement as a separate request; do not call `verify_and_consume_owner_challenge()` and then perform a separate action statement and claim the overall action is atomic. Before wiring routes, implement and test a supported transaction/batch boundary (or a reviewed single-statement design), including concurrent replay and concurrent revoke tests.
 - No production schema, live database, `main` branch, or Render deployment was changed.
+
+
+
+## 2026-11-03 — Current Android-recommended verifier review
+
+A fresh check of the current Android developer security guidance changes the preferred verifier candidate:
+
+- Android's current documentation explicitly recommends the Kotlin Android Key Attestation verification library and says to move from alternative verifiers to it. It also reiterates that validation must happen on a separate trusted server, not on the device being attested.
+- The maintained repository is `android/keyattestation` (not the archived `google/android-key-attestation` predecessor). Its API supports Google trust anchors, a revocation-status provider, challenge checking, and verification results containing the attested public key, security level, and verified-boot state. Its README also calls out checking the Attestation Application ID to bind the attestation to the expected package and signing certificate.
+- The current upstream `main` HEAD observed on 2026-11-03 is `0e3ac2fdd54799d779e1979a96fbcba0361b2089` (2026-10-30). GitHub reports the commit as unsigned. The repository has an Apache-2.0 license and source tests, but the absence of a signed commit/release means source provenance still needs an independent reproducible-build review.
+- The inspected Gradle build uses Kotlin 2.2.0, Java 21, and a non-trivial dependency graph (including Bouncy Castle, protobuf, CBOR, Gson, Guava, and Kotlin coroutines). JARVIS Android CI currently uses JDK 17, so this library cannot simply be dropped into the existing Android build or current runtime without a deliberate Java 21 verifier-service decision and dependency/security audit.
+- The library generates Google trust anchors from its checked-in `roots.json`; the verifier service must still have a tested update process and must use Google's current root set, including the root that began signing on 2026-02-01. Its revocation provider must honor HTTP cache freshness and fail closed on missing, malformed, or stale status data.
+- Google's official documentation requires server-side chain validation, revocation checks, and parsing the first trustworthy attestation extension in the chain. JARVIS must additionally enforce the exact server challenge, P-256 public-key correspondence, expected JARVIS package/signing digest, hardware security level, and locked/Verified boot policy. The attestation challenge alone is not a substitute for JARVIS's one-time server-side enrollment and relay protections.
+
+**Updated decision:** make `android/keyattestation` the first candidate for a controlled Java 21 private-verifier prototype, but do not add it to production dependencies or deploy it yet. First pin the exact upstream source revision, independently audit and lock its transitive dependencies, reproduce its tests, add JARVIS-specific valid/invalid attestation vectors, and test root/revocation freshness behavior. If provenance or reproducibility cannot be established, stop rather than silently trusting an unsigned moving branch.
+
+No dependency, verifier service, endpoint, signing identity, bootstrap token, Owner enrollment, production data, or deployment was changed by this review. The Owner enrollment safety hold remains active.
