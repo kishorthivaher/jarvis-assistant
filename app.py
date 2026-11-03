@@ -2813,7 +2813,7 @@ def request_admin_transfer():
     now = unix_time()
     code = f"{secrets.randbelow(1000000):06d}"
     digest = _device_secret_hash("admin-transfer-otp", code)
-    get_db().execute(
+    claimed = get_db().execute(
         """INSERT INTO jarvis_admin_transfer_otp
            (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
            VALUES (1,?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET
