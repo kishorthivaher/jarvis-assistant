@@ -201,5 +201,39 @@ class OwnerKeyRegistryTests(unittest.TestCase):
         self.assertIsNone(self.bind(token, now=1001))
 
 
+    def test_registered_key_is_not_returned_for_revoked_owner_device(self):
+        token = self.issue()
+        self.assertIsNotNone(self.bind(token))
+        self.db.execute(
+            "UPDATE jarvis_devices SET revoked_at = 1000 WHERE device_id = ?",
+            ("owner_device_1",),
+        )
+        self.assertIsNone(get_owner_public_key(
+            self.db, owner_id="owner_1", owner_device_id="owner_device_1"
+        ))
+
+    def test_registered_key_is_not_returned_after_owner_session_expiry(self):
+        token = self.issue()
+        self.assertIsNotNone(self.bind(token))
+        self.db.execute(
+            "UPDATE jarvis_devices SET session_expires_at = ? WHERE device_id = ?",
+            (1, "owner_device_1"),
+        )
+        self.assertIsNone(get_owner_public_key(
+            self.db, owner_id="owner_1", owner_device_id="owner_device_1"
+        ))
+
+    def test_registered_key_is_not_returned_if_owner_device_role_changes(self):
+        token = self.issue()
+        self.assertIsNotNone(self.bind(token))
+        self.db.execute(
+            "UPDATE jarvis_devices SET is_owner_device = 0 WHERE device_id = ?",
+            ("owner_device_1",),
+        )
+        self.assertIsNone(get_owner_public_key(
+            self.db, owner_id="owner_1", owner_device_id="owner_device_1"
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
