@@ -439,12 +439,146 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.db_calls, [])
 
-    def test_heartbeat_requires_valid_active_device_token(self):
+    def test_device_credential_rotation_begin_is_retry_stable_and_atomic(self):
+        nonce = "A" * 43
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
             if "SELECT device_id FROM jarvis_devices" in sql:
                 result.fetchone.return_value = {"device_id": "device-test"}
+            elif "UPDATE jarvis_devices" in sql and "pending_rotation_nonce_hash" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "device-test",
+                    "pending_rotation_expires_at": 1900,
+                }
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        with patch.object(jarvis_app, "unix_time", return_value=1000):
+            first = self.client.post(
+                "/api/device-agent/credential/rotation/begin",
+                headers={"Authorization": "Bearer " + ("o" * 48)},
+                json={"rotation_nonce": nonce},
+            )
+            second = self.client.post(
+                "/api/device-agent/credential/rotation/begin",
+                headers={"Authorization": "Bearer " + ("o" * 48)},
+                json={"rotation_nonce": nonce},
+            )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            first.get_json()["replacement_token"],
+            second.get_json()["replacement_token"],
+        )
+        update = next(
+            (sql, params) for sql, params in self.db_calls
+            if "UPDATE jarvis_devices" in sql and "pending_rotation_nonce_hash" in sql
+        )
+        self.assertIn("RETURNING device_id, pending_rotation_expires_at", update[0])
+        self.assertIn("token_hash = ?", update[0])
+        self.assertNotIn(nonce, str(update[1]))
+        self.assertNotIn(first.get_json()["replacement_token"], str(update[1]))
+
+    def test_device_credential_rotation_rejects_different_live_nonce(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/credential/rotation/begin",
+            headers={"Authorization": "Bearer " + ("o" * 48)},
+            json={"rotation_nonce": "B" * 43},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.get_json()["success"])
+
+    def test_device_credential_rotation_confirm_promotes_pending_token_atomically(self):
+        replacement = "replacement-token-" + ("r" * 40)
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_devices" in sql and "pending_rotation_token_hash" in sql:
+                result.fetchone.return_value = {"device_id": "device-test"}
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        with patch.object(jarvis_app, "unix_time", return_value=2000):
+            response = self.client.post(
+                "/api/device-agent/credential/rotation/confirm",
+                headers={"Authorization": "Bearer " + replacement},
+                json={},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["device_id"], "device-test")
+        update = next(
+            (sql, params) for sql, params in self.db_calls
+            if "UPDATE jarvis_devices" in sql and "pending_rotation_token_hash" in sql
+        )
+        self.assertIn("RETURNING device_id", update[0])
+        self.assertIn("pending_rotation_expires_at > ?", update[0])
+        self.assertNotIn(replacement, str(update[1]))
+
+    def test_device_credential_rotation_confirm_is_idempotent_after_lost_response(self):
+        replacement = "replacement-token-" + ("r" * 40)
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = None
+            if "SELECT device_id, credential_expires_at FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "device-test",
+                    "credential_expires_at": 9000,
+                }
+            return result
+
+        self.db.execute.side_effect = execute
+        with patch.object(jarvis_app, "unix_time", return_value=2000):
+            response = self.client.post(
+                "/api/device-agent/credential/rotation/confirm",
+                headers={"Authorization": "Bearer " + replacement},
+                json={},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["already_confirmed"])
+
+    def test_expired_device_credential_is_rejected_by_heartbeat(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/heartbeat",
+            headers={"Authorization": "Bearer expired-device-token"},
+            json={},
+        )
+        self.assertEqual(response.status_code, 401)
+        lookup = next(sql for sql, _ in self.db_calls if "FROM jarvis_devices" in sql)
+        self.assertIn("credential_expires_at IS NULL OR credential_expires_at > ?", lookup)
+        self.assertFalse(any("INSERT INTO jarvis_device_heartbeat_limits" in sql for sql, _ in self.db_calls))
+
+    def test_heartbeat_requires_valid_active_device_token(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT device_id, credential_expires_at FROM jarvis_devices" in sql:
+                result.fetchone.return_value = {
+                    "device_id": "device-test",
+                    "credential_expires_at": 9000,
+                }
             elif "INSERT INTO jarvis_device_heartbeat_limits" in sql:
                 result.fetchone.return_value = {"device_id": "device-test"}
             elif "UPDATE jarvis_devices" in sql:
@@ -461,7 +595,7 @@ class DevicePairingRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["device_id"], "device-test")
-        lookup = next(call for call in self.db_calls if "SELECT device_id FROM jarvis_devices" in call[0])
+        lookup = next(call for call in self.db_calls if "SELECT device_id, credential_expires_at FROM jarvis_devices" in call[0])
         self.assertNotEqual(lookup[1][0], "test-device-token")
         self.assertTrue(any("INSERT INTO jarvis_device_heartbeat_limits" in call[0] for call in self.db_calls))
 
@@ -927,12 +1061,13 @@ class DevicePairingRouteTests(unittest.TestCase):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
-            if "SELECT device_id, platform, session_type, is_owner_device FROM jarvis_devices" in sql:
+            if "SELECT device_id, platform, session_type, is_owner_device," in sql:
                 result.fetchone.return_value = {
                     "device_id": "device-test",
                     "platform": "windows",
                     "session_type": "permanent",
                     "is_owner_device": 0,
+                    "credential_expires_at": 9000,
                 }
             elif "SELECT action, enabled FROM jarvis_device_permissions" in sql:
                 result.fetchall.return_value = [
