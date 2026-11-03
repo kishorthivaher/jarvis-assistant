@@ -35,6 +35,13 @@ def require_success_response(response):
         raise RuntimeError("JARVIS endpoint did not return a successful response.")
 
 
+def next_reconnect_delay(current_delay):
+    """Return bounded exponential backoff for transient connection failures."""
+    if type(current_delay) is not int or current_delay < HEARTBEAT_SECONDS:
+        raise ValueError("Reconnect delay must be an integer >= HEARTBEAT_SECONDS.")
+    return min(current_delay * 2, RECONNECT_MAX_SECONDS)
+
+
 def base_url_from_environment():
     value = os.environ.get("JARVIS_BASE_URL", "").strip().rstrip("/")
     if not value:
@@ -245,7 +252,7 @@ def run_agent(base_url):
                 "seconds."
             )
             time.sleep(reconnect_delay)
-            reconnect_delay = min(reconnect_delay * 2, RECONNECT_MAX_SECONDS)
+            reconnect_delay = next_reconnect_delay(reconnect_delay)
 
 
 def main():
