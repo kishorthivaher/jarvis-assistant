@@ -7,11 +7,13 @@ on:
       - backup-before-modular-update
       - main
       - feature/universal-device-control
+      - feature/jarvis-admin-transfer
   pull_request:
     branches:
       - backup-before-modular-update
       - main
       - feature/universal-device-control
+      - feature/jarvis-admin-transfer
 
 permissions:
   contents: read
