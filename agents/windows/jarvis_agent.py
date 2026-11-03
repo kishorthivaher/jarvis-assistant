@@ -22,6 +22,7 @@ from agents.windows.executor import execute_operation
 
 SERVICE_PREFIX = "JARVIS Device Agent"
 HEARTBEAT_SECONDS = 60
+RECONNECT_MAX_SECONDS = 300
 REQUEST_TIMEOUT = 15
 
 
@@ -203,6 +204,7 @@ def run_agent(base_url):
     print("JARVIS Windows agent started. Press Ctrl+C to stop.")
     session = requests.Session()
     session.headers.update({"Authorization": "Bearer " + token})
+    reconnect_delay = HEARTBEAT_SECONDS
     while True:
         try:
             response = session.post(
@@ -215,10 +217,26 @@ def run_agent(base_url):
             permissions = sync_permissions(session, base_url)
             if remote_execution_opted_in():
                 poll_and_execute_one(session, base_url, permissions)
+            if reconnect_delay != HEARTBEAT_SECONDS:
+                print("JARVIS connection restored.")
             print("Heartbeat OK:", time.strftime("%H:%M:%S"))
+            reconnect_delay = HEARTBEAT_SECONDS
+            time.sleep(HEARTBEAT_SECONDS)
         except requests.RequestException as error:
-            print("JARVIS connection unavailable:", type(error).__name__)
-        time.sleep(HEARTBEAT_SECONDS)
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            if status == 401:
+                raise RuntimeError(
+                    "Device access was revoked or the token is invalid. Re-pair this PC."
+                ) from error
+            print(
+                "JARVIS connection unavailable:",
+                type(error).__name__,
+                "- retrying in",
+                reconnect_delay,
+                "seconds."
+            )
+            time.sleep(reconnect_delay)
+            reconnect_delay = min(reconnect_delay * 2, RECONNECT_MAX_SECONDS)
 
 
 def main():
