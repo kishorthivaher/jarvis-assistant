@@ -98,6 +98,15 @@ android {
         }
     }
 
+    // Fail a requested release build unless an external signing identity is configured.
+    if (!releaseSigningConfigured && gradle.startParameter.taskNames.any {
+            it.contains("release", ignoreCase = true)
+        }) {
+        throw GradleException(
+            "Release builds are disabled until all JARVIS_RELEASE_* signing environment variables are configured."
+        )
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
