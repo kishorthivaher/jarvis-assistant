@@ -509,5 +509,68 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         self.assertEqual(replay.status_code, 403)
 
 
+    def test_initial_admin_claim_rechecks_auth_epoch_at_atomic_claim(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        now = jarvis_app.unix_time()
+        code = "123456"
+        digest = jarvis_app._device_secret_hash("admin-transfer-otp", code)
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
+               VALUES (1,?,?,?,?,0,?)""",
+            [digest,self.normal_hash,self.normal_hash,now+300,now],
+        )
+
+        original_hash_function = jarvis_app._device_secret_hash
+
+        def invalidate_auth_epoch_after_otp_read(purpose, value):
+            result = original_hash_function(purpose, value)
+            self.connection.execute(
+                "UPDATE jarvis_security SET auth_epoch = auth_epoch + 1 WHERE id = 1"
+            )
+            return result
+
+        with patch.object(
+            jarvis_app, "_device_secret_hash",
+            side_effect=invalidate_auth_epoch_after_otp_read,
+        ):
+            response = self.client.post(
+                "/api/device-management/admin-bootstrap/verify",
+                json={"otp":code},
+                headers=self._same_origin(),
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_session_admin WHERE id=1"
+        ).fetchone())
+        self.assertIsNotNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_admin_transfer_otp WHERE id=1"
+        ).fetchone())
+
+    def test_initial_admin_request_requires_recovery_email_configuration(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        with patch.multiple(
+            jarvis_app,
+            BREVO_API_KEY="",
+            BREVO_SENDER_EMAIL="",
+            BREVO_SENDER_NAME="",
+            JARVIS_RECOVERY_EMAIL="",
+        ), patch.object(jarvis_app.requests, "post") as send:
+            response = self.client.post(
+                "/api/device-management/admin-bootstrap/request",
+                json={},
+                headers=self._same_origin(),
+            )
+
+        self.assertEqual(response.status_code, 503)
+        send.assert_not_called()
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_admin_transfer_otp WHERE id=1"
+        ).fetchone())
+
+
 if __name__ == "__main__":
     unittest.main()
