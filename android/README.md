@@ -4,7 +4,7 @@ Native Android client for the existing JARVIS Flask service.
 
 ## Development backend configuration
 
-The Android app does **not** hardcode or default to the live production Render service. By default it targets the Android emulator host `http://10.0.2.2:5000` for a locally running Flask development server. Override with `-PjarvisBaseUrl=https://YOUR-DEV-HOST` when building against a dedicated development backend. The build accepts HTTPS URLs or local development hosts only; cleartext HTTP is enabled only in the debug manifest. Android remote execution is disabled by default; explicitly opt in only for a controlled development test with `-PjarvisAndroidRemoteExecution=true`. Never point this development branch build at production until explicitly approved.
+The Android app defaults to the approved existing production backend `https://jarvis-assistant-f5tw.onrender.com`, so the APK uses the same existing JARVIS account and data. For local development, override it with `-PjarvisBaseUrl=http://10.0.2.2:5000` (Android emulator) or another allowed HTTPS development host. The build accepts HTTPS URLs or local development hosts only; cleartext HTTP is enabled only in the debug manifest. Android remote execution remains disabled by default; do not enable it unless a separate controlled test is explicitly approved with `-PjarvisAndroidRemoteExecution=true`.
 
 ## Current first build
 
@@ -26,7 +26,7 @@ The Android app does **not** hardcode or default to the live production Render s
 
 ## Build in GitHub Actions
 
-Push to `feature/universal-device-control` or run **Build JARVIS Android APK** manually from the Actions tab. The workflow runs Android operation-policy unit tests before assembling the debug APK. Download the `jarvis-android-debug-apk` artifact from a successful workflow run.
+Run **Build JARVIS Android APK** manually from the Actions tab. The workflow explicitly builds against the approved existing production backend. The workflow runs Android operation-policy unit tests before assembling the debug APK. Download the `jarvis-android-debug-apk` artifact from a successful workflow run.
 
 The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
 
