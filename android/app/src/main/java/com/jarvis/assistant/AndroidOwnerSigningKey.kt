@@ -33,7 +33,7 @@ class AndroidOwnerSigningKey(
     @Synchronized
     @Throws(IOException::class)
     fun publicKeyBase64(): String {
-        val pair = getOrCreateHardwareBackedKeyPair()
+        val pair = getExistingHardwareBackedKeyPair()
         return Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP)
     }
 
@@ -43,7 +43,7 @@ class AndroidOwnerSigningKey(
         require(challenge.isNotBlank() && challenge.length <= MAX_CHALLENGE_LENGTH) {
             "Owner challenge is empty or too large."
         }
-        val pair = getOrCreateHardwareBackedKeyPair()
+        val pair = getExistingHardwareBackedKeyPair()
         return try {
             val signer = Signature.getInstance("SHA256withECDSA")
             signer.initSign(pair.private)
@@ -57,7 +57,7 @@ class AndroidOwnerSigningKey(
     @Synchronized
     @Throws(IOException::class)
     fun isHardwareBacked(): Boolean {
-        val pair = getOrCreateHardwareBackedKeyPair()
+        val pair = getExistingHardwareBackedKeyPair()
         return hardwareBacked(pair.private)
     }
 
@@ -167,32 +167,24 @@ class AndroidOwnerSigningKey(
         }
     }
 
-    private fun getOrCreateHardwareBackedKeyPair(): java.security.KeyPair {
+    /**
+     * Read only an already-created key. Never create an un-attested key here:
+     * the only creation path for this Owner identity is createAttestedKeyMaterial().
+     */
+    private fun getExistingHardwareBackedKeyPair(): java.security.KeyPair {
         try {
             val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             val existingPrivate = store.getKey(alias, null) as? java.security.PrivateKey
             val existingCertificate = store.getCertificate(alias)
-            if (existingPrivate != null && existingCertificate != null) {
-                val pair = java.security.KeyPair(existingCertificate.publicKey, existingPrivate)
-                validateP256(pair)
-                if (!hardwareBacked(existingPrivate)) {
-                    throw IOException("Owner Mobile requires a hardware-backed Android Keystore.")
-                }
-                return pair
+            if (existingPrivate == null || existingCertificate == null) {
+                throw IOException("Owner Mobile key has not completed attested enrollment.")
             }
-
-            // Never replace a partial/corrupt identity silently.
-            if (existingPrivate != null || existingCertificate != null) {
-                throw IOException("Owner Mobile signing key is incomplete; secure recovery is required.")
+            val pair = java.security.KeyPair(existingCertificate.publicKey, existingPrivate)
+            validateP256(pair)
+            if (!hardwareBacked(existingPrivate)) {
+                throw IOException("Owner Mobile requires a hardware-backed Android Keystore.")
             }
-
-            val generated = generatePreferredKeyPair(preferStrongBox = Build.VERSION.SDK_INT >= 28)
-            validateP256(generated)
-            if (!hardwareBacked(generated.private)) {
-                deleteKey()
-                throw IOException("This device has no verified hardware-backed Keystore for Owner Mobile.")
-            }
-            return generated
+            return pair
         } catch (error: IOException) {
             throw error
         } catch (error: Exception) {
