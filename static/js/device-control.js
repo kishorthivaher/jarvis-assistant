@@ -22,9 +22,11 @@
     return Number.isNaN(date.getTime()) ? 'Last seen unavailable' : date.toLocaleString();
   }
   async function api(url, options = {}) {
+    const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
+    const csrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
+    if (csrfToken) headers['X-JARVIS-CSRF'] = csrfToken;
     const response = await fetch(url, {
-      credentials: 'same-origin', cache: 'no-store', ...options,
-      headers: {'Content-Type': 'application/json', ...(options.headers || {})}
+      credentials: 'same-origin', cache: 'no-store', ...options, headers
     });
     if (response.status === 401) {
       window.location.assign('/login');
