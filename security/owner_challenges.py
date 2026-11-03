@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from security.owner_signatures import OwnerSignatureError, verify_owner_signature
+
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ACTION_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
@@ -158,3 +160,34 @@ def consume_owner_challenge(
         ),
     ).fetchone()
     return row is not None
+
+
+def verify_and_consume_owner_challenge(
+    db, *, public_key_b64: str, signature_b64: str,
+    challenge_id: str, payload: str, owner_id: str,
+    owner_device_id: str, action: str, target_id: str,
+    now: int | None = None,
+) -> bool:
+    """Verify the registered Owner key signature, then atomically consume.
+
+    The caller must load public_key_b64 from the server-side immutable Owner
+    key registry for this exact owner/device pair. Never pass a request-supplied
+    public key. A malformed or invalid signature returns False and leaves the
+    challenge available; a valid signature consumes it at most once.
+    """
+    try:
+        valid = verify_owner_signature(public_key_b64, payload, signature_b64)
+    except OwnerSignatureError:
+        return False
+    if not valid:
+        return False
+    return consume_owner_challenge(
+        db,
+        challenge_id=challenge_id,
+        payload=payload,
+        owner_id=owner_id,
+        owner_device_id=owner_device_id,
+        action=action,
+        target_id=target_id,
+        now=now,
+    )
