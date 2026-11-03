@@ -100,13 +100,19 @@ android {
         }
     }
 
-    // Fail a requested release build unless an external signing identity is configured.
-    if (!releaseSigningConfigured && gradle.startParameter.taskNames.any {
-            it.contains("release", ignoreCase = true)
-        }) {
-        throw GradleException(
-            "Release builds are disabled until all JARVIS_RELEASE_* signing environment variables are configured."
-        )
+    // Reject every release task in the resolved task graph when no external
+    // signing identity is configured. Checking only command-line task names
+    // would miss indirect release tasks reached through aggregate tasks such
+    // as "build".
+    gradle.taskGraph.whenReady {
+        if (!releaseSigningConfigured && allTasks.any { task ->
+                task.path.startsWith(":app:") &&
+                    task.name.contains("release", ignoreCase = true)
+            }) {
+            throw GradleException(
+                "Release builds are disabled until all JARVIS_RELEASE_* signing environment variables are configured."
+            )
+        }
     }
 
     buildFeatures {
