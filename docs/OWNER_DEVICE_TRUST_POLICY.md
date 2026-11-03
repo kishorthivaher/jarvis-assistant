@@ -198,3 +198,18 @@ Proposed private service contract (not implemented or exposed yet):
 **Blockers before implementation:** confirm a supported JARVIS release signing certificate SHA-256 digest (debug and release signatures differ), decide the verifier service runtime/deployment boundary, pin the upstream verifier version, and design a fail-closed revocation cache refresh policy. The current app has no production signing identity suitable for a trusted release-app allowlist yet.
 
 No Flask enrollment route, verifier service, bootstrap token, owner public-key enrollment, or privileged approval endpoint was created in this increment. Existing owner access remains unchanged.
+
+### Eighth implementation increment — prevent premature non-attested Owner key creation
+
+- Hardened `AndroidOwnerSigningKey`: `publicKeyBase64()`, `signChallenge()`, and `isHardwareBacked()` now read an existing key only. They no longer silently create a non-attested key before the server-challenge enrollment flow.
+- The only key-creation path in this helper is now `createAttestedKeyMaterial(serverChallenge)`. This prevents an earlier convenience call from occupying the Owner alias with a key that has no server-bound attestation challenge.
+- This is a source-level safety fix; it does not register a key or authorize any action.
+
+### Verifier implementation gate — source provenance and app identity
+
+- Reviewed the official `android/keyattestation` repository and current verifier API. It is the preferred verifier over a custom parser. Its source currently exposes a Kotlin/JVM verifier with Google trust anchors, revocation serials, challenge checking, attestation application ID constraints, security-level checks, and root-of-trust checks.
+- The latest upstream `main` commit observed during review is `0e3ac2fdd54799d779e1979a96fbcba0361b2089`; GitHub reports that commit as **unsigned**. Do not consume a moving branch or blindly vendor this snapshot. Before pinning, review the exact commit and its dependency graph, verify upstream source provenance, and choose a reproducible immutable source/artifact.
+- The project does not currently configure a release signing identity in `android/app/build.gradle.kts`; CI only builds a debug APK. Therefore there is no verified production app-signing certificate digest to put in the verifier's Attestation Application ID allowlist. A debug signing digest must never be accepted as the production Owner app identity.
+- Do not create or deploy the verifier service until the release signing key is securely established, the exact package/signing digest is verified from a signed release artifact, the upstream verifier snapshot is reviewed/pinned, and revocation-list freshness behavior is tested.
+- Revocation policy: use Google's official status endpoint and honor its Cache-Control freshness. If the list is unavailable, malformed, or beyond the accepted freshness window, reject enrollment. Do not fall back to an empty revoked-serial set.
+- The app's current Android helper only requests hardware-backed storage locally; that is not server proof. Server acceptance still requires independently verified chain and extension claims.
