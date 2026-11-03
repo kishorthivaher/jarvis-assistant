@@ -1023,6 +1023,40 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertFalse(response.get_json()["success"])
         clear_attempts.assert_not_called()
 
+    def test_owner_recovery_obeys_login_rate_limit_before_pin_verification(self):
+        client = csrf_test_client(jarvis_app.app)
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-owner-session"
+
+        with patch.object(jarvis_app, "login_lock_status", return_value=(True, 120)), \
+             patch.object(jarvis_app, "verify_pin") as verify, \
+             patch.object(jarvis_app, "get_db") as get_db, \
+             patch.object(jarvis_app, "log_audit"):
+            response = client.post(
+                "/api/devices/owner-android-1/owner-recovery",
+                json={"pin": "123456"},
+            )
+
+        self.assertEqual(response.status_code, 429)
+        verify.assert_not_called()
+        get_db.assert_not_called()
+
+    def test_owner_recovery_blocks_cross_origin_requests(self):
+        client = csrf_test_client(jarvis_app.app, origin="http://attacker.example")
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-owner-session"
+
+        with patch.object(jarvis_app, "verify_pin") as verify:
+            response = client.post(
+                "/api/devices/owner-android-1/owner-recovery",
+                json={"pin": "123456"},
+            )
+
+        self.assertEqual(response.status_code, 403)
+        verify.assert_not_called()
+
     def test_owner_recovery_requires_csrf_token(self):
         client = jarvis_app.app.test_client()
         with client.session_transaction() as login_session:
