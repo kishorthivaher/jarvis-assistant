@@ -225,6 +225,68 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         )
         self.assertEqual(replay.status_code, 409)
 
+    def test_initial_admin_claim_rejects_wrong_and_expired_codes(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        now = jarvis_app.unix_time()
+        valid_code = "123456"
+        valid_digest = jarvis_app._device_secret_hash("admin-transfer-otp", valid_code)
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
+               VALUES (1,?,?,?,?,0,?)""",
+            [valid_digest,self.normal_hash,self.normal_hash,now+300,now],
+        )
+
+        wrong = self.client.post(
+            "/api/device-management/admin-bootstrap/verify",
+            json={"otp":"654321"},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(wrong.status_code, 401)
+        attempts = self.connection.execute(
+            "SELECT attempts FROM jarvis_admin_transfer_otp WHERE id=1"
+        ).fetchone()
+        self.assertEqual(attempts["attempts"], 1)
+
+        self.connection.execute(
+            "UPDATE jarvis_admin_transfer_otp SET expires_at=? WHERE id=1",
+            [now-1],
+        )
+        expired = self.client.post(
+            "/api/device-management/admin-bootstrap/verify",
+            json={"otp":valid_code},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(expired.status_code, 401)
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_session_admin WHERE id=1"
+        ).fetchone())
+
+    def test_initial_admin_claim_code_cannot_be_used_from_another_session(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        now = jarvis_app.unix_time()
+        code = "123456"
+        digest = jarvis_app._device_secret_hash("admin-transfer-otp", code)
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
+               VALUES (1,?,?,?,?,0,?)""",
+            [digest,self.normal_hash,self.normal_hash,now+300,now],
+        )
+
+        self._authenticate(self.admin_token)
+        response = self.client.post(
+            "/api/device-management/admin-bootstrap/verify",
+            json={"otp":code},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_session_admin WHERE id=1"
+        ).fetchone())
+
     def test_initial_admin_claim_cannot_replace_an_existing_admin(self):
         self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
         self._authenticate(self.normal_token)
