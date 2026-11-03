@@ -1,4 +1,4 @@
-"""Tests for immutable, active-Owner-only public-key registration."""
+"""Tests for one-time bootstrap and immutable Owner public-key registration."""
 import base64
 import sqlite3
 import unittest
@@ -11,6 +11,7 @@ from security.owner_key_registry import (
     bind_owner_public_key_after_verified_bootstrap,
     create_owner_key_registry_table,
     get_owner_public_key,
+    issue_owner_bootstrap_token,
 )
 
 
@@ -35,29 +36,46 @@ class OwnerKeyRegistryTests(unittest.TestCase):
             )
         """)
         create_owner_key_registry_table(self.db)
-        private_key = ec.generate_private_key(ec.SECP256R1())
+        self.private_key = ec.generate_private_key(ec.SECP256R1())
+        self.public_key = self.public_key_for(self.private_key)
+
+    @staticmethod
+    def public_key_for(private_key):
         der = private_key.public_key().public_bytes(
             serialization.Encoding.DER,
             serialization.PublicFormat.SubjectPublicKeyInfo,
         )
-        self.public_key = base64.b64encode(der).decode("ascii")
+        return base64.b64encode(der).decode("ascii")
 
     def tearDown(self):
         self.db.close()
 
-    def bind(self, **overrides):
+    def issue(self, **overrides):
+        values = {
+            "owner_id": "owner_1",
+            "owner_device_id": "owner_device_1",
+            "operator_authorized": True,
+            "now": 1000,
+            "ttl_seconds": 600,
+        }
+        values.update(overrides)
+        return issue_owner_bootstrap_token(self.db, **values)
+
+    def bind(self, token, **overrides):
         values = {
             "owner_id": "owner_1",
             "owner_device_id": "owner_device_1",
             "public_key_b64": self.public_key,
+            "bootstrap_token": token,
             "hardware_backed_verified": True,
-            "now": 1000,
+            "now": 1001,
         }
         values.update(overrides)
         return bind_owner_public_key_after_verified_bootstrap(self.db, **values)
 
-    def test_binds_once_to_active_owner_mobile(self):
-        fingerprint = self.bind()
+    def test_binds_once_and_consumes_token_atomically(self):
+        token = self.issue()
+        fingerprint = self.bind(token)
         self.assertEqual(len(fingerprint), 64)
         self.assertEqual(
             get_owner_public_key(
@@ -65,50 +83,84 @@ class OwnerKeyRegistryTests(unittest.TestCase):
             ),
             self.public_key,
         )
+        self.assertIsNone(self.bind(token))
 
-    def test_existing_binding_cannot_be_replaced(self):
-        first = self.bind()
-        other_private = ec.generate_private_key(ec.SECP256R1())
-        der = other_private.public_key().public_bytes(
-            serialization.Encoding.DER,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        second = self.bind(public_key_b64=base64.b64encode(der).decode("ascii"))
-        self.assertIsNone(second)
+    def test_enrolled_key_cannot_be_replaced_or_rebootstrapped(self):
+        token = self.issue()
+        self.assertIsNotNone(self.bind(token))
+        self.assertIsNone(self.issue(now=2000))
+        other = ec.generate_private_key(ec.SECP256R1())
+        self.assertIsNone(self.bind(
+            token, public_key_b64=self.public_key_for(other)
+        ))
         self.assertEqual(
             get_owner_public_key(
                 self.db, owner_id="owner_1", owner_device_id="owner_device_1"
             ),
             self.public_key,
         )
-        self.assertEqual(len(first), 64)
 
-    def test_requires_verified_hardware_backing(self):
+    def test_requires_trusted_operator_for_bootstrap_issue(self):
         with self.assertRaises(OwnerKeyRegistryError):
-            self.bind(hardware_backed_verified=False)
+            self.issue(operator_authorized=False)
+
+    def test_bootstrap_token_is_hashed_not_stored(self):
+        token = self.issue()
+        row = self.db.execute(
+            "SELECT bootstrap_token_hash FROM jarvis_owner_keys"
+        ).fetchone()
+        self.assertNotEqual(row["bootstrap_token_hash"], token)
+        self.assertEqual(len(row["bootstrap_token_hash"]), 64)
+
+    def test_expired_token_is_rejected(self):
+        token = self.issue()
+        self.assertIsNone(self.bind(token, now=1600))
+
+    def test_expired_pending_token_can_be_reissued_once(self):
+        first = self.issue()
+        second = self.issue(now=1600)
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first, second)
+        self.assertIsNone(self.bind(first, now=1601))
+        self.assertIsNotNone(self.bind(second, now=1601))
+
+    def test_wrong_token_and_wrong_owner_device_are_rejected(self):
+        token = self.issue()
+        self.assertIsNone(self.bind(token + "x"))
+        self.assertIsNone(self.bind(token, owner_id="owner_2"))
+        self.assertIsNone(self.bind(token, owner_device_id="other_device"))
+        self.assertIsNotNone(self.bind(token))
+
+    def test_requires_server_verified_hardware_attestation(self):
+        token = self.issue()
+        with self.assertRaises(OwnerKeyRegistryError):
+            self.bind(token, hardware_backed_verified=False)
+        self.assertIsNotNone(self.bind(token))
 
     def test_rejects_non_p256_key(self):
-        private_key = ec.generate_private_key(ec.SECP384R1())
-        der = private_key.public_key().public_bytes(
-            serialization.Encoding.DER,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
+        token = self.issue()
+        other = ec.generate_private_key(ec.SECP384R1())
         with self.assertRaises(OwnerKeyRegistryError):
-            self.bind(public_key_b64=base64.b64encode(der).decode("ascii"))
+            self.bind(token, public_key_b64=self.public_key_for(other))
+        self.assertIsNotNone(self.bind(token))
 
-    def test_rejects_non_owner_or_inactive_device(self):
+    def test_revoked_or_non_owner_device_cannot_enroll(self):
+        token = self.issue()
         self.db.execute(
-            "UPDATE jarvis_devices SET revoked_at = 900 WHERE device_id = ?",
+            "UPDATE jarvis_devices SET revoked_at = 1000 WHERE device_id = ?",
             ("owner_device_1",),
         )
-        self.assertIsNone(self.bind())
+        self.assertIsNone(self.bind(token))
 
-    def test_rejects_mismatched_device_and_owner(self):
-        self.assertIsNone(self.bind(owner_id="owner_2"))
+    def test_bootstrap_ttl_is_bounded(self):
+        with self.assertRaises(OwnerKeyRegistryError):
+            self.issue(ttl_seconds=901)
+        with self.assertRaises(OwnerKeyRegistryError):
+            self.issue(ttl_seconds=0)
 
     def test_invalid_ids_are_rejected(self):
         with self.assertRaises(OwnerKeyRegistryError):
-            self.bind(owner_id="owner id")
+            self.issue(owner_id="owner id")
 
 
 if __name__ == "__main__":
