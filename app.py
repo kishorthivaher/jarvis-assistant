@@ -2697,9 +2697,14 @@ def claim_device_pairing():
 @app.route("/api/device-management/sessions", methods=["GET"])
 @login_required
 def list_authenticated_sessions():
-    """List every active PIN-authenticated web/app session, not only paired agents."""
-    now = unix_time()
+    """List active sessions for the current Admin Device only."""
     current_token_hash = _session_token_hash(session.get("jarvis_server_token"))
+    admin = get_db().execute(
+        "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+    ).fetchone()
+    if not admin or not hmac.compare_digest(admin["token_hash"], current_token_hash):
+        return jsonify({"success": False, "error": "Only the current Admin Device can view active sessions."}), 403
+    now = unix_time()
     rows = get_db().execute(
         """
         SELECT s.token_hash, s.created_at, s.expires_at,
@@ -2757,9 +2762,13 @@ def revoke_authenticated_session(session_ref):
               SELECT 1 FROM jarvis_session_admin
               WHERE id = 1 AND token_hash = jarvis_sessions.token_hash
           )
+          AND EXISTS (
+              SELECT 1 FROM jarvis_session_admin
+              WHERE id = 1 AND token_hash = ?
+          )
         RETURNING token_hash
         """,
-        [now, session_ref, now],
+        [now, session_ref, now, current_hash],
     ).fetchone()
     if not result:
         protected = get_db().execute(
@@ -2797,9 +2806,6 @@ def request_admin_transfer():
     if not target:
         return jsonify({"success": False, "error": "Selected device is no longer active."}), 404
     now = unix_time()
-    previous = get_db().execute("SELECT last_sent_at FROM jarvis_admin_transfer_otp WHERE id=1").fetchone()
-    if previous and int(previous["last_sent_at"]) > now - OTP_RESEND_SECONDS:
-        return jsonify({"success": False, "error": "Please wait before requesting another code."}), 429
     code = f"{secrets.randbelow(1000000):06d}"
     digest = _device_secret_hash("admin-transfer-otp", code)
     get_db().execute(
@@ -2808,9 +2814,13 @@ def request_admin_transfer():
            VALUES (1,?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET
            code_hash=excluded.code_hash,target_token_hash=excluded.target_token_hash,
            requester_token_hash=excluded.requester_token_hash,expires_at=excluded.expires_at,
-           attempts=0,last_sent_at=excluded.last_sent_at""",
-        [digest,target_hash,current_hash,now+OTP_EXPIRY_SECONDS,now],
-    )
+           attempts=0,last_sent_at=excluded.last_sent_at
+           WHERE jarvis_admin_transfer_otp.last_sent_at <= ?
+           RETURNING id""",
+        [digest,target_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,now-OTP_RESEND_SECONDS],
+    ).fetchone()
+    if not claimed:
+        return jsonify({"success":False,"error":"Please wait before requesting another code."}),429
     try:
         if not all((BREVO_API_KEY,BREVO_SENDER_EMAIL,BREVO_SENDER_NAME,JARVIS_RECOVERY_EMAIL)):
             raise RuntimeError("Email service is not configured.")
