@@ -862,6 +862,67 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIn("SET status = 'failed'", recovery[0])
         self.assertEqual(recovery[1][1], "device-test")
 
+    def test_agent_rejects_duplicate_acknowledgement_replay(self):
+        command_state = {"status": "claimed"}
+
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if (
+                "UPDATE jarvis_device_commands" in sql
+                and "RETURNING command_id, action" in sql
+            ):
+                # Model the database's conditional UPDATE: only the first
+                # acknowledgement can transition a claimed command.
+                if command_state["status"] == "claimed":
+                    command_state["status"] = params[0]
+                    result.fetchone.return_value = {
+                        "command_id": "cmd-replay",
+                        "action": "apps.list",
+                    }
+                else:
+                    result.fetchone.return_value = None
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        with (
+            patch.object(jarvis_app, "_device_command_relay_enabled", return_value=True),
+            patch.object(jarvis_app, "_device_from_bearer", return_value={
+                "device_id": "device-test",
+                "owner_id": "test-owner-id",
+                "platform": "windows",
+            }),
+        ):
+            headers = {"Authorization": "Bearer test-device-token"}
+            payload = {
+                "status": "completed",
+                "result_code": "ok",
+                "result_summary": "Completed once",
+            }
+            first = self.client.post(
+                "/api/device-agent/commands/cmd-replay/ack",
+                headers=headers,
+                json=payload,
+            )
+            second = self.client.post(
+                "/api/device-agent/commands/cmd-replay/ack",
+                headers=headers,
+                json=payload,
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(command_state["status"], "completed")
+        acknowledgement_updates = [
+            sql for sql, _ in self.db_calls
+            if "RETURNING command_id, action" in sql
+        ]
+        self.assertEqual(len(acknowledgement_updates), 2)
+        self.assertTrue(all("status = 'claimed'" in sql for sql in acknowledgement_updates))
+
     def test_device_agent_can_sync_its_own_permission_snapshot(self):
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
