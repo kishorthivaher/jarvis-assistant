@@ -53,11 +53,41 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Validate development backend URL
+        env:
+          JARVIS_BASE_URL: ${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          value = os.environ.get("JARVIS_BASE_URL", "")
+          parsed = urlsplit(value)
+          host = (parsed.hostname or "").lower().rstrip(".")
+          production_hosts = {"jarvis-assistant-f5tw.onrender.com"}
+          local_http_hosts = {"10.0.2.2", "127.0.0.1", "localhost"}
+
+          if not value or host in production_hosts:
+              raise SystemExit("Refusing to build against the JARVIS production backend.")
+          if parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+              raise SystemExit("JARVIS_BASE_URL must be a plain origin without credentials, path, query, or fragment.")
+          if parsed.scheme == "https" and host:
+              pass
+          elif parsed.scheme == "http" and host in local_http_hosts:
+              pass
+          else:
+              raise SystemExit("JARVIS_BASE_URL must be HTTPS or an approved local HTTP development origin.")
+          print("Development backend URL accepted.")
+          PY
+
       - name: Run Android unit tests and build debug APK
         working-directory: android
+        env:
+          JARVIS_BASE_URL: ${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}
         run: |
           gradle --no-daemon \
-            -PjarvisBaseUrl="${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}" \
+            -PjarvisBaseUrl="$JARVIS_BASE_URL" \
             :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify release signing fails closed without secrets
