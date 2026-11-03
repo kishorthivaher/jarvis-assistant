@@ -64,6 +64,20 @@ Remaining gaps:
 
 An Android origin-policy unit-test file has been added at `android/app/src/test/java/com/jarvis/assistant/JarvisOriginPolicyTest.kt`. It covers same-origin paths/default HTTPS port and rejects scheme, host, port, lookalike-host, user-info, null, blank, and malformed URLs. The test has not yet been executed and CI is not verified.
 
+## Browser session inactivity timeout
+
+The server-side browser session uses a strict one-hour inactivity window. Normal authenticated requests update `last_activity` and extend the session expiry by one hour. At the exact 60-minute idle boundary the session is invalid; the browser must return to the PIN login page.
+
+The `POST /api/automation/due` background reminder poll is explicitly excluded from activity refresh. Its periodic 30-second polling therefore cannot keep an unattended browser session alive. PIN reset also increments the authentication epoch and revokes existing server sessions.
+
+Regression coverage is in `tests/test_session_idle_timeout.py`:
+- valid one second before the 60-minute boundary;
+- invalid exactly at and after the boundary;
+- absolute expiry and explicit revocation;
+- background automation polling does not update `last_activity`.
+
+The voice-mode smoke suite now also verifies that a redirected chat request returns the user to `/login`. Device Control and Voice Output handle both HTTP 401 and followed redirects by navigating to the PIN page. Their script cache keys were refreshed to ensure clients receive the new behavior.
+
 ## Browser CSRF route inventory
 
 A route inventory of `app.py` shows `_same_origin_device_request()` is applied to the following browser mutation routes:
@@ -101,6 +115,13 @@ On development commit `210bd00362f25d014441cde3a31fcee45f9bf353`:
 - JARVIS Module Tests: PASS, including frontend syntax/smoke tests, Chromium browser tests, Python module tests, dependency audit, and isolated Turso integration tests.
 - JARVIS Android CI: PASS, including Android unit tests and debug APK build/upload.
 - These are automated CI results only. Physical Android and Windows device testing has not been completed. No main-branch merge or live Render deployment was performed.
+
+## Latest CI verification
+
+Development commit `1adc711d27980f4909e1e6a58fd8b86c38b2c117`:
+- JARVIS Module Tests: PASS, including Python unit/integration tests, CSRF and one-hour idle-timeout regression tests, frontend smoke tests, Chromium browser tests, dependency audit, and isolated Turso integration tests.
+- JARVIS Android CI: PASS, including Android unit tests and debug APK build/upload.
+- These automated checks do not replace physical Android/Windows device testing. No main-branch merge or live Render deployment was performed.
 
 ## Current review conclusion
 
