@@ -246,6 +246,28 @@ def log_audit(action, target=None, status="success", details=None):
 # DATABASE INITIALIZATION
 # =========================================================
 
+def _ensure_device_credential_schema(conn):
+    """Add rotation metadata without expiring or changing existing credentials.
+
+    NULL credential expiry deliberately preserves every legacy paired device.
+    The fields are inert until the server and both native clients implement
+    the complete rotation protocol.
+    """
+    for column, definition in (
+        ("credential_expires_at", "INTEGER"),
+        ("pending_rotation_nonce_hash", "TEXT"),
+        ("pending_rotation_token_hash", "TEXT"),
+        ("pending_rotation_expires_at", "INTEGER"),
+    ):
+        try:
+            conn.execute(
+                f"ALTER TABLE jarvis_devices ADD COLUMN {column} {definition}"
+            )
+        except Exception as error:
+            if "duplicate column" not in str(error).lower():
+                raise
+
+
 def init_db():
     conn = get_db()
 
@@ -462,7 +484,11 @@ def init_db():
             token_hash TEXT NOT NULL UNIQUE,
             created_at INTEGER NOT NULL,
             last_seen_at INTEGER,
-            revoked_at INTEGER
+            revoked_at INTEGER,
+            credential_expires_at INTEGER,
+            pending_rotation_nonce_hash TEXT,
+            pending_rotation_token_hash TEXT,
+            pending_rotation_expires_at INTEGER
         )
     """)
     # Additive session metadata migration. Existing paired devices retain permanent access
@@ -480,6 +506,9 @@ def init_db():
         except Exception as error:
             if "duplicate column" not in str(error).lower():
                 raise
+
+    # Add rotation metadata only; no expiry enforcement is enabled here.
+    _ensure_device_credential_schema(conn)
 
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
