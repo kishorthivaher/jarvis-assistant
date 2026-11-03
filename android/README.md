@@ -23,6 +23,8 @@ The Android app does **not** hardcode or default to the live production Render s
 
 ## Build in GitHub Actions
 
+The CI workflow defaults to the local emulator development origin and rejects the known production Render hostname, including when a manual workflow input is supplied. Do not use a production URL for development builds.
+
 Push to `feature/universal-device-control` or run **Build JARVIS Android APK** manually from the Actions tab. The workflow runs Android operation-policy unit tests before assembling the debug APK. Download the `jarvis-android-debug-apk` artifact from a successful workflow run.
 
 The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
