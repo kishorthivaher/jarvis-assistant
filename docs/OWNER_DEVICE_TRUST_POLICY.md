@@ -302,3 +302,23 @@ The baseline verdict checks include:
 The API's integrity verdict is supplementary to, not a replacement for, the Owner P-256 private-key signature. Privileged Owner actions still require a signature over the exact server challenge/action/target, and the server must atomically consume that challenge once. Do not cache verdicts or allow a valid integrity token to authorize a different action or later session.
 
 No SDK dependency, Cloud project, Play Console setting, API route, or enforcement behavior has been changed. Play Integrity remains an evaluation candidate pending distribution decision, signing identity, backend verification design, quotas/cost review, and real-device compatibility tests.
+
+
+## Distribution-channel decision gate — 2026-11-03
+
+The current Android project produces a debug APK for direct testing. Its package ID is `com.jarvis.assistant`; no Play Integrity SDK or Play Console linkage is configured in the repository. Do not assume the current debug APK can satisfy Google Play app-recognition or licensing verdicts.
+
+Official Play Integrity semantics relevant to this project:
+- `PLAY_RECOGNIZED` means the package and signing certificate match a version distributed by Google Play.
+- `LICENSED` means the user acquired/updated the app through Google Play; a sideloaded APK can return `UNLICENSED`.
+- Google documents that apps distributed exclusively outside Google Play should not require `PLAY_RECOGNIZED` or `LICENSED`; an app distributed both on and outside Google Play may require recognition while not requiring licensing. These are policy choices, not a reason to weaken the independent Owner key proof.
+
+Until the distribution channel is explicitly selected, keep Play Integrity integration and any strict verdict allowlist out of the privileged Owner enrollment path. The independent P-256 Owner signature, verified hardware-backed key attestation, one-time bootstrap, challenge binding, and recovery requirements remain mandatory. Play Integrity is an additional app/device risk signal and must never substitute for the Owner private-key signature.
+
+| Distribution model | App recognition policy | Licensing policy | Required independent Owner proof |
+| --- | --- | --- | --- |
+| Google Play only | Require `PLAY_RECOGNIZED` | Require `LICENSED` | P-256 signature + verified key attestation |
+| Direct APK only | Do not require Play recognition | Do not require Play licensing | P-256 signature + verified key attestation; assess device integrity separately |
+| Both channels | Require recognition for Play release; define separate, signed direct-build allowlist | Do not require licensing for direct APK | P-256 signature + verified key attestation; bind each release certificate/build channel explicitly |
+
+No APK certificate digest has yet been approved for the server allowlist. The debug signing certificate is not a release identity. Do not register debug or unknown certificates as production Owner app identity. A release certificate digest must be extracted from the actual signed release artifact and reviewed before enrollment is enabled.
