@@ -168,7 +168,8 @@ class DevicePairingRouteTests(unittest.TestCase):
             headers={"Authorization": "Bearer owner-mobile-secret"},
             json={
                 "target_platform": "windows",
-                "session_type": "permanent",
+                "session_type": "temporary",
+                "duration_hours": 2,
             },
         )
         self.assertEqual(response.status_code, 409)
