@@ -23,7 +23,8 @@ android {
     }.getOrNull()
     val configuredHost = parsedJarvisBaseUrl?.host?.lowercase()
     val configuredPort = parsedJarvisBaseUrl?.port ?: -1
-    val isProductionBackend = configuredHost == "jarvis-assistant-f5tw.onrender.com"
+    // DNS hostnames are case-insensitive and a trailing root dot is equivalent.
+    val isProductionBackend = configuredHost?.trimEnd('.') == "jarvis-assistant-f5tw.onrender.com"
     val validDnsHost = configuredHost != null && Regex(
         "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:[.](?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$"
     ).matches(configuredHost)
