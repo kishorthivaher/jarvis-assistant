@@ -85,7 +85,7 @@ The same explicit Origin/Fetch-Metadata check was not present in the route bodie
 - `POST /api/automation/push/subscriptions` and `DELETE /api/automation/push/subscriptions`
 - Authentication flow mutations: `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgot`, `POST /auth/verify-otp`, and `POST /auth/reset-pin`.
 
-This inventory is a source-review finding, not a demonstrated exploit. Before adding a session CSRF token, trace every frontend fetch/form call and response behavior so the token is sent consistently without breaking the native Android WebView, login recovery, or service-worker flows. Keep strict Origin validation as defense in depth. Device-agent routes authenticated only by Authorization Bearer are not cookie-session CSRF endpoints; do not add browser CSRF tokens to those agent calls.
+This inventory is a source-review finding, not a demonstrated exploit. A session-bound CSRF token has since been added to the browser mutation path; the route inventory remains useful for confirming coverage. Keep strict Origin validation as defense in depth. Device-agent routes authenticated only by Authorization Bearer are not cookie-session CSRF endpoints and are exempt from the browser-session token middleware.
 
 ## Session CSRF implementation notes
 
@@ -93,7 +93,7 @@ The development branch now creates a random 256-bit session-bound CSRF token and
 
 The middleware exempts only `/api/device-agent/` routes because those endpoints authenticate with device bearer credentials rather than the browser cookie session. Device dashboard routes remain protected by both the CSRF token and their existing route-level same-origin checks.
 
-The login page receives an anonymous-session token; successful PIN login rotates it after clearing the anonymous session. Successful PIN reset clears the session and the frontend reloads `/login` to obtain a fresh token. First-party dashboard, device, voice, and login scripts now attach the token. Unit tests in `tests/test_csrf.py` cover matching, mismatched, missing, empty, and non-string token values. These tests and the full integration suite have not yet been executed; CI and Android WebView Origin behavior remain unverified.
+The login page receives an anonymous-session token; successful PIN login rotates it after clearing the anonymous session. Successful PIN reset clears the session and the frontend reloads `/login` to obtain a fresh token. First-party dashboard, device, voice, and login scripts now attach the token. Unit tests in `tests/test_csrf.py` cover matching, mismatched, missing, empty, and non-string token values. The same four cases passed in an isolated Python harness, but the repository test file, full integration suite, CI, and Android WebView Origin behavior remain unverified.
 
 ## Current review conclusion
 
