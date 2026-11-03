@@ -81,7 +81,11 @@ class SessionIdleTimeoutTests(unittest.TestCase):
     def test_background_automation_poll_does_not_extend_user_idle_timeout(self):
         self.insert_session(last_activity=1000)
         with jarvis_app.app.test_request_context("/api/automation/due"):
-            jarvis_app.request._get_current_object().endpoint = "automation_due"
+            request = jarvis_app.request._get_current_object()
+            request.url_rule = next(
+                rule for rule in jarvis_app.app.url_map.iter_rules()
+                if rule.endpoint == "automation_due"
+            )
             with (
                 patch.object(jarvis_app, "get_db", return_value=self.db),
                 patch.object(jarvis_app, "unix_time", return_value=4599),
