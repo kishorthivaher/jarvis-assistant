@@ -43,6 +43,15 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("RETURNING id", source)
         self.assertIn("if not claimed:", source)
 
+    def test_otp_verification_uses_current_code_in_atomic_admin_update(self):
+        source = route_source("verify_admin_transfer")
+        self.assertIn("otp.code_hash=?", source)
+        self.assertIn("otp.requester_token_hash=?", source)
+        self.assertIn("otp.target_token_hash=?", source)
+        self.assertIn("otp.expires_at>?", source)
+        self.assertIn("otp.attempts<?", source)
+        self.assertIn("DELETE FROM jarvis_admin_transfer_otp", source)
+
 
 if __name__ == "__main__":
     unittest.main()
