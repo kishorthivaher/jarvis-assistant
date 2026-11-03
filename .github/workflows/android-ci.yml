@@ -67,9 +67,15 @@ jobs:
           host = (parsed.hostname or "").lower().rstrip(".")
           production_hosts = {"jarvis-assistant-f5tw.onrender.com"}
           local_http_hosts = {"10.0.2.2", "127.0.0.1", "localhost"}
+          try:
+              port = parsed.port
+          except ValueError as exc:
+              raise SystemExit("JARVIS_BASE_URL contains an invalid port.") from exc
 
           if not value or host in production_hosts:
               raise SystemExit("Refusing to build against the JARVIS production backend.")
+          if port == 0 or (port is not None and not 1 <= port <= 65535):
+              raise SystemExit("JARVIS_BASE_URL contains an invalid port.")
           if parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
               raise SystemExit("JARVIS_BASE_URL must be a plain origin without credentials, path, query, or fragment.")
           if parsed.scheme == "https" and host:
@@ -90,7 +96,7 @@ jobs:
             -PjarvisBaseUrl="$JARVIS_BASE_URL" \
             :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Verify production backend and hostname variants are rejected by Gradle
+      - name: Verify unsafe backend URL variants are rejected by Gradle
         working-directory: android
         shell: bash
         run: |
@@ -98,7 +104,14 @@ jobs:
           for URL in \
             "https://jarvis-assistant-f5tw.onrender.com" \
             "https://JARVIS-ASSISTANT-F5TW.ONRENDER.COM" \
-            "https://jarvis-assistant-f5tw.onrender.com."
+            "https://jarvis-assistant-f5tw.onrender.com." \
+            "http://dev.example.com" \
+            "https://user@dev.example.com" \
+            "https://dev.example.com/path" \
+            "https://dev.example.com?query=1" \
+            "https://dev.example.com#fragment" \
+            "https://dev.example.com:0" \
+            "https://dev.example.com:99999"
           do
             set +e
             OUTPUT="$(gradle --no-daemon -PjarvisBaseUrl="$URL" :app:tasks 2>&1)"
