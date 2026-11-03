@@ -109,6 +109,20 @@ class DeviceControlSchemaTests(unittest.TestCase):
         )
 
 
+    def test_device_token_rotation_columns_exist_in_fresh_schema(self):
+        columns = {
+            row["name"]
+            for row in self.db.execute(
+                "PRAGMA table_info(jarvis_devices)"
+            ).fetchall()
+        }
+        self.assertTrue({
+            "credential_expires_at",
+            "pending_rotation_nonce_hash",
+            "pending_rotation_token_hash",
+            "pending_rotation_expires_at",
+        }.issubset(columns))
+
     def test_device_command_schema_requires_valid_state_and_device(self):
         now = int(time.time())
         self.db.execute(
