@@ -107,3 +107,24 @@ class JarvisVoiceCommandParserTest {
         assertNull(JarvisVoiceCommandParser.parse("I should call Alice tomorrow"))
     }
 }
+
+
+    @Test
+    fun parsesExplicitPhotoFileAndContactCommands() {
+        assertTrue(JarvisVoiceCommandParser.parse("show my recent photos") is PendingAction.FilePicker)
+        assertTrue(JarvisVoiceCommandParser.parse("delete my photos") is PendingAction.DeletePhoto)
+        assertTrue(JarvisVoiceCommandParser.parse("call Alice Johnson") is PendingAction.ContactCall)
+    }
+
+    @Test
+    fun rejectsOutOfRangeAlarmAndTimerValues() {
+        assertNull(JarvisVoiceCommandParser.parse("set alarm for 25:90"))
+        assertNull(JarvisVoiceCommandParser.parse("set timer for 0 seconds"))
+    }
+
+    @Test
+    fun acceptsOuterWhitespaceButStillRequiresExactCommand() {
+        val action = JarvisVoiceCommandParser.parse("  set timer for 5 minutes  ")
+        assertTrue(action is PendingAction.Timer)
+        assertEquals(300, (action as PendingAction.Timer).seconds)
+    }
