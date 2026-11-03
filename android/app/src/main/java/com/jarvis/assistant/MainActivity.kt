@@ -227,14 +227,25 @@ class MainActivity : ComponentActivity() {
                                                             Manifest.permission.RECORD_AUDIO
                                                         ) == PackageManager.PERMISSION_GRANTED
 
-                                                    if (wantsAudio && trustedRequestOrigin && hasMicPermission) {
-                                                        request.grant(
-                                                            arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                                                        )
-                                                    } else {
-                                                        request.deny()
+                                                    try {
+                                                        if (wantsAudio && trustedRequestOrigin && hasMicPermission) {
+                                                            // WebView permission callbacks can become stale during navigation
+                                                            // or Activity teardown. Treat a failed grant as a denied request.
+                                                            runCatching {
+                                                                request.grant(
+                                                                    arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                                                                )
+                                                            }.onFailure {
+                                                                runCatching { request.deny() }
+                                                            }
+                                                        } else {
+                                                            runCatching { request.deny() }
+                                                        }
+                                                    } finally {
+                                                        if (pendingWebPermissionRequest === request) {
+                                                            pendingWebPermissionRequest = null
+                                                        }
                                                     }
-                                                    pendingWebPermissionRequest = null
                                                 }
                                             }
                                         }
