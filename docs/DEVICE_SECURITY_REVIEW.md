@@ -39,6 +39,31 @@ Do not use production database credentials for development testing.
 6. Background agent: HTTPS enforcement, redirect refusal, Windows Credential Manager unavailable, transient network backoff, server 401 and successful reconnect. Windows URL, redirect, opt-in and backoff unit tests are present in `tests/test_windows_agent_security.py`; execution and CI status remain unverified.
 7. Verify command execution remains disabled when either server-side execution flag is false, even if a device requests polling.
 
+## Android client review findings
+
+Source inspected:
+- `android/app/src/main/java/com/jarvis/assistant/JarvisAndroidDeviceAgent.kt`
+- `android/app/src/main/java/com/jarvis/assistant/JarvisDeviceSyncWorker.kt`
+- `android/app/src/main/java/com/jarvis/assistant/MainActivity.kt`
+- `android/app/src/main/AndroidManifest.xml`
+
+Verified safeguards:
+- Device token is encrypted with AES-GCM using a non-exportable Android Keystore key; encrypted preferences are committed synchronously.
+- OkHttp redirects and SSL redirects are disabled, preventing bearer credentials from being forwarded to a redirected host.
+- HTTP 401 clears the local Android device credential and requires pairing again; the app does not attempt automatic token rotation.
+- WebView navigation and native message bridge are restricted to the configured origin; third-party cookies, file access, content access, and mixed content are disabled.
+- WebView microphone permission is granted only for the configured origin and only when Android microphone permission is already granted; stale permission requests are denied on release/pause.
+- WebView resources and message listener are cleaned up on release and Activity destruction; background agent loop is cancelled on pause/destroy.
+- The one-hour Android resume check reloads the WebView after the Activity has been paused for at least one hour. It is not, by itself, proof of a foreground user-idle timer; server-side browser session expiry remains the authoritative PIN reauthentication control.
+
+Remaining gaps:
+- Android owner-device token has no independent credential expiry or automatic rotation/recovery flow. Since the owner mobile is the authority for approving further devices, recovery after owner-token loss must be designed before enforcing credential expiry.
+- Keystore invalidation/corrupt ciphertext currently clears local credentials and returns the device to an unpaired state; verify owner-mobile recovery is possible without an unsafe bypass.
+- Add runtime tests for 401 credential clearing, redirect refusal, encrypted-store failure/key invalidation, background worker retry behavior, and actual PIN reauthentication after one hour of inactivity while the app remains foregrounded.
+- Physical Android device testing is still required for lifecycle, microphone permission, Doze/WorkManager, Keystore restore/invalidation, and PIN reauthentication.
+
+An Android origin-policy unit-test file has been added at `android/app/src/test/java/com/jarvis/assistant/JarvisOriginPolicyTest.kt`. It covers same-origin paths/default HTTPS port and rejects scheme, host, port, lookalike-host, user-info, null, blank, and malformed URLs. The test has not yet been executed and CI is not verified.
+
 ## Current review conclusion
 
 The code already has useful safeguards: one-time hashed pairing challenges, pairing rate limits, owner-bound device records, revocation checks, per-device permission grants, command approval states, command expiry/leases, no-store responses, HTTPS enforcement in the Windows agent, and protected credential storage.
