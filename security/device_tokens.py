@@ -12,6 +12,8 @@ import re
 import secrets
 
 DEVICE_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60
+ROTATION_PENDING_TTL_SECONDS = 15 * 60
+ROTATE_BEFORE_SECONDS = 14 * 24 * 60 * 60
 ROTATION_NONCE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{22,128}$")
 
 
