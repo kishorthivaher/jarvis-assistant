@@ -120,6 +120,21 @@ jobs:
           fi
           grep -F "Release builds are disabled until all JARVIS_RELEASE_* signing environment variables are configured." <<< "$OUTPUT"
 
+      - name: Verify aggregate build cannot bypass release signing gate
+        working-directory: android
+        shell: bash
+        run: |
+          set +e
+          OUTPUT="$(gradle --no-daemon --dry-run build 2>&1)"
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "Aggregate build unexpectedly included release tasks without signing credentials."
+            exit 1
+          fi
+          grep -F "Release builds are disabled until all JARVIS_RELEASE_* signing environment variables are configured." <<< "$OUTPUT"
+
       - name: Verify partial release signing configuration is rejected
         working-directory: android
         shell: bash
