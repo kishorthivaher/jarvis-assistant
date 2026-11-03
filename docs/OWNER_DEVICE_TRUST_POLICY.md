@@ -257,3 +257,15 @@ A further source review found Google's Android-maintained Key Attestation Librar
 Google's current Android guidance also recommends evaluating Play Integrity API as the managed route for platform attestation. It may simplify certificate/root/revocation maintenance, but JARVIS must first establish whether the app's distribution and account setup satisfy Play Integrity requirements and whether its verdict semantics meet the Owner-key binding policy. Do not replace the explicit Android Keystore P-256 signing key with a generic integrity verdict; the backend still needs proof of possession of the exact registered public key for every privileged action.
 
 Decision remains **no verifier dependency selected and no Owner enrollment enabled** until source pinning, package/signing identity, private verifier boundary, revocation freshness, and test vectors are independently verified.
+
+
+### Verifier source-selection correction — 2026-11-03
+
+The upstream review distinguishes two separate candidates; they must not be conflated:
+
+- Google's Android Gitiles mirror of `platform/external/android-key-attestation` describes its library as maintained alongside Android and intended for production use, and provides server-side chain-validation sample code. The reviewed HEAD tree was `a2f7b817e4905d41e1e7c6696709668b9968e827`. This is a platform-maintained ASN.1/attestation-record parser and sample, not automatically equivalent to a complete modern verifier.
+- Android Developers' current guidance recommends the Kotlin verification library at `github.com/android/keyattestation` for certificate-chain verification, including edge cases. Its verifier supports Google trust anchors, revocation status, time sources, challenge checks, and Attestation Application ID constraints. Its README warns that challenge-only checks do not fully prevent relay attacks and requires binding to request-specific data.
+- The old `google/android-key-attestation` GitHub repository is archived/deprecated; do not select it.
+- The newer Kotlin verifier candidate remains subject to immutable source pinning, commit-signature/provenance review, reproducible build, dependency audit, and test-vector review. A release tag or repository README alone is not sufficient evidence of a trusted binary.
+
+Updated decision: evaluate the modern Kotlin verifier as the preferred complete verifier candidate; use the Gitiles library only as a separately reviewed parsing/reference implementation if needed. Do not vendor either yet. Keep private server-side verification, exact JARVIS package/signing-certificate constraint, request-bound short-lived challenge, revocation freshness, and fail-closed behavior mandatory.
