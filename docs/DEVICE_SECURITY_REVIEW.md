@@ -17,7 +17,7 @@ This is a source-code review, not a penetration test. Runtime tests, CI verifica
 | Command replay | Command expiry, single transition to claimed, lease expiry is terminal, ack requires claimed state | Implemented in source; concurrency test pending | Verify duplicate claim/ack, stale lease and duplicate command IDs are rejected. |
 | CSRF | Mutating browser device endpoints require same-origin Origin and reject cross-site Fetch Metadata | Partial | Add explicit CSRF token protection for authenticated browser mutations; retain strict Origin validation. |
 | Unauthorized device blocking | Bearer token is HMAC-hashed; lookup requires active, unrevoked, unexpired device | Implemented in source; runtime test pending | Verify malformed, unknown, revoked and expired tokens all fail closed. |
-| Background connection | Windows agent requires HTTPS except localhost, stores token in Windows Credential Manager, disables redirects, uses bounded reconnect backoff | Implemented in source; physical test pending | Test TLS failure, redirect rejection, 401 stop/re-pair behavior, credential-store failure and reconnect recovery. |
+| Background connection | Windows agent requires HTTPS except localhost, stores token in Windows Credential Manager, disables redirects, uses bounded reconnect backoff | Source and unit-test coverage added; tests not yet executed in the repository environment; physical test pending | Verify TLS failure, redirect rejection, 401 stop/re-pair behavior, credential-store failure and reconnect recovery. |
 
 ## Important security boundary
 
@@ -36,7 +36,7 @@ Do not use production database credentials for development testing.
 3. Token lifecycle: permanent/owner credential expiry, rotation, revocation and old-token rejection.
 4. Replay: repeated command claim, duplicate acknowledgement, expired command, expired lease and concurrent claim.
 5. CSRF: missing Origin, cross-origin Origin, cross-site Fetch Metadata, same-origin request and malformed Origin.
-6. Background agent: HTTPS enforcement, redirect refusal, Windows Credential Manager unavailable, transient network backoff, server 401 and successful reconnect.
+6. Background agent: HTTPS enforcement, redirect refusal, Windows Credential Manager unavailable, transient network backoff, server 401 and successful reconnect. Windows URL, redirect, opt-in and backoff unit tests are present in `tests/test_windows_agent_security.py`; execution and CI status remain unverified.
 7. Verify command execution remains disabled when either server-side execution flag is false, even if a device requests polling.
 
 ## Current review conclusion
