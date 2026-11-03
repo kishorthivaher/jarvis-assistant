@@ -14,6 +14,27 @@ class JarvisVoiceCommandParserTest {
     }
 
     @Test
+    fun parsesExplicitSmsCommand() {
+        val action = JarvisVoiceCommandParser.parse("send message to 9876543210 saying hello there")
+        assertTrue(action is PendingAction.Sms)
+        action as PendingAction.Sms
+        assertEquals("9876543210", action.number)
+        assertEquals("hello there", action.body)
+    }
+
+    @Test
+    fun parsesExplicitEmailCommand() {
+        val action = JarvisVoiceCommandParser.parse(
+            "send email to boss@example.com subject Status saying Build is ready"
+        )
+        assertTrue(action is PendingAction.Email)
+        action as PendingAction.Email
+        assertEquals("boss@example.com", action.address)
+        assertEquals("Status", action.subject)
+        assertEquals("Build is ready", action.body)
+    }
+
+    @Test
     fun parsesExplicitAlarmCommand() {
         val action = JarvisVoiceCommandParser.parse("set alarm for 7 pm")
         assertTrue(action is PendingAction.Alarm)
@@ -51,5 +72,38 @@ class JarvisVoiceCommandParserTest {
     @Test
     fun rejectsIncidentalTimerMention() {
         assertNull(JarvisVoiceCommandParser.parse("I like the word timer but no timer intent"))
+    }
+
+    @Test
+    fun rejectsSmsWithTrailingUnrelatedText() {
+        assertNull(
+            JarvisVoiceCommandParser.parse(
+                "send message to 9876543210 saying hello and then do something else"
+            )
+        )
+    }
+
+    @Test
+    fun rejectsIncidentalEmailMention() {
+        assertNull(
+            JarvisVoiceCommandParser.parse(
+                "I might send email to boss@example.com when I get home"
+            )
+        )
+    }
+
+    @Test
+    fun rejectsDeletePhotoCommandWithTrailingText() {
+        assertNull(JarvisVoiceCommandParser.parse("delete my photos after I review them"))
+    }
+
+    @Test
+    fun rejectsFilePickerCommandWithTrailingText() {
+        assertNull(JarvisVoiceCommandParser.parse("show me photos after work maybe"))
+    }
+
+    @Test
+    fun rejectsIncidentalContactCallMention() {
+        assertNull(JarvisVoiceCommandParser.parse("I should call Alice tomorrow"))
     }
 }
