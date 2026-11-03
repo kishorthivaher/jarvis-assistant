@@ -294,14 +294,39 @@
       });
 
       const revoke = document.createElement('button');
-      revoke.type = 'button'; revoke.className = 'device-revoke'; revoke.textContent = 'Revoke';
+      revoke.type = 'button';
+      revoke.className = 'device-revoke';
+      revoke.textContent = device.is_owner_device ? 'Recover owner mobile' : 'Revoke';
       revoke.addEventListener('click', async () => {
-        if (!window.confirm('Revoke access for ' + (device.device_name || 'this device') + '?')) return;
+        const isOwner = Boolean(device.is_owner_device);
+        const promptText = isOwner
+          ? 'Owner recovery will disconnect this primary Android phone. Enter your current 6-digit JARVIS PIN to continue.'
+          : 'Revoke access for ' + (device.device_name || 'this device') + '?';
+        if (!window.confirm(promptText)) return;
+        let pin = '';
+        if (isOwner) {
+          pin = window.prompt('Re-enter your 6-digit JARVIS PIN:') || '';
+          if (!/^[0-9]{6}$/.test(pin)) {
+            setStatus('Recovery cancelled. A valid 6-digit PIN is required.', true);
+            return;
+          }
+        }
         revoke.disabled = true;
         try {
-          await api('/api/devices/' + encodeURIComponent(device.device_id), {method: 'DELETE'});
-          setStatus('Device access revoked.'); await loadDevices();
-        } catch (error) { setStatus(error.message, true); revoke.disabled = false; }
+          if (isOwner) {
+            await api('/api/devices/' + encodeURIComponent(device.device_id) + '/owner-recovery', {
+              method: 'POST', body: JSON.stringify({pin})
+            });
+            setStatus('Owner mobile revoked. Pair your replacement Android phone now.');
+          } else {
+            await api('/api/devices/' + encodeURIComponent(device.device_id), {method: 'DELETE'});
+            setStatus('Device access revoked.');
+          }
+          await loadDevices();
+        } catch (error) {
+          setStatus(error.message, true);
+          revoke.disabled = false;
+        }
       });
       actions.append(state, permissionsButton, operationsButton, revoke);
       card.append(main, actions, permissionPanel, operationsPanel);
