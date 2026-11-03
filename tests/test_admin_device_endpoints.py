@@ -173,6 +173,85 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(admin["token_hash"], self.admin_hash)
 
+    def test_initial_admin_claim_requires_recovery_email_otp(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        status = self.client.get("/api/device-management/admin-status")
+        self.assertEqual(status.status_code, 200)
+        self.assertFalse(status.get_json()["admin_configured"])
+
+        class MailResponse:
+            def raise_for_status(self):
+                return None
+
+        with patch.multiple(
+            jarvis_app,
+            BREVO_API_KEY="test-key",
+            BREVO_SENDER_EMAIL="sender@example.invalid",
+            BREVO_SENDER_NAME="JARVIS Test",
+            JARVIS_RECOVERY_EMAIL="recovery@example.invalid",
+        ), patch.object(jarvis_app.requests, "post", return_value=MailResponse()) as send:
+            requested = self.client.post(
+                "/api/device-management/admin-bootstrap/request",
+                json={},
+                headers=self._same_origin(),
+            )
+            self.assertEqual(requested.status_code, 200)
+            code_match = re.search(
+                r"Code: ([0-9]{6})",
+                send.call_args.kwargs["json"]["textContent"],
+            )
+            self.assertIsNotNone(code_match)
+
+        verified = self.client.post(
+            "/api/device-management/admin-bootstrap/verify",
+            json={"otp": code_match.group(1)},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(verified.status_code, 200)
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.normal_hash)
+        remaining_otp = self.connection.execute(
+            "SELECT id FROM jarvis_admin_transfer_otp WHERE id = 1"
+        ).fetchone()
+        self.assertIsNone(remaining_otp)
+
+        replay = self.client.post(
+            "/api/device-management/admin-bootstrap/verify",
+            json={"otp": code_match.group(1)},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(replay.status_code, 409)
+
+    def test_initial_admin_claim_cannot_replace_an_existing_admin(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        now = jarvis_app.unix_time()
+        code = "123456"
+        digest = jarvis_app._device_secret_hash("admin-transfer-otp", code)
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
+               VALUES (1,?,?,?,?,0,?)""",
+            [digest,self.normal_hash,self.normal_hash,now+300,now],
+        )
+        self.connection.execute(
+            "INSERT INTO jarvis_session_admin (id,token_hash,assigned_at) VALUES (1,?,?)",
+            [self.admin_hash, now],
+        )
+        response = self.client.post(
+            "/api/device-management/admin-bootstrap/verify",
+            json={"otp": code},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 409)
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.admin_hash)
+
     def test_admin_transfer_is_single_use_and_resend_is_rate_limited(self):
         self._authenticate(self.admin_token)
         class MailResponse:
