@@ -31,6 +31,14 @@ from security.csrf import (
 from device_control.permissions import (
     supported_actions, validate_operation, requires_owner_confirmation,
 )
+from security.device_tokens import (
+    DEVICE_TOKEN_TTL_SECONDS,
+    ROTATION_PENDING_TTL_SECONDS,
+    ROTATE_BEFORE_SECONDS,
+    credential_expiry,
+    derive_rotation_token,
+    ROTATION_NONCE_PATTERN,
+)
 from database.turso import TursoCursor, TursoConnection, get_db
 from memory.manager import JarvisMemoryManager
 from memory.preference_parser import (
@@ -2437,8 +2445,9 @@ def owner_mobile_create_device_pairing():
               AND is_owner_device = 1 AND session_type = 'owner'
               AND revoked_at IS NULL
               AND (session_expires_at IS NULL OR session_expires_at > ?)
+              AND (credential_expires_at IS NULL OR credential_expires_at > ?)
             """,
-            [token_hash, now],
+            [token_hash, now, now],
         ).fetchone()
         if not owner_device:
             return jsonify({"success": False, "error": "Only your active owner mobile can approve new devices."}), 403
@@ -2613,6 +2622,7 @@ def claim_device_pairing():
         device_id = secrets.token_urlsafe(18)
         device_token = secrets.token_urlsafe(32)
         token_hash = _device_secret_hash("device-token", device_token)
+        credential_expires_at = credential_expiry(now)
         # Enforce the one-device-per-slot rule in the same atomic write
         # that creates the device. The earlier SELECT is only a friendly
         # pre-check; it cannot protect against two simultaneous claims.
@@ -2621,9 +2631,9 @@ def claim_device_pairing():
             INSERT INTO jarvis_devices (
                 device_id, owner_id, device_name, platform, token_hash,
                 created_at, last_seen_at, revoked_at, session_type,
-                session_expires_at, is_owner_device
+                session_expires_at, is_owner_device, credential_expires_at
             )
-            SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?
+            SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?
             WHERE NOT EXISTS (
                 SELECT 1 FROM jarvis_devices
                 WHERE owner_id = ? AND revoked_at IS NULL
@@ -2642,6 +2652,7 @@ def claim_device_pairing():
                 device_id, challenge["owner_id"], device_name, platform,
                 token_hash, now, now, challenge["session_type"],
                 challenge["session_expires_at"], is_owner_device,
+                credential_expires_at,
                 challenge["owner_id"], is_owner_device, is_owner_device,
                 challenge["session_type"], now,
             ],
@@ -2661,6 +2672,8 @@ def claim_device_pairing():
             "success": True,
             "device_id": device_id,
             "device_token": device_token,
+            "credential_expires_at": credential_expires_at,
+            "credential_ttl_seconds": DEVICE_TOKEN_TTL_SECONDS,
             "message": "Device paired. Store this token securely; it is shown only once."
         })
     except Exception as error:
@@ -2908,8 +2921,9 @@ def _device_from_bearer():
         FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
           AND (session_expires_at IS NULL OR session_expires_at > ?)
+          AND (credential_expires_at IS NULL OR credential_expires_at > ?)
         """,
-        [token_hash, unix_time()],
+        [token_hash, unix_time(), unix_time()],
     ).fetchone()
 
 
@@ -3337,11 +3351,13 @@ def device_agent_permissions():
     db = get_db()
     device = db.execute(
         """
-        SELECT device_id, platform, session_type, is_owner_device FROM jarvis_devices
+        SELECT device_id, platform, session_type, is_owner_device,
+               credential_expires_at FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
           AND (session_expires_at IS NULL OR session_expires_at > ?)
+          AND (credential_expires_at IS NULL OR credential_expires_at > ?)
         """,
-        [token_hash, unix_time()],
+        [token_hash, unix_time(), unix_time()],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
@@ -3363,6 +3379,7 @@ def device_agent_permissions():
             action for action in actions if requires_owner_confirmation(action)
         ),
         "remote_execution_enabled": False,
+        "credential_expires_at": device["credential_expires_at"],
     })
 
 
@@ -3379,11 +3396,12 @@ def device_agent_heartbeat():
     now = unix_time()
     device = db.execute(
         """
-        SELECT device_id FROM jarvis_devices
+        SELECT device_id, credential_expires_at FROM jarvis_devices
         WHERE token_hash = ? AND revoked_at IS NULL
           AND (session_expires_at IS NULL OR session_expires_at > ?)
+          AND (credential_expires_at IS NULL OR credential_expires_at > ?)
         """,
-        [token_hash, now],
+        [token_hash, now, now],
     ).fetchone()
     if not device:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
@@ -3414,13 +3432,18 @@ def device_agent_heartbeat():
         SET last_seen_at = ?
         WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
           AND (session_expires_at IS NULL OR session_expires_at > ?)
+          AND (credential_expires_at IS NULL OR credential_expires_at > ?)
         RETURNING device_id
         """,
-        [now, device["device_id"], token_hash, now],
+        [now, device["device_id"], token_hash, now, now],
     ).fetchone()
     if not updated:
         return jsonify({"success": False, "error": "Device token is invalid or revoked."}), 401
-    return jsonify({"success": True, "device_id": updated["device_id"]})
+    return jsonify({
+        "success": True,
+        "device_id": updated["device_id"],
+        "credential_expires_at": device["credential_expires_at"],
+    })
 
 
 @app.route("/")
