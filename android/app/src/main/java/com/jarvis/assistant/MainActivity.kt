@@ -327,65 +327,45 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showPairDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showPairDialog = false },
-                            title = { Text("Pair Android device") },
-                            text = {
-                                Column {
-                                    Text(
-                                        if (deviceAgent.isPaired()) {
-                                            "If this phone was previously paired as a regular device, revoke that old device entry in the website Devices page first. Then create the one-time Owner Mobile code and enter it here."
-                                        } else {
-                                            "Create the one-time Owner Mobile code in the JARVIS website Devices page, then enter it here."
-                                        }
-                                    )
-                                    OutlinedTextField(
-                                        value = pairingCode,
-                                        onValueChange = { value ->
-                                            pairingCode = value.filter { it.isDigit() }.take(8)
-                                        },
-                                        label = { Text("8-digit pairing code") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
-                                    )
-                                }
+                        JarvisPairingAccessScreen(
+                            pairingCode = pairingCode,
+                            onPairingCodeChange = { pairingCode = it },
+                            isLoading = false,
+                            statusMessage = if (currentAgentStatus.startsWith("Enter")) currentAgentStatus else null,
+                            onForgotCode = {
+                                agentStatus.value = "Create a fresh one-time code in the JARVIS website Devices page."
                             },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    val code = pairingCode
-                                    if (!Regex("^[0-9]{8}$").matches(code)) {
-                                        agentStatus.value = "Enter the 8-digit pairing code"
-                                    } else {
-                                        showPairDialog = false
-                                        pairingCode = ""
-                                        lifecycleScope.launch {
-                                            agentStatus.value = "Pairing Android device…"
-                                            try {
-                                                val deviceId = withContext(Dispatchers.IO) {
-                                                    deviceAgent.pair(code)
-                                                }
-                                                val sync = withContext(Dispatchers.IO) {
-                                                    deviceAgent.heartbeatAndSync()
-                                                }
-                                                JarvisDeviceSyncWorker.schedule(applicationContext)
-                                                agentStatus.value = "Paired: " + deviceId.take(8)
-                                                isOwnerMobile.value = sync.isOwnerDevice
-                                                val enabled = sync.permissions.filterValues { it }.keys.sorted()
-                                                permissionSummary.value = if (enabled.isEmpty()) {
-                                                    "All remote capabilities disabled"
-                                                } else {
-                                                    "Granted: " + enabled.joinToString(", ").take(100)
-                                                }
-                                            } catch (error: Exception) {
-                                                agentStatus.value = error.message?.take(100)
-                                                    ?: "Android pairing failed"
+                            onUnlock = {
+                                val code = pairingCode
+                                if (!Regex("^[0-9]{8}$").matches(code)) {
+                                    agentStatus.value = "Enter the 8-digit pairing code"
+                                } else {
+                                    showPairDialog = false
+                                    pairingCode = ""
+                                    lifecycleScope.launch {
+                                        agentStatus.value = "Pairing Android device…"
+                                        try {
+                                            val deviceId = withContext(Dispatchers.IO) {
+                                                deviceAgent.pair(code)
                                             }
+                                            val sync = withContext(Dispatchers.IO) {
+                                                deviceAgent.heartbeatAndSync()
+                                            }
+                                            JarvisDeviceSyncWorker.schedule(applicationContext)
+                                            agentStatus.value = "Paired: " + deviceId.take(8)
+                                            isOwnerMobile.value = sync.isOwnerDevice
+                                            val enabled = sync.permissions.filterValues { it }.keys.sorted()
+                                            permissionSummary.value = if (enabled.isEmpty()) {
+                                                "All remote capabilities disabled"
+                                            } else {
+                                                "Granted: " + enabled.joinToString(", ").take(100)
+                                            }
+                                        } catch (error: Exception) {
+                                            agentStatus.value = error.message?.take(100)
+                                                ?: "Android pairing failed"
                                         }
                                     }
-                                }) { Text("Pair securely") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showPairDialog = false }) { Text("Cancel") }
+                                }
                             }
                         )
                     }
