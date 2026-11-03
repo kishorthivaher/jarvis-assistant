@@ -105,9 +105,6 @@ class TursoLiveIntegrationTests(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_concurrent_device_command_claim_is_single_winner(self):
         """Two independent Turso requests must not claim the same queued command."""
         import time
@@ -231,3 +228,6 @@ if __name__ == "__main__":
                 [device_id],
             )
 
+
+if __name__ == "__main__":
+    unittest.main()
