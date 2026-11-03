@@ -135,3 +135,13 @@ Do not create a new Owner Mobile row, issue an Owner pairing code, rotate creden
 - Added `tests/test_owner_signatures.py` covering valid signatures, modified challenges, wrong signing keys, non-P-256 curves, RSA rejection, malformed/oversized inputs, and fingerprint stability.
 - Added `cryptography>=44.0.0,<47.0.0` to the server requirements.
 - This is a low-level primitive only. It is **not yet connected to Flask routes or database authorization**, does not provide challenge issuance/atomic replay prevention, and does not enroll or identify the Owner Mobile. Do not treat the system as cryptographically owner-protected until those layers and Android signing-key integration are complete and tested.
+
+### Second implementation increment — Android signing-key primitive
+
+- Added `android/app/src/main/java/com/jarvis/assistant/AndroidOwnerSigningKey.kt`.
+- The helper generates an EC P-256 (`secp256r1`) key pair in Android Keystore, prefers StrongBox on Android 9+ when available, and otherwise accepts only a key verified as hardware-backed by Android Keystore.
+- The private key is never exported. The helper exposes the DER-encoded public key as Base64 and signs bounded challenge strings with SHA-256 ECDSA.
+- Existing or newly generated keys that cannot be verified as hardware-backed fail closed. A partial/corrupt key entry is not silently replaced.
+- This helper is intentionally not wired to the existing pairing or privileged API routes. It does not enroll the Owner Mobile, attest the device to the server, issue challenges, prevent replay, or authorize approvals.
+- The first dependency range for server-side ECDSA verification failed the dependency audit: `cryptography 46.0.7` was reported with known vulnerabilities by the CI audit. The requirement was raised to `cryptography>=50.0.0,<51.0.0`; the corrected audit and Android build workflows are running against commit `421f473510dd305b577ed60fd6e16158b477799e`.
+- No CI result for that corrected commit has been confirmed yet. No physical-device test has been run. Keep the Owner enrollment safety hold in force.
