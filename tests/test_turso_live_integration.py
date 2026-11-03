@@ -334,5 +334,185 @@ class TursoLiveIntegrationTests(unittest.TestCase):
             )
 
 
+    def test_concurrent_device_token_rotation_begin_has_one_nonce_winner(self):
+        """Different nonces cannot replace one another during a live rotation."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        suffix = uuid.uuid4().hex
+        device_id = f"ci-rotation-device-{suffix}"
+        old_hash = f"old-{suffix}"
+        now = int(time.time())
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_rotation_probe (
+                device_id TEXT PRIMARY KEY,
+                token_hash TEXT NOT NULL,
+                credential_expires_at INTEGER,
+                session_expires_at INTEGER,
+                revoked_at INTEGER,
+                pending_rotation_nonce_hash TEXT,
+                pending_rotation_token_hash TEXT,
+                pending_rotation_expires_at INTEGER
+            )
+            """
+        )
+        self.connection.execute(
+            """
+            INSERT INTO jarvis_ci_rotation_probe
+                (device_id, token_hash, credential_expires_at)
+            VALUES (?, ?, ?)
+            """,
+            [device_id, old_hash, now + 86400],
+        )
+
+        begin_sql = """
+            UPDATE jarvis_ci_rotation_probe
+            SET pending_rotation_nonce_hash = ?,
+                pending_rotation_token_hash = ?,
+                pending_rotation_expires_at = CASE
+                    WHEN pending_rotation_nonce_hash = ?
+                     AND pending_rotation_expires_at > ?
+                    THEN pending_rotation_expires_at
+                    ELSE ?
+                END
+            WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+              AND (credential_expires_at IS NULL OR credential_expires_at > ?)
+              AND (
+                  pending_rotation_expires_at IS NULL
+                  OR pending_rotation_expires_at <= ?
+                  OR pending_rotation_nonce_hash = ?
+              )
+            RETURNING device_id, pending_rotation_expires_at
+        """
+        contenders = [
+            (f"nonce-a-{suffix}", f"replacement-a-{suffix}"),
+            (f"nonce-b-{suffix}", f"replacement-b-{suffix}"),
+        ]
+
+        def attempt(values):
+            nonce_hash, replacement_hash = values
+            connection = TursoConnection(
+                database_url=DATABASE_URL,
+                auth_token=AUTH_TOKEN,
+            )
+            return connection.execute(
+                begin_sql,
+                [
+                    nonce_hash, replacement_hash, nonce_hash, now,
+                    now + 900, device_id, old_hash, now, now, now, nonce_hash,
+                ],
+            ).fetchone()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(attempt, contenders))
+            winners = [index for index, row in enumerate(results) if row is not None]
+            self.assertEqual(len(winners), 1, "only one distinct nonce may reserve rotation")
+            stored = self.connection.execute(
+                """
+                SELECT pending_rotation_nonce_hash, pending_rotation_token_hash
+                FROM jarvis_ci_rotation_probe WHERE device_id = ?
+                """,
+                [device_id],
+            ).fetchone()
+            self.assertEqual(stored["pending_rotation_nonce_hash"], contenders[winners[0]][0])
+            self.assertEqual(stored["pending_rotation_token_hash"], contenders[winners[0]][1])
+        finally:
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_rotation_probe WHERE device_id = ?",
+                [device_id],
+            )
+
+    def test_device_token_rotation_confirm_is_idempotent_and_rejects_old_token(self):
+        """Promotion is single-use; retries with the new token are recognized."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        suffix = uuid.uuid4().hex
+        device_id = f"ci-rotation-confirm-{suffix}"
+        old_hash = f"old-{suffix}"
+        replacement_hash = f"replacement-{suffix}"
+        now = int(time.time())
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_rotation_probe (
+                device_id TEXT PRIMARY KEY,
+                token_hash TEXT NOT NULL,
+                credential_expires_at INTEGER,
+                session_expires_at INTEGER,
+                revoked_at INTEGER,
+                pending_rotation_nonce_hash TEXT,
+                pending_rotation_token_hash TEXT,
+                pending_rotation_expires_at INTEGER
+            )
+            """
+        )
+        self.connection.execute(
+            """
+            INSERT INTO jarvis_ci_rotation_probe (
+                device_id, token_hash, pending_rotation_token_hash,
+                pending_rotation_expires_at
+            ) VALUES (?, ?, ?, ?)
+            """,
+            [device_id, old_hash, replacement_hash, now + 900],
+        )
+
+        confirm_sql = """
+            UPDATE jarvis_ci_rotation_probe
+            SET token_hash = pending_rotation_token_hash,
+                credential_expires_at = ?,
+                pending_rotation_nonce_hash = NULL,
+                pending_rotation_token_hash = NULL,
+                pending_rotation_expires_at = NULL
+            WHERE device_id = ? AND pending_rotation_token_hash = ?
+              AND pending_rotation_expires_at > ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            RETURNING device_id
+        """
+
+        def confirm():
+            connection = TursoConnection(
+                database_url=DATABASE_URL,
+                auth_token=AUTH_TOKEN,
+            )
+            return connection.execute(
+                confirm_sql,
+                [now + 90 * 86400, device_id, replacement_hash, now, now],
+            ).fetchone()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda _: confirm(), range(2)))
+            self.assertEqual(
+                sum(row is not None for row in results),
+                1,
+                "only one confirmation may promote the pending credential",
+            )
+            current = self.connection.execute(
+                """
+                SELECT device_id, token_hash, credential_expires_at
+                FROM jarvis_ci_rotation_probe WHERE device_id = ?
+                """,
+                [device_id],
+            ).fetchone()
+            self.assertEqual(current["token_hash"], replacement_hash)
+            self.assertEqual(current["credential_expires_at"], now + 90 * 86400)
+            self.assertIsNone(self.connection.execute(
+                "SELECT device_id FROM jarvis_ci_rotation_probe WHERE device_id = ? AND token_hash = ?",
+                [device_id, old_hash],
+            ).fetchone())
+            self.assertIsNotNone(self.connection.execute(
+                "SELECT device_id FROM jarvis_ci_rotation_probe WHERE device_id = ? AND token_hash = ?",
+                [device_id, replacement_hash],
+            ).fetchone())
+        finally:
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_rotation_probe WHERE device_id = ?",
+                [device_id],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
