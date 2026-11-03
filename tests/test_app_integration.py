@@ -936,5 +936,106 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         )
 
 
+    def test_owner_recovery_requires_fresh_pin_and_revokes_only_current_owner_device(self):
+        client = csrf_test_client(jarvis_app.app)
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-owner-session"
+
+        db = MagicMock()
+        db.execute.return_value.fetchone.return_value = {"device_id": "owner-android-1"}
+        with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
+             patch.object(jarvis_app, "current_auth_epoch", return_value=7), \
+             patch.object(jarvis_app, "verify_pin", return_value=True) as verify, \
+             patch.object(jarvis_app, "clear_login_attempts") as clear_attempts, \
+             patch.object(jarvis_app, "record_failed_login") as failed_attempt, \
+             patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "_device_owner_id", return_value="owner-id"), \
+             patch.object(jarvis_app, "_session_token_hash", return_value="session-hash"), \
+             patch.object(jarvis_app, "unix_time", return_value=5000), \
+             patch.object(jarvis_app, "log_audit") as audit:
+            response = client.post(
+                "/api/devices/owner-android-1/owner-recovery",
+                json={"pin": "123456"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["success"])
+        verify.assert_called_once_with("123456")
+        clear_attempts.assert_called_once_with()
+        failed_attempt.assert_not_called()
+        sql, params = db.execute.call_args.args
+        self.assertIn("UPDATE jarvis_devices", sql)
+        self.assertIn("is_owner_device = 1", sql)
+        self.assertIn("UPDATE jarvis_sessions", sql)
+        self.assertIn("security.auth_epoch = ?", sql)
+        self.assertIn("RETURNING device_id", sql)
+        self.assertNotIn("123456", str(params))
+        self.assertEqual(params, [
+            5000, "owner-android-1", "owner-id", "session-hash",
+            5000, 1400, 7, 7,
+        ])
+        audit.assert_called_once()
+
+    def test_owner_recovery_rejects_incorrect_pin_without_revoking_device(self):
+        client = csrf_test_client(jarvis_app.app)
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-owner-session"
+
+        with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
+             patch.object(jarvis_app, "verify_pin", return_value=False), \
+             patch.object(jarvis_app, "record_failed_login") as failed_attempt, \
+             patch.object(jarvis_app, "get_db") as get_db, \
+             patch.object(jarvis_app, "log_audit"):
+            response = client.post(
+                "/api/devices/owner-android-1/owner-recovery",
+                json={"pin": "000000"},
+            )
+
+        self.assertEqual(response.status_code, 401)
+        failed_attempt.assert_called_once_with()
+        get_db.assert_not_called()
+
+    def test_owner_recovery_fails_closed_when_session_or_pin_epoch_changed(self):
+        client = csrf_test_client(jarvis_app.app)
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-owner-session"
+
+        db = MagicMock()
+        db.execute.return_value.fetchone.return_value = None
+        with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
+             patch.object(jarvis_app, "current_auth_epoch", return_value=8), \
+             patch.object(jarvis_app, "verify_pin", return_value=True), \
+             patch.object(jarvis_app, "clear_login_attempts") as clear_attempts, \
+             patch.object(jarvis_app, "get_db", return_value=db), \
+             patch.object(jarvis_app, "_device_owner_id", return_value="owner-id"), \
+             patch.object(jarvis_app, "_session_token_hash", return_value="session-hash"), \
+             patch.object(jarvis_app, "unix_time", return_value=5000), \
+             patch.object(jarvis_app, "log_audit"):
+            response = client.post(
+                "/api/devices/owner-android-1/owner-recovery",
+                json={"pin": "123456"},
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.get_json()["success"])
+        clear_attempts.assert_not_called()
+
+    def test_owner_recovery_requires_csrf_token(self):
+        client = jarvis_app.app.test_client()
+        with client.session_transaction() as login_session:
+            login_session["csrf_token"] = "jarvis-test-csrf-token-" + ("x" * 32)
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "active-owner-session"
+        response = client.post(
+            "/api/devices/owner-android-1/owner-recovery",
+            json={"pin": "123456"},
+            headers={"Origin": "http://localhost"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()
