@@ -46,6 +46,10 @@ from automation.chat_actions import process_ai_automation_action
 from automation.push import AutomationPushManager
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
 from tools.email import send_email
+from security.device_tokens import (
+    ROTATION_NONCE_PATTERN,
+    derive_rotation_token,
+)
 
 
 # =========================================================
@@ -474,6 +478,9 @@ def init_db():
         ("jarvis_devices", "session_type", "TEXT NOT NULL DEFAULT 'permanent'"),
         ("jarvis_devices", "session_expires_at", "INTEGER"),
         ("jarvis_devices", "is_owner_device", "INTEGER NOT NULL DEFAULT 0"),
+        ("jarvis_devices", "rotation_previous_token_hash", "TEXT"),
+        ("jarvis_devices", "rotation_nonce_hash", "TEXT"),
+        ("jarvis_devices", "rotation_retry_expires_at", "INTEGER"),
     ):
         try:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
@@ -2776,6 +2783,143 @@ def _device_command_relay_enabled():
 
 def _device_executor_enabled():
     return env_flag("JARVIS_DEVICE_EXECUTOR_ENABLED", default=False)
+
+
+@app.route("/api/device-agent/token/rotate", methods=["POST"])
+def rotate_device_token():
+    """Rotate a device bearer token with a retry-safe, one-time nonce.
+
+    The previous credential is accepted only by this endpoint for up to five
+    minutes after a successful rotation, and only with the exact same nonce.
+    All ordinary device endpoints immediately require the replacement token.
+    """
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify({"success": False, "error": "Device token required."}), 401
+
+    previous_token = authorization[7:].strip()
+    if not previous_token or len(previous_token) > 200:
+        return jsonify({"success": False, "error": "Invalid device token."}), 401
+
+    data = request_json_object()
+    nonce = data.get("nonce")
+    if not isinstance(nonce, str) or not ROTATION_NONCE_PATTERN.fullmatch(nonce):
+        return jsonify({"success": False, "error": "A valid rotation nonce is required."}), 400
+
+    now = unix_time()
+    previous_hash = _device_secret_hash("device-token", previous_token)
+    nonce_hash = _device_secret_hash("device-token-rotation-nonce", nonce)
+
+    try:
+        replacement_token = derive_rotation_token(
+            SECRET_KEY, "pending-device", previous_hash, nonce
+        )
+    except ValueError:
+        # Validate server-secret strength before touching the database.
+        return jsonify({"success": False, "error": "Device token rotation is unavailable."}), 503
+
+    db = get_db()
+    try:
+        # A conditional UPDATE is the concurrency gate: exactly one request
+        # can replace the currently active hash for this previous credential.
+        rotated = db.execute(
+            """
+            UPDATE jarvis_devices
+            SET rotation_previous_token_hash = token_hash,
+                rotation_nonce_hash = ?,
+                rotation_retry_expires_at = ?,
+                token_hash = ?
+            WHERE token_hash = ? AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            RETURNING device_id
+            """,
+            [
+                nonce_hash, now + 300,
+                _device_secret_hash("device-token", replacement_token),
+                previous_hash, now,
+            ],
+        ).fetchone()
+
+        if rotated:
+            # Re-derive with the authenticated device ID. The provisional
+            # derivation above was only a secret-strength validation.
+            replacement_token = derive_rotation_token(
+                SECRET_KEY, rotated["device_id"], previous_hash, nonce
+            )
+            replacement_hash = _device_secret_hash("device-token", replacement_token)
+            # Bind the persisted hash to the device-specific derivation. This
+            # second conditional update is safe because the row still carries
+            # the nonce and previous hash from the atomic rotation above.
+            rebound = db.execute(
+                """
+                UPDATE jarvis_devices SET token_hash = ?
+                WHERE device_id = ? AND token_hash = ?
+                  AND rotation_previous_token_hash = ?
+                  AND rotation_nonce_hash = ?
+                  AND rotation_retry_expires_at > ?
+                RETURNING device_id
+                """,
+                [
+                    replacement_hash, rotated["device_id"],
+                    _device_secret_hash(
+                        "device-token",
+                        derive_rotation_token(SECRET_KEY, "pending-device", previous_hash, nonce)
+                    ),
+                    previous_hash, nonce_hash, now,
+                ],
+            ).fetchone()
+            if not rebound:
+                return jsonify({"success": False, "error": "Token rotation conflicted. Retry with the same nonce."}), 409
+            device_id = rotated["device_id"]
+        else:
+            # Lost-response retry: disclose the replacement only when both
+            # the previous bearer and the exact original nonce match.
+            retry = db.execute(
+                """
+                SELECT device_id FROM jarvis_devices
+                WHERE rotation_previous_token_hash = ?
+                  AND rotation_nonce_hash = ?
+                  AND rotation_retry_expires_at > ?
+                  AND revoked_at IS NULL
+                  AND (session_expires_at IS NULL OR session_expires_at > ?)
+                """,
+                [previous_hash, nonce_hash, now, now],
+            ).fetchone()
+            if not retry:
+                return jsonify({"success": False, "error": "Device token is invalid, expired, or already rotated."}), 401
+            device_id = retry["device_id"]
+            replacement_token = derive_rotation_token(
+                SECRET_KEY, device_id, previous_hash, nonce
+            )
+            expected_hash = _device_secret_hash("device-token", replacement_token)
+            active = db.execute(
+                """
+                SELECT device_id FROM jarvis_devices
+                WHERE device_id = ? AND token_hash = ? AND revoked_at IS NULL
+                  AND rotation_previous_token_hash = ?
+                  AND rotation_nonce_hash = ?
+                  AND rotation_retry_expires_at > ?
+                """,
+                [device_id, expected_hash, previous_hash, nonce_hash, now],
+            ).fetchone()
+            if not active:
+                return jsonify({"success": False, "error": "Device token rotation is no longer retryable."}), 401
+
+        log_audit(
+            "device_token_rotated",
+            target=device_id,
+            status="success",
+            details={"retry_window_seconds": 300},
+        )
+        return jsonify({
+            "success": True,
+            "device_id": device_id,
+            "device_token": replacement_token,
+            "retry_window_seconds": 300,
+        })
+    except Exception as error:
+        print("JARVIS device token rotation error:", type(error).__name__)
+        return jsonify({"success": False, "error": "Device token rotation failed."}), 503
 
 
 def _device_from_bearer():
