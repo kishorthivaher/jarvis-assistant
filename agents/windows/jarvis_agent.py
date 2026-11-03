@@ -185,11 +185,23 @@ def pair(base_url, pairing_code, device_name=None):
         raise RuntimeError("JARVIS did not return a valid device credential.")
 
     service = credential_service(base_url)
+    expiry = body.get("credential_expires_at")
+    if (
+        not isinstance(body["device_id"], str)
+        or not body["device_id"]
+        or not isinstance(body["device_token"], str)
+        or len(body["device_token"]) < 32
+        or type(expiry) is not int
+        or expiry <= int(time.time())
+    ):
+        raise RuntimeError("JARVIS returned an invalid device credential.")
+
+    # A fresh pairing must not inherit staged rotation state from an older
+    # local pairing stored under the same server URL.
+    _delete_credential_value(keyring, service, "pending_device_token")
+    _delete_credential_value(keyring, service, "rotation_nonce")
     _store_credential_value(keyring, service, "device_id", body["device_id"])
     _store_credential_value(keyring, service, "device_token", body["device_token"])
-    expiry = body.get("credential_expires_at")
-    if type(expiry) is not int or expiry <= int(time.time()):
-        raise RuntimeError("JARVIS returned an invalid credential expiry.")
     _store_credential_value(keyring, service, "credential_expires_at", str(expiry))
     print("JARVIS Windows device paired successfully.")
     print("Device ID:", body["device_id"])
