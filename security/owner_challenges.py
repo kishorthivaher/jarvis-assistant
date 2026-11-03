@@ -105,7 +105,7 @@ def issue_owner_challenge(
         expires_at=expires_at,
     )
     payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    db.execute(
+    inserted = db.execute(
         """
         INSERT INTO jarvis_owner_challenges (
             challenge_id, owner_id, owner_device_id, action, target_id,
@@ -125,7 +125,9 @@ def issue_owner_challenge(
             payload_hash, expires_at, issued_at,
             owner_id, owner_device_id, issued_at,
         ),
-    )
+    ).fetchone()
+    if inserted is None:
+        raise OwnerChallengeError("Owner device is not active or authorized.")
     return IssuedOwnerChallenge(challenge_id, payload, expires_at)
 
 
