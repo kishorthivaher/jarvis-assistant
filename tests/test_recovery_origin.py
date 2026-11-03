@@ -151,6 +151,26 @@ class RecoveryOriginTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 403)
 
+    def test_missing_origin_blocks_authentication_mutations(self):
+        endpoints = (
+            "/auth/login",
+            "/auth/logout",
+            "/auth/forgot",
+            "/auth/verify-otp",
+            "/auth/reset-pin",
+        )
+        client_without_origin = csrf_test_client(jarvis_app.app, origin=None)
+        for endpoint in endpoints:
+            with self.subTest(endpoint=endpoint):
+                response = client_without_origin.post(
+                    endpoint,
+                    json={"pin": "123456", "otp": "123456"},
+                    headers={"X-JARVIS-CSRF": "jarvis-test-csrf-token-" + ("x" * 32)},
+                )
+                self.assertEqual(response.status_code, 403)
+                body = response.get_json()
+                self.assertIn("error", body)
+
     def test_same_site_but_cross_origin_request_is_rejected(self):
         response = self.client.post(
             "/auth/logout",
