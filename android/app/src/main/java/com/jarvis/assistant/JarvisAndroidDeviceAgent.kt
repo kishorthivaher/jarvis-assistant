@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.security.KeyStore
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -39,6 +40,7 @@ class JarvisAndroidDeviceAgent(context: Context) {
         .build()
     private val baseUrl = BuildConfig.JARVIS_BASE_URL.trimEnd('/')
     private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val rotateBeforeSeconds = 14L * 24L * 60L * 60L
 
     data class SyncResult(
         val deviceId: String,
@@ -88,7 +90,9 @@ class JarvisAndroidDeviceAgent(context: Context) {
         if (deviceId.isBlank() || token.length < 32) {
             throw IOException("The server returned an incomplete device credential.")
         }
-        credentials.save(deviceId, token)
+        val credentialExpiry = body.optLong("credential_expires_at", 0L)
+            .takeIf { it > 0L }
+        credentials.save(deviceId, token, credentialExpiry)
         return deviceId
     }
 
@@ -146,6 +150,7 @@ class JarvisAndroidDeviceAgent(context: Context) {
 
     @Throws(IOException::class)
     fun heartbeatAndSync(): SyncResult {
+        rotateOrResumeCredentialRotation()
         val credential = credentials.load()
             ?: throw IOException("This Android device is not paired.")
 
@@ -179,6 +184,74 @@ class JarvisAndroidDeviceAgent(context: Context) {
             remoteExecutionEnabled = body.optBoolean("remote_execution_enabled", false),
             isOwnerDevice = body.optBoolean("is_owner_device", false),
             sessionType = body.optString("session_type", "permanent")
+        )
+    }
+
+    /**
+     * Rotate 14 days before expiry. Legacy credentials with no recorded expiry
+     * rotate on first use. All staged secrets are persisted before the next
+     * network step so process death and lost responses are retry-safe.
+     */
+    @Throws(IOException::class)
+    private fun rotateOrResumeCredentialRotation() {
+        var credential = credentials.load()
+            ?: throw IOException("This Android device is not paired.")
+        val now = System.currentTimeMillis() / 1000L
+
+        if (credential.pendingToken == null &&
+            credential.credentialExpiresAt != null &&
+            credential.credentialExpiresAt - now > rotateBeforeSeconds
+        ) return
+
+        if (credential.pendingToken == null) {
+            val nonce = credential.rotationNonce ?: createRotationNonce().also {
+                credentials.saveRotationNonce(it)
+            }
+            credential = credentials.load()
+                ?: throw IOException("Could not reload the Android device credential.")
+            val begin = Request.Builder()
+                .url("$baseUrl/api/device-agent/credential/rotation/begin")
+                .header("Authorization", "Bearer ${credential.token}")
+                .post(JSONObject().put("rotation_nonce", nonce).toString().toRequestBody(jsonType))
+                .build()
+            val body = executeJson(begin)
+            if (!body.optBoolean("success") ||
+                body.optString("device_id") != credential.deviceId
+            ) throw IOException(body.optString("error", "Device credential rotation failed."))
+            val replacement = body.optString("replacement_token")
+            if (replacement.length < 32) {
+                throw IOException("JARVIS returned an invalid replacement credential.")
+            }
+            // A failed encrypted write aborts before confirmation; the old
+            // credential and persisted nonce remain available for a safe retry.
+            credentials.savePendingToken(replacement)
+        }
+
+        val staged = credentials.load()
+            ?: throw IOException("Could not reload the staged Android credential.")
+        val pendingToken = staged.pendingToken
+            ?: throw IOException("The replacement Android credential was not saved.")
+        val confirm = Request.Builder()
+            .url("$baseUrl/api/device-agent/credential/rotation/confirm")
+            .header("Authorization", "Bearer $pendingToken")
+            .post("{}".toRequestBody(jsonType))
+            .build()
+        val confirmed = executeJson(confirm)
+        val expiry = confirmed.optLong("credential_expires_at", 0L)
+        if (!confirmed.optBoolean("success") ||
+            confirmed.optString("device_id") != staged.deviceId ||
+            expiry <= now
+        ) throw IOException(confirmed.optString("error", "JARVIS did not confirm the replacement credential."))
+
+        credentials.promotePendingToken(expiry)
+    }
+
+    private fun createRotationNonce(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(
+            bytes,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
     }
 
@@ -294,12 +367,10 @@ class JarvisAndroidDeviceAgent(context: Context) {
     }
 
     private fun executeAuthenticated(request: Request): JSONObject {
-        try {
-            return executeJson(request)
-        } catch (error: HttpStatusException) {
-            if (error.statusCode == 401) credentials.clear()
-            throw error
-        }
+        // Keep the credential on 401. It may be expired while a staged
+        // replacement is waiting for idempotent confirmation, or need owner
+        // re-pairing; deleting it here would destroy crash recovery state.
+        return executeJson(request)
     }
 
     private fun executeJson(request: Request): JSONObject {
@@ -332,33 +403,94 @@ private class AndroidDeviceCredentialStore(context: Context) {
     private val prefs = context.getSharedPreferences("jarvis_device_agent", Context.MODE_PRIVATE)
     private val alias = "jarvis_device_agent_token_v1"
 
-    data class Credential(val deviceId: String, val token: String)
+    data class Credential(
+        val deviceId: String,
+        val token: String,
+        val credentialExpiresAt: Long?,
+        val rotationNonce: String?,
+        val pendingToken: String?
+    )
 
     @Synchronized
-    fun save(deviceId: String, token: String) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+    fun save(deviceId: String, token: String, expiresAt: Long?) {
+        val encrypted = encrypt(token)
         val editor = prefs.edit()
             .putString("device_id", deviceId)
-            .putString("token_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString("token_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString("token_iv", encrypted.first)
+            .putString("token_ciphertext", encrypted.second)
+        if (expiresAt == null) editor.remove("credential_expires_at")
+        else editor.putLong("credential_expires_at", expiresAt)
         if (!editor.commit()) throw IOException("Could not securely store the Android device token.")
+        if (load()?.let { it.deviceId == deviceId && it.token == token } != true) {
+            throw IOException("Could not verify the Android device credential.")
+        }
+    }
+
+    @Synchronized
+    fun saveRotationNonce(nonce: String) {
+        val encrypted = encrypt(nonce)
+        if (!prefs.edit()
+                .putString("rotation_nonce_iv", encrypted.first)
+                .putString("rotation_nonce_ciphertext", encrypted.second)
+                .commit()
+        ) throw IOException("Could not securely store the rotation nonce.")
+        if (load()?.rotationNonce != nonce) {
+            throw IOException("Could not verify the saved rotation nonce.")
+        }
+    }
+
+    @Synchronized
+    fun savePendingToken(token: String) {
+        val encrypted = encrypt(token)
+        if (!prefs.edit()
+                .putString("pending_token_iv", encrypted.first)
+                .putString("pending_token_ciphertext", encrypted.second)
+                .commit()
+        ) throw IOException("Could not securely store the replacement device token.")
+        if (load()?.pendingToken != token) {
+            throw IOException("Could not verify the saved replacement device token.")
+        }
+    }
+
+    @Synchronized
+    fun promotePendingToken(expiresAt: Long) {
+        val current = load() ?: throw IOException("Android device credential is unavailable.")
+        val pending = current.pendingToken
+            ?: throw IOException("No replacement Android device token is staged.")
+        val encrypted = encrypt(pending)
+        val committed = prefs.edit()
+            .putString("token_iv", encrypted.first)
+            .putString("token_ciphertext", encrypted.second)
+            .putLong("credential_expires_at", expiresAt)
+            .remove("pending_token_iv")
+            .remove("pending_token_ciphertext")
+            .remove("rotation_nonce_iv")
+            .remove("rotation_nonce_ciphertext")
+            .commit()
+        if (!committed) throw IOException("Could not promote the replacement Android device token.")
+        val verified = load()
+        if (verified?.token != pending || verified.credentialExpiresAt != expiresAt ||
+            verified.pendingToken != null || verified.rotationNonce != null
+        ) throw IOException("Could not verify the promoted Android device token.")
     }
 
     @Synchronized
     fun load(): Credential? {
         val deviceId = prefs.getString("device_id", null) ?: return null
-        val ivValue = prefs.getString("token_iv", null) ?: return null
-        val ciphertextValue = prefs.getString("token_ciphertext", null) ?: return null
+        val token = decryptPreference("token_iv", "token_ciphertext") ?: return null
         return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            val iv = Base64.decode(ivValue, Base64.NO_WRAP)
-            val ciphertext = Base64.decode(ciphertextValue, Base64.NO_WRAP)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-            val token = String(cipher.doFinal(ciphertext), Charsets.UTF_8)
-            if (token.isBlank()) throw IOException("Stored device token is empty.")
-            Credential(deviceId, token)
+            Credential(
+                deviceId = deviceId,
+                token = token,
+                credentialExpiresAt = if (prefs.contains("credential_expires_at"))
+                    prefs.getLong("credential_expires_at", 0L).takeIf { it > 0L } else null,
+                rotationNonce = decryptOptionalPreference(
+                    "rotation_nonce_iv", "rotation_nonce_ciphertext"
+                ),
+                pendingToken = decryptOptionalPreference(
+                    "pending_token_iv", "pending_token_ciphertext"
+                )
+            )
         } catch (_: Exception) {
             clear()
             null
@@ -367,13 +499,49 @@ private class AndroidDeviceCredentialStore(context: Context) {
 
     @Synchronized
     fun clear() {
-        prefs.edit().clear().commit()
+        if (!prefs.edit().clear().commit()) {
+            throw IOException("Could not clear the Android device credential store.")
+        }
         try {
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             keyStore.deleteEntry(alias)
         } catch (_: Exception) {
-            // Clearing the encrypted preference is sufficient if the key is unavailable.
+            // Clearing encrypted preferences is sufficient if the key is unavailable.
         }
+    }
+
+    private fun encrypt(value: String): Pair<String, String> {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Pair(
+            Base64.encodeToString(cipher.iv, Base64.NO_WRAP),
+            Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        )
+    }
+
+    private fun decryptPreference(ivKey: String, ciphertextKey: String): String? {
+        val ivValue = prefs.getString(ivKey, null) ?: return null
+        val ciphertextValue = prefs.getString(ciphertextKey, null) ?: return null
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            getOrCreateKey(),
+            GCMParameterSpec(128, Base64.decode(ivValue, Base64.NO_WRAP))
+        )
+        return String(
+            cipher.doFinal(Base64.decode(ciphertextValue, Base64.NO_WRAP)),
+            Charsets.UTF_8
+        ).takeIf { it.isNotBlank() }
+    }
+
+    private fun decryptOptionalPreference(ivKey: String, ciphertextKey: String): String? {
+        val hasIv = prefs.contains(ivKey)
+        val hasCiphertext = prefs.contains(ciphertextKey)
+        if (!hasIv && !hasCiphertext) return null
+        if (!hasIv || !hasCiphertext) throw IOException("Incomplete staged Android credential.")
+        return decryptPreference(ivKey, ciphertextKey)
+            ?: throw IOException("Empty staged Android credential.")
     }
 
     private fun getOrCreateKey(): SecretKey {
