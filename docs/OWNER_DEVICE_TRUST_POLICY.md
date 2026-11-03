@@ -155,3 +155,15 @@ Do not create a new Owner Mobile row, issue an Owner pairing code, rotate creden
 - CI on commit `8b16e9caac4366fd7c222d45f82506765d286bf8`: JARVIS Module Tests PASS. Android CI failed to compile because two Kotlin helper methods had identical Boolean signatures despite different parameter names. Fixed by renaming the preferred-StrongBox wrapper and the low-level generator; rerun is pending.
 - CI for the registry helper commit `8ad918a3996fb4387571bbd435e84b603fd7b7fe` is still running; the follow-up Android compile fix is commit `3ae26318bda22a1c0380ec7349b662b902cc90cd`.
 - No enrollment route, bootstrap secret, pending request flow, or privileged action integration has been enabled. No production data or live deployment has been changed.
+
+### Fifth implementation increment — one-time bootstrap token primitive
+
+- Reworked `security/owner_key_registry.py` so the bootstrap token hash and eventual public-key binding live in the same immutable owner row.
+- A trusted operator-side caller can create a random 256-bit one-time bootstrap token with a maximum 15-minute lifetime. Only its SHA-256 hash is stored; the raw token is returned once.
+- An expired, not-yet-enrolled bootstrap can be reissued for the same Owner device. A completed public-key binding cannot be replaced or reissued through this helper.
+- Bootstrap completion uses one conditional SQL `UPDATE ... RETURNING` to validate the token hash, expiry, active Owner Mobile database row, and unused state while storing the public key/fingerprint. This avoids a separate consume-then-insert race.
+- Added tests for unauthorized call-site guard, token hashing, expiry, one-time use, reissue after expiry, wrong token/device, revoked Owner, P-256-only keys, and immutable enrollment.
+- **Important security boundary:** the operator authorization argument is a trusted-code precondition, not an HTTP credential. No Flask route may expose token issuance. A reviewed operator CLI and a separate development database must exist before any token is generated. No token has been generated.
+- **Attestation remains a blocker:** Android currently checks hardware backing locally, but the server does not yet verify Android Key Attestation certificates/challenge binding. The enrollment helper therefore requires a server-verified attestation result and must not be called with a client-supplied boolean.
+- The current Turso wrapper sends each SQL statement as a separate pipeline request; do not split the atomic bootstrap completion into multiple calls. The single conditional update is intentional.
+- Current CI for the latest branch commit is pending. No route, Android enrollment UI, recovery flow, or privileged action endpoint has been enabled.
