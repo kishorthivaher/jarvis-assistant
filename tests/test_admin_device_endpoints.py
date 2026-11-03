@@ -225,6 +225,45 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         )
         self.assertEqual(replay.status_code, 409)
 
+    def test_initial_admin_otp_resend_is_rate_limited(self):
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+
+        class MailResponse:
+            def raise_for_status(self):
+                return None
+
+        with patch.multiple(
+            jarvis_app,
+            BREVO_API_KEY="test-key",
+            BREVO_SENDER_EMAIL="sender@example.invalid",
+            BREVO_SENDER_NAME="JARVIS Test",
+            JARVIS_RECOVERY_EMAIL="recovery@example.invalid",
+        ), patch.object(jarvis_app.requests, "post", return_value=MailResponse()) as send:
+            first = self.client.post(
+                "/api/device-management/admin-bootstrap/request",
+                json={},
+                headers=self._same_origin(),
+            )
+            self.assertEqual(first.status_code, 200)
+            stored_before = self.connection.execute(
+                "SELECT code_hash,last_sent_at FROM jarvis_admin_transfer_otp WHERE id=1"
+            ).fetchone()
+
+            second = self.client.post(
+                "/api/device-management/admin-bootstrap/request",
+                json={},
+                headers=self._same_origin(),
+            )
+            self.assertEqual(second.status_code, 409)
+            self.assertEqual(send.call_count, 1)
+
+        stored_after = self.connection.execute(
+            "SELECT code_hash,last_sent_at FROM jarvis_admin_transfer_otp WHERE id=1"
+        ).fetchone()
+        self.assertEqual(stored_after["code_hash"], stored_before["code_hash"])
+        self.assertEqual(stored_after["last_sent_at"], stored_before["last_sent_at"])
+
     def test_initial_admin_claim_rejects_wrong_and_expired_codes(self):
         self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
         self._authenticate(self.normal_token)
