@@ -8,6 +8,7 @@ import getpass
 import os
 import platform
 import re
+import secrets
 import sys
 import time
 from urllib.parse import urlsplit
@@ -75,6 +76,100 @@ def require_windows_credential_store():
     return keyring
 
 
+ROTATE_BEFORE_SECONDS = 14 * 24 * 60 * 60
+
+
+def _store_credential_value(keyring, service, key, value):
+    """Persist a staged secret in Windows Credential Manager and verify it."""
+    keyring.set_password(service, key, value)
+    if keyring.get_password(service, key) != value:
+        raise RuntimeError("Could not verify secure credential storage.")
+
+
+def _delete_credential_value(keyring, service, key):
+    try:
+        keyring.delete_password(service, key)
+    except Exception:
+        # A stale staged value is harmless: confirm is idempotent and the next
+        # process start can safely retry and clean it up.
+        pass
+
+
+def rotate_device_credential(session, base_url, keyring, service, device_id,
+                             credential_expires_at, now=None):
+    """Rotate before expiry; staged values survive crashes and lost responses."""
+    now = int(time.time()) if now is None else now
+    pending_token = keyring.get_password(service, "pending_device_token")
+    nonce = keyring.get_password(service, "rotation_nonce")
+    if pending_token:
+        replacement_token = pending_token
+    else:
+        if credential_expires_at is not None and (
+            type(credential_expires_at) is not int
+            or credential_expires_at - now > ROTATE_BEFORE_SECONDS
+        ):
+            return session.headers["Authorization"][7:], credential_expires_at
+
+        if not nonce:
+            nonce = secrets.token_urlsafe(32)
+            _store_credential_value(keyring, service, "rotation_nonce", nonce)
+
+        old_token = session.headers.get("Authorization", "")
+        if not old_token.startswith("Bearer "):
+            raise RuntimeError("The current Windows device credential is unavailable.")
+        response = session.post(
+            base_url + "/api/device-agent/credential/rotation/begin",
+            json={"rotation_nonce": nonce},
+            timeout=REQUEST_TIMEOUT,
+            allow_redirects=False,
+        )
+        if response.status_code == 401:
+            raise RuntimeError("Device credential expired or was revoked. Re-pair this PC.")
+        require_success_response(response)
+        body = response.json()
+        replacement_token = body.get("replacement_token")
+        if (
+            body.get("success") is not True
+            or body.get("device_id") != device_id
+            or not isinstance(replacement_token, str)
+            or len(replacement_token) < 32
+        ):
+            raise RuntimeError("JARVIS returned an invalid replacement credential.")
+        _store_credential_value(
+            keyring, service, "pending_device_token", replacement_token
+        )
+
+    confirm_response = requests.post(
+        base_url + "/api/device-agent/credential/rotation/confirm",
+        headers={"Authorization": "Bearer " + replacement_token},
+        json={},
+        timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
+    )
+    if confirm_response.status_code == 401:
+        raise RuntimeError("The staged replacement credential is invalid or its rotation window expired.")
+    require_success_response(confirm_response)
+    confirm_body = confirm_response.json()
+    expiry = confirm_body.get("credential_expires_at")
+    if (
+        confirm_body.get("success") is not True
+        or confirm_body.get("device_id") != device_id
+        or type(expiry) is not int
+        or expiry <= now
+    ):
+        raise RuntimeError("JARVIS did not confirm the replacement credential.")
+
+    # Promote only after the server confirms; read-back protects against a
+    # Credential Manager write failure. Old credentials remain until then.
+    _store_credential_value(keyring, service, "device_token", replacement_token)
+    _store_credential_value(keyring, service, "credential_expires_at", str(expiry))
+    session.headers.update({"Authorization": "Bearer " + replacement_token})
+    _delete_credential_value(keyring, service, "pending_device_token")
+    _delete_credential_value(keyring, service, "rotation_nonce")
+    print("JARVIS device credential rotated successfully.")
+    return replacement_token, expiry
+
+
 def pair(base_url, pairing_code, device_name=None):
     keyring = require_windows_credential_store()
     name = (device_name or platform.node() or "Windows PC").strip()[:80]
@@ -90,15 +185,12 @@ def pair(base_url, pairing_code, device_name=None):
         raise RuntimeError("JARVIS did not return a valid device credential.")
 
     service = credential_service(base_url)
-    keyring.set_password(service, "device_id", body["device_id"])
-    keyring.set_password(service, "device_token", body["device_token"])
-    if (
-        keyring.get_password(service, "device_id") != body["device_id"]
-        or keyring.get_password(service, "device_token") != body["device_token"]
-    ):
-        keyring.delete_password(service, "device_id")
-        keyring.delete_password(service, "device_token")
-        raise RuntimeError("Could not verify secure credential storage.")
+    _store_credential_value(keyring, service, "device_id", body["device_id"])
+    _store_credential_value(keyring, service, "device_token", body["device_token"])
+    expiry = body.get("credential_expires_at")
+    if type(expiry) is not int or expiry <= int(time.time()):
+        raise RuntimeError("JARVIS returned an invalid credential expiry.")
+    _store_credential_value(keyring, service, "credential_expires_at", str(expiry))
     print("JARVIS Windows device paired successfully.")
     print("Device ID:", body["device_id"])
     print("The device token was stored in Windows Credential Manager.")
@@ -214,12 +306,14 @@ def run_agent(base_url):
     service = credential_service(base_url)
     device_id = keyring.get_password(service, "device_id")
     token = keyring.get_password(service, "device_token")
+    expiry_value = keyring.get_password(service, "credential_expires_at")
     if not device_id or not token:
         raise RuntimeError("This PC is not paired. Run the agent with --pair first.")
 
     print("JARVIS Windows agent started. Press Ctrl+C to stop.")
     session = requests.Session()
     session.headers.update({"Authorization": "Bearer " + token})
+    expiry = int(expiry_value) if expiry_value and expiry_value.isdigit() else None
     reconnect_delay = HEARTBEAT_SECONDS
     while True:
         try:
@@ -230,6 +324,16 @@ def run_agent(base_url):
             if response.status_code == 401:
                 raise RuntimeError("Device access was revoked or the token is invalid.")
             require_success_response(response)
+            heartbeat_body = response.json()
+            server_expiry = heartbeat_body.get("credential_expires_at")
+            if server_expiry is not None and type(server_expiry) is not int:
+                raise RuntimeError("JARVIS returned an invalid credential expiry.")
+            expiry = server_expiry
+            if expiry is not None:
+                _store_credential_value(keyring, service, "credential_expires_at", str(expiry))
+            _, expiry = rotate_device_credential(
+                session, base_url, keyring, service, device_id, expiry
+            )
             permissions = sync_permissions(session, base_url)
             if remote_execution_opted_in():
                 poll_and_execute_one(session, base_url, permissions)
