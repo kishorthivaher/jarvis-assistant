@@ -226,3 +226,25 @@ A follow-up review checked the upstream repository's published tags and release 
 - Apache-2.0 licensing is present in the tagged source. This is a license observation, not a supply-chain provenance guarantee.
 
 **Decision remains: do not vendor or consume this dependency yet.** An unsigned tag/commit and no attached binary release mean the exact source snapshot, dependency graph, build output, and provenance still need independent review and reproducible verification. The verifier service remains blocked until the JARVIS release signing certificate is established and the verifier's trust-root/revocation freshness tests are ready. No verifier dependency, service, endpoint, token, or Owner enrollment was added by this review.
+
+
+### Android Key Attestation verifier provenance review — 2026-11-03
+
+Official Android guidance was rechecked against the current Google/AOSP documentation before selecting a server verifier.
+
+- Google requires server-side validation of the X.509 chain against the Google attestation trust roots and checking every certificate against Google's attestation revocation status list. The status endpoint is `https://android.googleapis.com/attestation/status`; its HTTP `Cache-Control` policy governs refresh frequency. The verifier must retain the last successful fetch time and fail closed when the revocation data is missing or too stale for the configured policy.
+- The additional Google attestation root documented as beginning to sign chains on 2026-02-01 must be included in the trusted-root set. Do not pin only the older root.
+- Parse and enforce the attestation extension, not just certificate-chain validity: exact server challenge, P-256 public-key match, TEE or StrongBox security level, expected JARVIS package name, expected app-signing certificate SHA-256 digest, and the chosen locked-bootloader / Verified Boot policy. A client-supplied `hardwareBacked=true` flag is never evidence.
+- AOSP defines `RootOfTrust.deviceLocked`, `verifiedBootState`, and `AttestationApplicationId` (package names and signing-certificate digests); these are server-verifiable attestation claims, not values to trust from app JSON.
+
+Verifier candidate review:
+- The Google-maintained `android/keyattestation` repository's `v0.4` tag currently resolves to commit `621149c4ebaeeea844d6f43098687c73c4d370a3`.
+- GitHub reports that exact commit as **unsigned**. The checked-in Gradle build requests Java 21 and brings a substantial dependency graph (including Bouncy Castle, protobuf, CBOR, Gson, Guava, Kotlin coroutines, and AndroidX annotations).
+- The inspected release tag has no independently verified signed commit provenance in the current review. Do not add it as an unreviewed runtime dependency or consume an unpinned branch. Before adoption, independently verify the exact source snapshot, dependency graph, license, reproducible build/test output, upstream vectors, and update process for Google roots/revocation data. If that cannot be established, implement the isolated verifier from audited source with a pinned dependency lock and independent test vectors.
+- The verifier must run server-side in an isolated private service, not on the Android client and not in the public Flask process. Flask forwards bounded DER certificate data and the one-time challenge over authenticated private networking. The verifier returns only a minimal authenticated result; raw certificates and secrets are not logged.
+
+Release identity remains a hard blocker:
+- The JARVIS release signing certificate SHA-256 digest has not yet been extracted from a signed release artifact.
+- Debug signing is not an acceptable substitute for the production release identity.
+- Do not finalize the expected `AttestationApplicationId` signing digest or enable Owner enrollment until the release signing identity is established and independently checked.
+- No release keystore or passwords are stored in the repository; never request or transmit signing passwords in chat.
