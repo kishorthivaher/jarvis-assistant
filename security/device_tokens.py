@@ -1,8 +1,9 @@
-"""Device credential lifecycle primitives.
+"""Shared device credential lifecycle primitives.
 
-These helpers are intentionally not wired into Flask routes yet. The server,
-Android, and Windows rotation protocol must be deployed together so existing
-paired devices are never stranded by an incomplete rollout.
+The Flask device-agent routes use these helpers for credential expiry and
+retry-stable replacement-token derivation. The Android and Windows clients
+implement the staged two-phase rotation protocol. Keep production rollout
+coordinated so existing paired devices are not stranded by partial deployment.
 """
 
 import base64
