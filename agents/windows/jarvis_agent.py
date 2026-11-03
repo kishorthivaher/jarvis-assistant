@@ -26,6 +26,15 @@ RECONNECT_MAX_SECONDS = 300
 REQUEST_TIMEOUT = 15
 
 
+def require_success_response(response):
+    """Reject redirects explicitly; requests.raise_for_status ignores 3xx."""
+    if 300 <= response.status_code < 400:
+        raise RuntimeError("JARVIS endpoint returned an unexpected redirect.")
+    response.raise_for_status()
+    if not 200 <= response.status_code < 300:
+        raise RuntimeError("JARVIS endpoint did not return a successful response.")
+
+
 def base_url_from_environment():
     value = os.environ.get("JARVIS_BASE_URL", "").strip().rstrip("/")
     if not value:
@@ -68,7 +77,7 @@ def pair(base_url, pairing_code, device_name=None):
         timeout=REQUEST_TIMEOUT,
         allow_redirects=False,
     )
-    response.raise_for_status()
+    require_success_response(response)
     body = response.json()
     if not body.get("success") or not body.get("device_id") or not body.get("device_token"):
         raise RuntimeError("JARVIS did not return a valid device credential.")
@@ -96,7 +105,7 @@ def sync_permissions(session, base_url):
     )
     if response.status_code == 401:
         raise RuntimeError("Device access was revoked or the token is invalid.")
-    response.raise_for_status()
+    require_success_response(response)
     body = response.json()
     if not body.get("success") or body.get("platform") != "windows":
         raise RuntimeError("JARVIS returned an invalid permission snapshot.")
@@ -133,7 +142,7 @@ def poll_and_execute_one(session, base_url, permissions):
         return
     if response.status_code == 401:
         raise RuntimeError("Device access was revoked or the token is invalid.")
-    response.raise_for_status()
+    require_success_response(response)
     body = response.json()
     if not body.get("success") or body.get("command") is None:
         return
@@ -189,7 +198,7 @@ def poll_and_execute_one(session, base_url, permissions):
     )
     if ack.status_code == 401:
         raise RuntimeError("Device access was revoked before command acknowledgement.")
-    ack.raise_for_status()
+    require_success_response(ack)
     print("Remote operation:", result_code, "(", "completed" if ok else "failed", ")")
 
 
@@ -213,7 +222,7 @@ def run_agent(base_url):
             )
             if response.status_code == 401:
                 raise RuntimeError("Device access was revoked or the token is invalid.")
-            response.raise_for_status()
+            require_success_response(response)
             permissions = sync_permissions(session, base_url)
             if remote_execution_opted_in():
                 poll_and_execute_one(session, base_url, permissions)
