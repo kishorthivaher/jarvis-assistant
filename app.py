@@ -2657,6 +2657,87 @@ def list_paired_devices():
     return jsonify({"success": True, "devices": rows})
 
 
+@app.route("/api/devices/<device_id>/owner-recovery", methods=["POST"])
+@login_required
+def recover_owner_device(device_id):
+    """Revoke the owner mobile only after fresh PIN proof in this request."""
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    data = request_json_object()
+    pin = str(data.get("pin", "")).strip()
+    if not re.fullmatch(r"[0-9]{6}", pin):
+        record_failed_login()
+        log_audit("owner_device_recovery", target=device_id, status="blocked",
+                  details={"reason": "invalid_pin_format"})
+        return jsonify({"success": False, "error": "Enter your 6-digit PIN."}), 400
+
+    try:
+        locked, remaining = login_lock_status()
+        if locked:
+            log_audit("owner_device_recovery", target=device_id, status="blocked",
+                      details={"reason": "rate_limited"})
+            return jsonify({"success": False,
+                            "error": f"Too many attempts. Try again in {remaining} seconds."}), 429
+
+        # Capture the PIN epoch before verification. The final UPDATE checks
+        # that this exact epoch and the current server session are still valid.
+        expected_epoch = current_auth_epoch()
+        if not verify_pin(pin):
+            record_failed_login()
+            log_audit("owner_device_recovery", target=device_id, status="failed",
+                      details={"reason": "incorrect_pin"})
+            return jsonify({"success": False, "error": "Incorrect PIN."}), 401
+
+        now = unix_time()
+        session_token_hash = _session_token_hash(session.get("jarvis_server_token"))
+        result = get_db().execute(
+            """
+            UPDATE jarvis_devices
+            SET revoked_at = ?
+            WHERE device_id = ?
+              AND owner_id = ?
+              AND is_owner_device = 1
+              AND revoked_at IS NULL
+              AND EXISTS (
+                  SELECT 1
+                  FROM jarvis_sessions AS sessions
+                  JOIN jarvis_security AS security ON security.id = 1
+                  WHERE sessions.token_hash = ?
+                    AND sessions.revoked_at IS NULL
+                    AND sessions.expires_at > ?
+                    AND COALESCE(sessions.last_activity, sessions.created_at) > ?
+                    AND sessions.auth_epoch = ?
+                    AND security.auth_epoch = ?
+              )
+            RETURNING device_id
+            """,
+            [now, device_id, _device_owner_id(), session_token_hash,
+             now, now - 3600, expected_epoch, expected_epoch],
+        ).fetchone()
+
+        if not result:
+            log_audit("owner_device_recovery", target=device_id, status="blocked",
+                      details={"reason": "device_or_session_state_changed"})
+            return jsonify({
+                "success": False,
+                "error": "Owner device could not be recovered. Refresh and try again."
+            }), 409
+
+        clear_login_attempts()
+        log_audit("owner_device_recovery", target=device_id, status="success",
+                  details={"method": "fresh_pin"})
+        return jsonify({"success": True, "device_id": device_id,
+                        "message": "Owner mobile revoked. You can now pair a replacement Android phone."})
+
+    except Exception as error:
+        print("Owner device recovery failed:", type(error).__name__)
+        log_audit("owner_device_recovery", target=device_id, status="failed",
+                  details={"reason": "service_error"})
+        return jsonify({"success": False,
+                        "error": "Owner recovery is temporarily unavailable. No change was confirmed."}), 503
+
+
 @app.route("/api/devices/<device_id>", methods=["DELETE"])
 @login_required
 def revoke_paired_device(device_id):
