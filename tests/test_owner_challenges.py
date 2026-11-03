@@ -152,5 +152,30 @@ class OwnerChallengeTests(unittest.TestCase):
             self.issue(owner_id="bad owner id")
 
 
+    def test_signature_from_another_p256_key_does_not_consume_challenge(self):
+        challenge = self.issue()
+        unrelated_key = ec.generate_private_key(ec.SECP256R1())
+        signature = base64.b64encode(
+            unrelated_key.sign(
+                challenge.payload.encode("utf-8"),
+                ec.ECDSA(hashes.SHA256()),
+            )
+        ).decode("ascii")
+
+        self.assertFalse(self.verify_consume(challenge, signature))
+        self.assertTrue(self.verify_consume(
+            challenge, self.sign(challenge.payload)
+        ))
+
+    def test_malformed_registered_public_key_does_not_consume_challenge(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+
+        self.assertFalse(self.verify_consume(
+            challenge, signature, public_key_b64="not-base64!"
+        ))
+        self.assertTrue(self.verify_consume(challenge, signature))
+
+
 if __name__ == "__main__":
     unittest.main()
