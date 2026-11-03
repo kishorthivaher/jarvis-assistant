@@ -200,21 +200,34 @@ class TursoConnection:
         return TursoCursor(result_data)
 
 
-    def execute_transaction(self, statements):
-        """Run parameterized SQL statements in one conditional Turso batch.
+    def execute_transaction(self, statements, *, require_changes=None):
+        """Run SQL statements atomically in one conditional Turso batch.
 
-        All user statements run after BEGIN IMMEDIATE and only if the prior
-        step succeeded. COMMIT runs only after every statement succeeds;
-        otherwise ROLLBACK is attempted in the same HTTP request. This avoids
-        the unsafe multi-request transaction pattern on stateless HTTP clients.
+        require_changes maps zero-based user-statement indexes to exact
+        SQLite changes() counts. A failed count check raises inside the batch,
+        preventing COMMIT and causing the guarded ROLLBACK. Checked statements
+        must not use RETURNING because row-returning changes() semantics are
+        unsuitable for this guard.
         """
         if not isinstance(statements, (list, tuple)) or not statements:
             raise ValueError("A transaction requires at least one statement.")
         if len(statements) > 100:
             raise ValueError("A transaction may contain at most 100 statements.")
+        if require_changes is None:
+            require_changes = {}
+        if not isinstance(require_changes, dict):
+            raise TypeError("require_changes must map statement indexes to counts.")
+        for index, count in require_changes.items():
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(statements):
+                raise ValueError("require_changes contains an invalid statement index.")
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError("Required change counts must be non-negative integers.")
 
         steps = [{"stmt": {"sql": "BEGIN IMMEDIATE"}}]
-        for item in statements:
+        user_steps = []
+        last_step = 0
+
+        for index, item in enumerate(statements):
             if not isinstance(item, (list, tuple)) or len(item) != 2:
                 raise TypeError("Each transaction statement must be (sql, params).")
             sql, params = item
@@ -228,9 +241,7 @@ class TursoConnection:
                 if value is None:
                     formatted_params.append({"type": "null"})
                 elif isinstance(value, bool):
-                    formatted_params.append({
-                        "type": "integer", "value": "1" if value else "0"
-                    })
+                    formatted_params.append({"type": "integer", "value": "1" if value else "0"})
                 elif isinstance(value, int):
                     formatted_params.append({"type": "integer", "value": str(value)})
                 elif isinstance(value, float):
@@ -240,27 +251,40 @@ class TursoConnection:
                 elif isinstance(value, str):
                     formatted_params.append({"type": "text", "value": value})
                 else:
-                    raise TypeError(
-                        "Unsupported SQL parameter type: "
-                        f"{type(value).__name__}"
-                    )
+                    raise TypeError("Unsupported SQL parameter type: " f"{type(value).__name__}")
 
+            user_step = len(steps)
             steps.append({
-                "condition": {"type": "ok", "step": len(steps) - 1},
+                "condition": {"type": "ok", "step": last_step},
                 "stmt": {"sql": sql, "args": formatted_params},
             })
+            user_steps.append(user_step)
+            last_step = user_step
 
-        last_statement_step = len(steps) - 1
+            if index in require_changes:
+                guard_step = len(steps)
+                steps.append({
+                    "condition": {"type": "ok", "step": user_step},
+                    "stmt": {
+                        "sql": (
+                            "SELECT CASE WHEN changes() = ? THEN 1 "
+                            "ELSE abs(-9223372036854775808) END"
+                        ),
+                        "args": [{
+                            "type": "integer",
+                            "value": str(require_changes[index]),
+                        }],
+                    },
+                })
+                last_step = guard_step
+
         commit_step = len(steps)
         steps.append({
-            "condition": {"type": "ok", "step": last_statement_step},
+            "condition": {"type": "ok", "step": last_step},
             "stmt": {"sql": "COMMIT"},
         })
         steps.append({
-            "condition": {
-                "type": "not",
-                "cond": {"type": "ok", "step": commit_step},
-            },
+            "condition": {"type": "not", "cond": {"type": "ok", "step": commit_step}},
             "stmt": {"sql": "ROLLBACK"},
         })
 
@@ -299,32 +323,16 @@ class TursoConnection:
         except (ValueError, KeyError, IndexError, TypeError) as error:
             raise RuntimeError("Invalid or incomplete Turso transaction response.") from error
 
-        # Any failed SQL step, including COMMIT/ROLLBACK, is a hard failure.
         if any(error is not None for error in step_errors):
-            failed = next(
-                index for index, error in enumerate(step_errors)
-                if error is not None
-            )
+            failed = next(index for index, error in enumerate(step_errors) if error is not None)
             detail = step_errors[failed]
-            message = (
-                detail.get("message", "Unknown Turso transaction error")
-                if isinstance(detail, dict)
-                else "Unknown Turso transaction error"
-            )
-            raise RuntimeError(
-                f"Turso transaction failed at step {failed}: {message}"
-            )
+            message = detail.get("message", "Unknown Turso transaction error") if isinstance(detail, dict) else "Unknown Turso transaction error"
+            raise RuntimeError(f"Turso transaction failed at step {failed}: {message}")
 
-        # A skipped operation step means an earlier step failed. The
-        # corresponding error is reported above; never treat skipped writes
-        # as a successful transaction.
         if any(step_results[index] is None for index in range(1, commit_step)):
             raise RuntimeError("Turso transaction did not execute every statement.")
 
-        return [
-            TursoCursor(step_results[index])
-            for index in range(1, commit_step)
-        ]
+        return [TursoCursor(step_results[index]) for index in user_steps]
 
 
 def get_db():
