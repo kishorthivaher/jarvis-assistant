@@ -925,6 +925,25 @@ def revoke_pin_reset_authorization(token):
     return True
 
 
+def csrf_token_is_valid(expected, supplied):
+    """Validate a session-bound CSRF token without leaking comparison timing."""
+    return (
+        isinstance(expected, str)
+        and bool(expected)
+        and isinstance(supplied, str)
+        and bool(supplied)
+        and hmac.compare_digest(expected, supplied)
+    )
+
+
+def ensure_csrf_token():
+    token = session.get("csrf_token")
+    if not isinstance(token, str) or len(token) < 32:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
 def login_required(function):
     @wraps(function)
     def wrapper(*args, **kwargs):
@@ -1020,7 +1039,9 @@ def login_page():
         # browser cookie on another device. Clear it here to avoid a
         # /login -> / -> /login redirect loop.
         session.clear()
-    return render_template_string(LOGIN_PAGE)
+    return render_template_string(
+        LOGIN_PAGE, csrf_token=ensure_csrf_token()
+    )
 
 
 # =========================================================
@@ -1082,6 +1103,8 @@ def auth_login():
             session["jarvis_authenticated"] = True
             session["jarvis_session_id"] = session_id
             session["jarvis_server_token"] = server_token
+            # Rotate the anonymous login-page CSRF token at authentication.
+            session["csrf_token"] = secrets.token_urlsafe(32)
             log_audit("login", status="success", details={"method": "pin"})
             return jsonify({"success": True, "message": "Login successful."})
 
@@ -1173,6 +1196,34 @@ def block_cross_site_auth_requests():
                 "success": False,
                 "message": "Cross-origin authentication requests are not allowed."
             }), 403
+
+    return None
+
+
+@app.before_request
+def enforce_session_csrf_protection():
+    """Require a session-bound token and same-origin proof for browser mutations."""
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return None
+
+    # Device-agent endpoints authenticate exclusively with bearer credentials.
+    if request.path.startswith("/api/device-agent/"):
+        return None
+
+    expected = session.get("csrf_token")
+    supplied = request.headers.get("X-JARVIS-CSRF")
+    if not csrf_token_is_valid(expected, supplied):
+        return jsonify({
+            "success": False,
+            "error": "CSRF validation failed. Refresh the page and try again."
+        }), 403
+
+    # Keep strict Origin/Fetch-Metadata checks as defense in depth.
+    if not _same_origin_device_request():
+        return jsonify({
+            "success": False,
+            "error": "Cross-origin request blocked."
+        }), 403
 
     return None
 
@@ -3278,7 +3329,7 @@ def device_agent_heartbeat():
 @login_required
 def index():
     get_session_id()
-    return render_template("index.html")
+    return render_template("index.html", csrf_token=ensure_csrf_token())
 
 
 @app.route("/service-worker.js")
