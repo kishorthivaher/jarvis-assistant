@@ -59,6 +59,10 @@
         cache: 'no-store',
         body: JSON.stringify({text: cleanText})
       });
+      if (response.status === 401 || response.redirected) {
+        window.location.assign('/login');
+        throw new Error('Your JARVIS session has expired. Please sign in again.');
+      }
       if (!response.ok) {
         let message = 'JARVIS neural voice service is unavailable.';
         try {
