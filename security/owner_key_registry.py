@@ -180,10 +180,25 @@ def get_owner_public_key(db, *, owner_id: str, owner_device_id: str) -> str | No
     owner_device_id = _validate_id(owner_device_id, "Owner device ID")
     row = db.execute(
         """
-        SELECT public_key_b64 FROM jarvis_owner_keys
-        WHERE owner_id = ? AND owner_device_id = ?
-          AND consumed_at IS NOT NULL
+        SELECT keys.public_key_b64
+        FROM jarvis_owner_keys AS keys
+        WHERE keys.owner_id = ?
+          AND keys.owner_device_id = ?
+          AND keys.consumed_at IS NOT NULL
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices AS device
+              WHERE device.owner_id = keys.owner_id
+                AND device.device_id = keys.owner_device_id
+                AND device.platform = 'android'
+                AND device.session_type = 'owner'
+                AND device.is_owner_device = 1
+                AND device.revoked_at IS NULL
+                AND (
+                    device.session_expires_at IS NULL
+                    OR device.session_expires_at > ?
+                )
+          )
         """,
-        (owner_id, owner_device_id),
+        (owner_id, owner_device_id, int(time.time())),
     ).fetchone()
     return row["public_key_b64"] if row else None
