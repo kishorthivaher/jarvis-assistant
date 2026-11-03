@@ -52,8 +52,8 @@ class TursoTransactionTests(unittest.TestCase):
 
         self.assertEqual(len(cursors), 2)
         self.assertEqual(cursors[0].fetchall(), [])
-        kwargs = post.call_args.kwargs
-        self.assertTrue(kwargs["url"].endswith("/v2/pipeline"))
+        args, kwargs = post.call_args
+        self.assertTrue(args[0].endswith("/v2/pipeline"))
         self.assertEqual(len(kwargs["json"]["requests"]), 2)
         batch = kwargs["json"]["requests"][0]["batch"]["steps"]
         self.assertEqual(batch[0]["stmt"]["sql"], "BEGIN IMMEDIATE")
