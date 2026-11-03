@@ -163,5 +163,43 @@ class OwnerKeyRegistryTests(unittest.TestCase):
             self.issue(owner_id="owner id")
 
 
+    def test_bootstrap_is_not_issued_for_expired_or_revoked_owner_device(self):
+        self.db.execute(
+            "UPDATE jarvis_devices SET session_expires_at = ? WHERE device_id = ?",
+            (999, "owner_device_1"),
+        )
+        self.assertIsNone(self.issue(now=1000))
+        self.db.execute(
+            "UPDATE jarvis_devices SET session_expires_at = NULL, revoked_at = ? WHERE device_id = ?",
+            (1000, "owner_device_1"),
+        )
+        self.assertIsNone(self.issue(now=1001))
+
+    def test_bootstrap_cannot_be_moved_to_a_different_owner_device(self):
+        first = self.issue()
+        self.db.execute("""
+            INSERT INTO jarvis_devices VALUES (
+                'owner_device_2', 'owner_1', 'android', 'owner', 1, NULL, NULL
+            )
+        """)
+        self.assertIsNone(self.issue(
+            owner_device_id="owner_device_2", now=1600
+        ))
+        self.assertIsNotNone(self.bind(first, now=1001))
+
+    def test_bootstrap_expiry_boundary_is_exclusive(self):
+        token = self.issue()
+        self.assertIsNone(self.bind(token, now=1600))
+        self.assertIsNotNone(self.bind(token, now=1599))
+
+    def test_owner_device_session_must_still_be_active_when_key_is_bound(self):
+        token = self.issue()
+        self.db.execute(
+            "UPDATE jarvis_devices SET session_expires_at = ? WHERE device_id = ?",
+            (1000, "owner_device_1"),
+        )
+        self.assertIsNone(self.bind(token, now=1001))
+
+
 if __name__ == "__main__":
     unittest.main()
