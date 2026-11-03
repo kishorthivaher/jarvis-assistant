@@ -98,6 +98,9 @@ class AndroidOwnerSigningKey(
             if (chain.size < 2) {
                 throw IOException("Attestation certificate chain is incomplete.")
             }
+            if (!chain.first().publicKey.encoded.contentEquals(generated.public.encoded)) {
+                throw IOException("Attestation leaf certificate does not match the generated Owner key.")
+            }
             val encodedChain = chain.map { certificate ->
                 Base64.encodeToString(certificate.encoded, Base64.NO_WRAP)
             }
