@@ -107,8 +107,15 @@ function speakReply(text) {
   });
 }
 
+function jarvisCsrfToken() {
+  return document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
+}
+
 async function apiFetch(url, options = {}) {
-  const response = await fetch(url, {cache: 'no-store', ...options});
+  const headers = {...(options.headers || {})};
+  const csrfToken = jarvisCsrfToken();
+  if (csrfToken) headers['X-JARVIS-CSRF'] = csrfToken;
+  const response = await fetch(url, {cache: 'no-store', ...options, headers});
   if (response.status === 401 || response.redirected) {
     goToLogin();
     throw new Error('Session expired');
