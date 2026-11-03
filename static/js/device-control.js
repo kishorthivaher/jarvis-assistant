@@ -28,7 +28,7 @@
     const response = await fetch(url, {
       credentials: 'same-origin', cache: 'no-store', ...options, headers
     });
-    if (response.status === 401) {
+    if (response.status === 401 || response.redirected) {
       window.location.assign('/login');
       throw new Error('Your JARVIS session has expired. Please sign in again.');
     }
