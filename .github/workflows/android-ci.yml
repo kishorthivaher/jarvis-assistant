@@ -114,7 +114,7 @@ jobs:
             "https://dev.example.com:99999"
           do
             set +e
-            OUTPUT="$(gradle --no-daemon -PjarvisBaseUrl="$URL" :app:tasks 2>&1)"
+            OUTPUT="$(gradle -PjarvisBaseUrl="$URL" :app:tasks 2>&1)"
             STATUS=$?
             set -e
             echo "$OUTPUT"
