@@ -7,6 +7,7 @@ persistence helpers so no live Turso, Groq, or Brevo service is contacted.
 import os
 import unittest
 from unittest.mock import MagicMock, patch
+from csrf_test_client import csrf_test_client
 
 try:
     # Keep test-only settings scoped to the import; do not leak SECRET_KEY
@@ -27,7 +28,7 @@ except ModuleNotFoundError as error:
 class ChatRouteIntegrationTests(unittest.TestCase):
 
     def setUp(self):
-        self.client = jarvis_app.app.test_client()
+        self.client = csrf_test_client(jarvis_app.app)
         self.patches = {
             "save_message": patch.object(jarvis_app, "save_message"),
             "shared_conversation_id": patch.object(
@@ -118,19 +119,19 @@ class ChatRouteIntegrationTests(unittest.TestCase):
                 )
 
     def test_login_rejects_non_object_json_payload_without_server_error(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         response = client.post("/auth/login", json=["123456"])
         self.assertEqual(response.status_code, 400)
         self.assertFalse(response.get_json()["success"])
 
     def test_otp_verification_rejects_non_object_json_payload(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         response = client.post("/auth/verify-otp", json=["123456"])
         self.assertEqual(response.status_code, 400)
         self.assertFalse(response.get_json()["success"])
 
     def test_successful_otp_verification_creates_single_use_reset_grant(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with patch.object(jarvis_app, "verify_otp_code", return_value=True), \
              patch.object(
                  jarvis_app, "create_pin_reset_authorization",
@@ -145,7 +146,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             )
 
     def test_login_creates_server_side_session_record(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
              patch.object(jarvis_app, "current_auth_epoch", return_value=1), \
              patch.object(jarvis_app, "verify_pin", return_value=True), \
@@ -160,7 +161,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertEqual(login_session["jarvis_session_id"], create.call_args.args[0])
 
     def test_login_rejects_pin_change_during_verification(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with patch.object(jarvis_app, "login_lock_status", return_value=(False, 0)), \
              patch.object(
                  jarvis_app, "current_auth_epoch", side_effect=[1, 2]
@@ -174,7 +175,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         create.assert_not_called()
 
     def test_logout_revokes_server_session_before_clearing_cookie(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as login_session:
             login_session["jarvis_authenticated"] = True
             login_session["jarvis_server_token"] = "logout-token"
@@ -186,7 +187,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertNotIn("jarvis_authenticated", login_session)
 
     def test_logout_preserves_cookie_when_server_revocation_fails(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as login_session:
             login_session["jarvis_authenticated"] = True
             login_session["jarvis_server_token"] = "logout-token"
@@ -379,7 +380,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
     def test_login_page_redirects_only_when_server_session_is_valid(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as login_session:
             login_session["jarvis_authenticated"] = True
             login_session["jarvis_server_token"] = "active-token"
@@ -394,7 +395,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         validate.assert_called_once_with("active-token")
 
     def test_login_page_clears_revoked_session_without_redirect_loop(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as login_session:
             login_session["jarvis_authenticated"] = True
             login_session["jarvis_server_token"] = "revoked-token"
@@ -470,13 +471,13 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         get_history.assert_called_once_with("integration-test-session")
 
     def test_history_route_requires_authentication(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         response = client.get("/history")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers.get("Location", ""))
 
     def test_chat_requires_authentication(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         response = client.post("/chat", json={"message": "Hello"})
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers.get("Location", ""))
@@ -541,7 +542,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             database.close()
 
     def test_reset_pin_revokes_all_existing_device_sessions(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as session:
             session["pin_reset_authorization"] = "test-reset-grant"
         with patch.object(jarvis_app, "consume_pin_reset_authorization", return_value=True), \
@@ -552,7 +553,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         revoke.assert_called_once_with()
 
     def test_reset_pin_reports_when_device_session_revocation_fails(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as session:
             session["pin_reset_authorization"] = "test-reset-grant"
         with patch.object(jarvis_app, "consume_pin_reset_authorization", return_value=True), \
@@ -563,7 +564,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertIn("PIN updated", response.get_json()["message"])
 
     def test_unconfirmed_pin_reset_revokes_sessions_and_clears_authorization(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as session:
             session["pin_reset_authorization"] = "test-reset-grant"
         with patch.object(jarvis_app, "consume_pin_reset_authorization", return_value=True), \
@@ -604,20 +605,20 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             )
 
     def test_reset_pin_rejects_missing_or_expired_otp_authorization(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with patch.object(jarvis_app, "unix_time", return_value=1000):
             response = client.post("/auth/reset-pin", json={"pin": "654321"})
         self.assertEqual(response.status_code, 401)
 
     def test_reset_pin_rejects_malformed_session_expiry_without_server_error(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as session:
             session["pin_reset_authorization"] = 12345
         response = client.post("/auth/reset-pin", json={"pin": "654321"})
         self.assertEqual(response.status_code, 401)
 
     def test_reset_pin_authorization_expires_at_exact_boundary(self):
-        client = jarvis_app.app.test_client()
+        client = csrf_test_client(jarvis_app.app)
         with client.session_transaction() as session:
             session["pin_reset_authorization"] = "expired-reset-grant"
         with patch.object(
