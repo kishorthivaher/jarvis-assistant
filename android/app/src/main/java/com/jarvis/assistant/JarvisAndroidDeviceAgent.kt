@@ -249,10 +249,14 @@ class JarvisAndroidDeviceAgent(context: Context) {
     private fun createRotationNonce(): String {
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
-        return Base64.encodeToString(
+        val nonce = Base64.encodeToString(
             bytes,
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
+        if (!JarvisDeviceTokenRotationPolicy.isValidNonce(nonce)) {
+            throw IOException("Could not create a valid device credential rotation nonce.")
+        }
+        return nonce
     }
 
     /**
