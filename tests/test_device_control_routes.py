@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from csrf_test_client import csrf_test_client
 
 with patch.dict(os.environ, {
-    "SECRET_KEY": "jarvis-device-route-test-secret",
+    "SECRET_KEY": "jarvis-device-route-test-secret-1",
     "JARVIS_SKIP_STARTUP": "1",
 }):
     import app as jarvis_app
