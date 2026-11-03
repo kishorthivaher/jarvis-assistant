@@ -106,8 +106,6 @@ class JarvisVoiceCommandParserTest {
     fun rejectsIncidentalContactCallMention() {
         assertNull(JarvisVoiceCommandParser.parse("I should call Alice tomorrow"))
     }
-}
-
 
     @Test
     fun parsesExplicitPhotoFileAndContactCommands() {
@@ -128,3 +126,5 @@ class JarvisVoiceCommandParserTest {
         assertTrue(action is PendingAction.Timer)
         assertEquals(300, (action as PendingAction.Timer).seconds)
     }
+
+}
