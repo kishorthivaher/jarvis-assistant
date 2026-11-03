@@ -41,7 +41,6 @@ android {
         parsedJarvisBaseUrl != null &&
             (isHttps || isApprovedLocalHttp) &&
             validDnsHost &&
-            !isProductionBackend &&
             validAuthority &&
             configuredPort in -1..65535 &&
             configuredPort != 0 &&
