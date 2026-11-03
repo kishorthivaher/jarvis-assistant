@@ -18,9 +18,25 @@ from security.owner_challenges import (
 class OwnerChallengeTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
-        create_owner_challenge_table(self.db)
+        self.db.execute("""
+            CREATE TABLE jarvis_devices (
+                device_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                session_type TEXT NOT NULL,
+                is_owner_device INTEGER NOT NULL,
+                revoked_at INTEGER,
+                session_expires_at INTEGER
+            )
+        """)
         self.owner_id = "owner_1"
         self.device_id = "owner_device_1"
+        self.db.execute("""
+            INSERT INTO jarvis_devices VALUES (
+                'owner_device_1', 'owner_1', 'android', 'owner', 1, NULL, NULL
+            )
+        """)
+        create_owner_challenge_table(self.db)
         self.private_key = ec.generate_private_key(ec.SECP256R1())
         der = self.private_key.public_key().public_bytes(
             serialization.Encoding.DER,
@@ -175,6 +191,36 @@ class OwnerChallengeTests(unittest.TestCase):
             challenge, signature, public_key_b64="not-base64!"
         ))
         self.assertTrue(self.verify_consume(challenge, signature))
+
+
+    def test_revoked_owner_cannot_issue_or_consume_challenge(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.db.execute(
+            "UPDATE jarvis_devices SET revoked_at = 1001 WHERE device_id = ?",
+            (self.device_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.issue(now=1002)
+        self.assertFalse(self.verify_consume(challenge, signature, now=1002))
+
+    def test_expired_owner_session_cannot_consume_existing_challenge(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.db.execute(
+            "UPDATE jarvis_devices SET session_expires_at = ? WHERE device_id = ?",
+            (1001, self.device_id),
+        )
+        self.assertFalse(self.verify_consume(challenge, signature, now=1002))
+
+    def test_non_owner_role_cannot_consume_existing_challenge(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.db.execute(
+            "UPDATE jarvis_devices SET is_owner_device = 0 WHERE device_id = ?",
+            (self.device_id,),
+        )
+        self.assertFalse(self.verify_consume(challenge, signature, now=1002))
 
 
 if __name__ == "__main__":
