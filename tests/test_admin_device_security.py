@@ -41,6 +41,7 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertNotIn("INSERT INTO jarvis_session_admin", source)
         request_source = route_source("request_initial_admin_claim")
         self.assertIn("jarvis_admin_transfer_otp", request_source)
+        self.assertIn("SELECT 1, ?", request_source)
         self.assertIn("NOT EXISTS (SELECT 1 FROM jarvis_session_admin", request_source)
         verify_source = route_source("verify_initial_admin_claim")
         self.assertIn("INSERT INTO jarvis_session_admin", verify_source)
