@@ -133,7 +133,7 @@ Do not create a new Owner Mobile row, issue an Owner pairing code, rotate creden
 
 - Added `security/owner_signatures.py` with strict DER SubjectPublicKeyInfo parsing, P-256-only enforcement, SHA-256 ECDSA verification, bounded Base64/challenge inputs, and public-key SHA-256 fingerprinting.
 - Added `tests/test_owner_signatures.py` covering valid signatures, modified challenges, wrong signing keys, non-P-256 curves, RSA rejection, malformed/oversized inputs, and fingerprint stability.
-- Added `cryptography>=44.0.0,<47.0.0` to the server requirements.
+- Initially added `cryptography>=44.0.0,<47.0.0`; this historical range was superseded after the dependency audit. The current `requirements.txt` range is `cryptography>=50.0.0,<51.0.0`.
 - This is a low-level primitive only. It is **not yet connected to Flask routes or database authorization**, does not provide challenge issuance/atomic replay prevention, and does not enroll or identify the Owner Mobile. Do not treat the system as cryptographically owner-protected until those layers and Android signing-key integration are complete and tested.
 
 ### Second implementation increment — Android signing-key primitive
