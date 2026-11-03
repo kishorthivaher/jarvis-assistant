@@ -2814,7 +2814,9 @@ def request_initial_admin_claim():
     claimed = get_db().execute(
         """INSERT INTO jarvis_admin_transfer_otp
            (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
-           VALUES (1,?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET
+           SELECT 1, ?, ?, ?, ?, 0, ?
+           WHERE NOT EXISTS (SELECT 1 FROM jarvis_session_admin WHERE id=1)
+           ON CONFLICT(id) DO UPDATE SET
            code_hash=excluded.code_hash,target_token_hash=excluded.target_token_hash,
            requester_token_hash=excluded.requester_token_hash,expires_at=excluded.expires_at,
            attempts=0,last_sent_at=excluded.last_sent_at
