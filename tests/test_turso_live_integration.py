@@ -229,5 +229,110 @@ class TursoLiveIntegrationTests(unittest.TestCase):
             )
 
 
+    def test_concurrent_command_acknowledgement_is_single_winner(self):
+        """Two independent Turso connections cannot complete one claimed command twice."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        suffix = uuid.uuid4().hex
+        device_id = f"ci-ack-device-{suffix}"
+        command_id = f"ci-ack-command-{suffix}"
+        now = int(time.time())
+
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_ack_device_probe (
+                device_id TEXT PRIMARY KEY,
+                revoked_at INTEGER,
+                session_expires_at INTEGER
+            )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_ack_command_probe (
+                command_id TEXT PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                claim_lease_expires_at INTEGER NOT NULL,
+                completed_at INTEGER,
+                result_code TEXT,
+                result_summary TEXT
+            )
+            """
+        )
+
+        try:
+            self.connection.execute(
+                "INSERT INTO jarvis_ci_ack_device_probe (device_id) VALUES (?)",
+                [device_id],
+            )
+            self.connection.execute(
+                """
+                INSERT INTO jarvis_ci_ack_command_probe
+                    (command_id, device_id, status, expires_at, claim_lease_expires_at)
+                VALUES (?, ?, 'claimed', ?, ?)
+                """,
+                [command_id, device_id, now + 300, now + 90],
+            )
+
+            ack_sql = """
+                UPDATE jarvis_ci_ack_command_probe
+                SET status = 'completed', completed_at = ?,
+                    result_code = 'ok', result_summary = 'completed once'
+                WHERE command_id = ? AND device_id = ? AND status = 'claimed'
+                  AND expires_at > ? AND claim_lease_expires_at > ?
+                  AND EXISTS (
+                      SELECT 1 FROM jarvis_ci_ack_device_probe
+                      WHERE device_id = ? AND revoked_at IS NULL
+                        AND (session_expires_at IS NULL OR session_expires_at > ?)
+                  )
+                RETURNING command_id
+            """
+
+            def attempt_ack(_):
+                # Use a fresh HTTP-backed Turso connection per contender.
+                connection = TursoConnection(
+                    database_url=DATABASE_URL,
+                    auth_token=AUTH_TOKEN,
+                )
+                return connection.execute(
+                    ack_sql,
+                    [now, command_id, device_id, now, now, device_id, now],
+                ).fetchone()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(attempt_ack, range(2)))
+
+            winners = [row for row in results if row is not None]
+            self.assertEqual(
+                len(winners), 1,
+                "exactly one concurrent acknowledgement must transition claimed to completed",
+            )
+            self.assertEqual(winners[0]["command_id"], command_id)
+
+            final_row = self.connection.execute(
+                """
+                SELECT status, completed_at, result_code, result_summary
+                FROM jarvis_ci_ack_command_probe WHERE command_id = ?
+                """,
+                [command_id],
+            ).fetchone()
+            self.assertEqual(final_row["status"], "completed")
+            self.assertEqual(final_row["completed_at"], now)
+            self.assertEqual(final_row["result_code"], "ok")
+            self.assertEqual(final_row["result_summary"], "completed once")
+        finally:
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_ack_command_probe WHERE command_id = ?",
+                [command_id],
+            )
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_ack_device_probe WHERE device_id = ?",
+                [device_id],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
