@@ -150,6 +150,43 @@ class WindowsAgentCommandTests(unittest.TestCase):
         self.assertEqual(expiry, 3_000_000)
         session.post.assert_not_called()
 
+    def test_agent_applies_rotation_policy_before_first_heartbeat(self):
+        stored = {
+            "device_id": "device-1",
+            "device_token": "old-token",
+            "credential_expires_at": "1000000",
+        }
+        keyring = MagicMock()
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        session = MagicMock()
+        response = MagicMock()
+        response.status_code = 401
+        events = []
+
+        def rotate(*args, **kwargs):
+            events.append("rotate")
+            return "old-token", 1000000
+
+        def heartbeat(*args, **kwargs):
+            events.append("heartbeat")
+            return response
+
+        session.post.side_effect = heartbeat
+        with (
+            patch.object(jarvis_agent, "require_windows_credential_store", return_value=keyring),
+            patch.object(jarvis_agent.requests, "Session", return_value=session),
+            patch.object(jarvis_agent, "rotate_device_credential", side_effect=rotate) as rotate_call,
+        ):
+            with self.assertRaises(RuntimeError):
+                jarvis_agent.run_agent("https://jarvis.example")
+
+        self.assertEqual(events, ["rotate", "heartbeat"])
+        rotate_call.assert_called_once_with(
+            session, "https://jarvis.example", keyring,
+            jarvis_agent.credential_service("https://jarvis.example"),
+            "device-1", 1000000,
+        )
+
     def test_remote_execution_requires_local_opt_in(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(jarvis_agent.remote_execution_opted_in())
