@@ -90,6 +90,21 @@ jobs:
             -PjarvisBaseUrl="$JARVIS_BASE_URL" \
             :app:testDebugUnitTest :app:assembleDebug
 
+      - name: Verify production backend is rejected by Gradle
+        working-directory: android
+        shell: bash
+        run: |
+          set +e
+          OUTPUT="$(gradle --no-daemon -PjarvisBaseUrl=https://jarvis-assistant-f5tw.onrender.com :app:tasks 2>&1)"
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "Production backend URL was unexpectedly accepted."
+            exit 1
+          fi
+          grep -F "jarvisBaseUrl must be a valid HTTPS origin or an approved local HTTP origin." <<< "$OUTPUT"
+
       - name: Verify release signing fails closed without secrets
         working-directory: android
         shell: bash
