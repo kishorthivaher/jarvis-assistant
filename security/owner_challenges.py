@@ -148,12 +148,13 @@ def consume_owner_challenge(
           AND action = ?
           AND target_id = ?
           AND payload_hash = ?
+          AND created_at <= ?
           AND expires_at > ?
         RETURNING challenge_id
         """,
         (
             challenge_id, owner_id, owner_device_id, action,
-            target_id, payload_hash, current,
+            target_id, payload_hash, current, current,
         ),
     ).fetchone()
     return row is not None
