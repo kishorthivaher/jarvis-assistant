@@ -89,3 +89,64 @@ class OwnerSignatureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnerChallengeTests(unittest.TestCase):
+    def setUp(self):
+        import sqlite3
+        from security.owner_challenges import (
+            create_owner_challenge_table, issue_owner_challenge,
+        )
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        create_owner_challenge_table(self.db)
+        self.challenge = issue_owner_challenge(
+            self.db, owner_id="owner_1", owner_device_id="owner_device_1",
+            action="device.approve", target_id="request_1", now=1_000,
+            ttl_seconds=90,
+        )
+
+    def tearDown(self):
+        self.db.close()
+
+    def _consume(self, **overrides):
+        from security.owner_challenges import consume_owner_challenge
+        args = {
+            "challenge_id": self.challenge.challenge_id,
+            "payload": self.challenge.payload,
+            "owner_id": "owner_1",
+            "owner_device_id": "owner_device_1",
+            "action": "device.approve",
+            "target_id": "request_1",
+            "now": 1_001,
+        }
+        args.update(overrides)
+        return consume_owner_challenge(self.db, **args)
+
+    def test_challenge_is_single_use(self):
+        self.assertTrue(self._consume())
+        self.assertFalse(self._consume())
+
+    def test_challenge_is_bound_to_owner_device_action_and_target(self):
+        self.assertFalse(self._consume(owner_device_id="other_device"))
+        self.assertFalse(self._consume(action="device.reject"))
+        self.assertFalse(self._consume(target_id="other_request"))
+
+    def test_challenge_rejects_tampering_expiry_and_pre_issue_use(self):
+        self.assertFalse(self._consume(payload=self.challenge.payload + " "))
+        self.assertFalse(self._consume(now=self.challenge.expires_at))
+        self.assertFalse(self._consume(now=999))
+
+    def test_challenge_rejects_invalid_ttl_and_identifiers(self):
+        from security.owner_challenges import OwnerChallengeError, issue_owner_challenge
+        with self.assertRaises(OwnerChallengeError):
+            issue_owner_challenge(
+                self.db, owner_id="owner_1", owner_device_id="owner_device_1",
+                action="device.approve", target_id="request_2", now=1_000,
+                ttl_seconds=121,
+            )
+        with self.assertRaises(OwnerChallengeError):
+            issue_owner_challenge(
+                self.db, owner_id="owner/1", owner_device_id="owner_device_1",
+                action="device.approve", target_id="request_2", now=1_000,
+            )
