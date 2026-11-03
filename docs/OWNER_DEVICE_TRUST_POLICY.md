@@ -284,3 +284,21 @@ This recommendation changes the evaluation order:
 5. Only retain a direct certificate verifier if a documented requirement cannot be satisfied by Play Integrity and the verifier's source, roots, revocation handling, and test vectors pass independent audit.
 
 No Play Integrity or verifier integration is implemented by this documentation decision. No Owner enrollment or privileged Owner action is enabled. Release signing identity, Google Play distribution eligibility, exact request binding, verifier trust, and server-side validation remain blockers.
+
+
+### Play Integrity feasibility gate for JARVIS distribution — 2026-11-03
+
+Official Play Integrity documentation confirms that the backend must validate the decoded verdict's request details before using integrity labels. For Standard requests, bind a digest of the complete security-relevant request in `requestHash`; for Classic requests, use a server-generated unique, URL-safe nonce and validate it exactly. Request tokens as close as possible to the protected action, do not cache verdicts, and apply a tiered policy rather than treating the API as the only anti-abuse control.
+
+The baseline verdict checks include:
+- Exact expected request package name and exact requestHash/nonce equality, with a server-side unexpired, single-use challenge record.
+- `appRecognitionVerdict == PLAY_RECOGNIZED` when the policy requires Play-recognized app identity.
+- `appLicensingVerdict == LICENSED` only when Play installation/licensing is a deliberate product requirement.
+- A configured minimum `deviceIntegrity` label, with explicit policy for devices returning weaker labels or no labels.
+- Server-side validation through Google's documented decode/verification flow; never trust a client-decoded or client-asserted verdict.
+
+**Distribution compatibility is not yet established.** The current JARVIS debug APK artifact is a CI debug build and does not prove Google Play distribution, Play App Signing identity, Play Console configuration, or production licensing eligibility. If JARVIS is distributed by direct APK sideloading, a strict `PLAY_RECOGNIZED` / `LICENSED` policy may reject legitimate installs. Do not weaken the policy silently: first decide the intended distribution channel and test real devices/install paths.
+
+The API's integrity verdict is supplementary to, not a replacement for, the Owner P-256 private-key signature. Privileged Owner actions still require a signature over the exact server challenge/action/target, and the server must atomically consume that challenge once. Do not cache verdicts or allow a valid integrity token to authorize a different action or later session.
+
+No SDK dependency, Cloud project, Play Console setting, API route, or enforcement behavior has been changed. Play Integrity remains an evaluation candidate pending distribution decision, signing identity, backend verification design, quotas/cost review, and real-device compatibility tests.
