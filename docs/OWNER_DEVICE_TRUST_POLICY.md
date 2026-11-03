@@ -269,3 +269,18 @@ The upstream review distinguishes two separate candidates; they must not be conf
 - The newer Kotlin verifier candidate remains subject to immutable source pinning, commit-signature/provenance review, reproducible build, dependency audit, and test-vector review. A release tag or repository README alone is not sufficient evidence of a trusted binary.
 
 Updated decision: evaluate the modern Kotlin verifier as the preferred complete verifier candidate; use the Gitiles library only as a separately reviewed parsing/reference implementation if needed. Do not vendor either yet. Keep private server-side verification, exact JARVIS package/signing-certificate constraint, request-bound short-lived challenge, revocation freshness, and fail-closed behavior mandatory.
+
+
+### Play Integrity recommendation and Owner-key proof separation — 2026-11-03
+
+The October 2025 Android Developers security guidance explicitly recommends Play Integrity API as the preferred managed route for Android platform attestation, noting that Google handles underlying platform key-attestation implementation, root rotation, and key-related outages. Direct certificate-chain verification remains a valid alternative, but requires the relying party to maintain trusted roots and revocation freshness itself.
+
+This recommendation changes the evaluation order:
+
+1. Evaluate Play Integrity API first for app/device integrity, provided JARVIS distribution, Google Play Console / Cloud project configuration, licensing/quotas, and device support are compatible.
+2. Independently preserve the JARVIS Owner P-256 signing key and challenge-response proof-of-possession. A Play Integrity verdict alone is not the Owner private key and cannot authorize Owner actions.
+3. Bind each integrity token to the exact server-issued, short-lived, single-use enrollment or action challenge using the documented request-hash/nonce mechanism; validate the token server-side and reject stale, replayed, mismatched, or unexpected app identity/verdicts.
+4. If policy requires explicit attestation of the exact generated Owner public key's hardware security level and key authorizations, evaluate direct Android Key Attestation in addition to Play Integrity. Do not assume an app/device integrity verdict alone proves properties of that specific generated key.
+5. Only retain a direct certificate verifier if a documented requirement cannot be satisfied by Play Integrity and the verifier's source, roots, revocation handling, and test vectors pass independent audit.
+
+No Play Integrity or verifier integration is implemented by this documentation decision. No Owner enrollment or privileged Owner action is enabled. Release signing identity, Google Play distribution eligibility, exact request binding, verifier trust, and server-side validation remain blockers.
