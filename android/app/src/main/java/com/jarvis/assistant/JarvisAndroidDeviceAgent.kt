@@ -89,9 +89,14 @@ class JarvisAndroidDeviceAgent(context: Context) {
         if (deviceId.isBlank() || token.length < 32) {
             throw IOException("The server returned an incomplete device credential.")
         }
-        val credentialExpiry = body.optLong("credential_expires_at", 0L)
-            .takeIf { it > 0L }
-        credentials.save(deviceId, token, credentialExpiry)
+        val expiryValue = body.opt("credential_expires_at")
+        if (expiryValue !is Number ||
+            expiryValue.toDouble() != expiryValue.toLong().toDouble() ||
+            expiryValue.toLong() <= System.currentTimeMillis() / 1000L
+        ) {
+            throw IOException("The server returned an invalid device credential expiry.")
+        }
+        credentials.save(deviceId, token, expiryValue.toLong())
         return deviceId
     }
 
@@ -422,6 +427,12 @@ private class AndroidDeviceCredentialStore(context: Context) {
             .putString("device_id", deviceId)
             .putString("token_iv", encrypted.first)
             .putString("token_ciphertext", encrypted.second)
+            // A new pairing must not resume a stale rotation belonging to
+            // the previous device credential stored on this installation.
+            .remove("rotation_nonce_iv")
+            .remove("rotation_nonce_ciphertext")
+            .remove("pending_token_iv")
+            .remove("pending_token_ciphertext")
         if (expiresAt == null) editor.remove("credential_expires_at")
         else editor.putLong("credential_expires_at", expiresAt)
         if (!editor.commit()) throw IOException("Could not securely store the Android device token.")
