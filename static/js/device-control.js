@@ -35,6 +35,13 @@
     if (!response.ok || body.success === false) throw new Error(body.error || 'Device request failed.');
     return body;
   }
+  function scheduleOtpResend(button, label, seconds = 60) {
+    window.setTimeout(() => {
+      if (!button.isConnected) return;
+      button.disabled = false;
+      button.textContent = label;
+    }, Math.max(1, Number(seconds) || 60) * 1000);
+  }
   function renderAuthenticatedSessions(sessions) {
     if (!sessionList) return;
     sessionList.replaceChildren();
@@ -117,7 +124,8 @@
               code.hidden = false;
               confirm.hidden = false;
               code.focus();
-              setStatus('Verification code sent to the registered recovery email.');
+              scheduleOtpResend(send, 'Resend email code');
+              setStatus('Verification code sent to the registered recovery email. You can resend after 60 seconds.');
             } catch (error) {
               setStatus(error.message, true);
               send.disabled = false;
@@ -479,7 +487,8 @@
         code.hidden = false;
         verify.hidden = false;
         code.focus();
-        setStatus('Verification code sent to the registered recovery email.');
+        scheduleOtpResend(send, 'Resend verification code');
+        setStatus('Verification code sent to the registered recovery email. You can resend after 60 seconds.');
       } catch (error) {
         setStatus(error.message, true);
         send.disabled = false;
