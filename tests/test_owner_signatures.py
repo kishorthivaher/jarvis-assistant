@@ -87,9 +87,6 @@ class OwnerSignatureTests(unittest.TestCase):
         self.assertEqual(fingerprint, public_key_fingerprint(self.public_key))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class OwnerChallengeTests(unittest.TestCase):
     def setUp(self):
@@ -150,3 +147,7 @@ class OwnerChallengeTests(unittest.TestCase):
                 self.db, owner_id="owner/1", owner_device_id="owner_device_1",
                 action="device.approve", target_id="request_2", now=1_000,
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
