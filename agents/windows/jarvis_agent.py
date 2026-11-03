@@ -314,12 +314,12 @@ def run_agent(base_url):
     session = requests.Session()
     session.headers.update({"Authorization": "Bearer " + token})
     expiry = int(expiry_value) if expiry_value and expiry_value.isdigit() else None
-    # Resume a staged replacement before relying on the old credential for
-    # heartbeat; the old token may have expired while the process was offline.
-    if keyring.get_password(service, "pending_device_token"):
-        _, expiry = rotate_device_credential(
-            session, base_url, keyring, service, device_id, expiry
-        )
+    # Apply the expiry policy before the first heartbeat. This also resumes
+    # a staged rotation after restart and rotates legacy credentials (NULL expiry).
+    # A due credential must not be allowed to fail heartbeat before rotation runs.
+    _, expiry = rotate_device_credential(
+        session, base_url, keyring, service, device_id, expiry
+    )
     reconnect_delay = HEARTBEAT_SECONDS
     while True:
         try:
