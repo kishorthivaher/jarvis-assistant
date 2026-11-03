@@ -225,6 +225,32 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         )
         self.assertEqual(replay.status_code, 409)
 
+    def test_revoked_session_cannot_request_initial_admin_otp(self):
+        self.connection.execute(
+            "UPDATE jarvis_sessions SET revoked_at=? WHERE token_hash=?",
+            [jarvis_app.unix_time(), self.normal_hash],
+        )
+        self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        self._authenticate(self.normal_token)
+        with patch.multiple(
+            jarvis_app,
+            BREVO_API_KEY="test-key",
+            BREVO_SENDER_EMAIL="sender@example.invalid",
+            BREVO_SENDER_NAME="JARVIS Test",
+            JARVIS_RECOVERY_EMAIL="recovery@example.invalid",
+        ), patch.object(jarvis_app.requests, "post") as send:
+            response = self.client.post(
+                "/api/device-management/admin-bootstrap/request",
+                json={},
+                headers=self._same_origin(),
+            )
+
+        self.assertEqual(response.status_code, 401)
+        send.assert_not_called()
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_admin_transfer_otp WHERE id=1"
+        ).fetchone())
+
     def test_initial_admin_email_delivery_failure_clears_pending_otp(self):
         self.connection.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
         self._authenticate(self.normal_token)
