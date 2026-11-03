@@ -23,7 +23,11 @@ from flask import (
 )
 
 from security.auth import JarvisAuth
-from security.csrf import csrf_token_is_valid
+from security.csrf import (
+    csrf_token_is_valid,
+    csrf_request_requires_token,
+    same_origin_request_is_valid,
+)
 from device_control.permissions import (
     supported_actions, validate_operation, requires_owner_confirmation,
 )
@@ -1194,11 +1198,7 @@ def block_cross_site_auth_requests():
 @app.before_request
 def enforce_session_csrf_protection():
     """Require a session-bound token and same-origin proof for browser mutations."""
-    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
-        return None
-
-    # Device-agent endpoints authenticate exclusively with bearer credentials.
-    if request.path.startswith("/api/device-agent/"):
+    if not csrf_request_requires_token(request.method, request.path):
         return None
 
     expected = session.get("csrf_token")
@@ -2280,27 +2280,14 @@ def _device_owner_id():
 
 
 def _same_origin_device_request():
-    fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
-    if fetch_site == "cross-site":
-        return False
-    origin = request.headers.get("Origin")
-    # These endpoints mutate authenticated device state. Fail closed when the
-    # browser omits Origin rather than treating an unverifiable request as same-origin.
-    if not origin:
-        return False
-    try:
-        parsed = urlsplit(origin)
-    except ValueError:
-        return False
+    # Fail closed when Origin is absent or malformed. Render terminates TLS
+    # before forwarding requests to Flask, so use the public HTTPS scheme there.
     expected_scheme = "https" if env_flag("RENDER", default=False) else request.scheme
-    return (
-        parsed.scheme == expected_scheme
-        and parsed.netloc.lower() == request.host.lower()
-        and parsed.username is None
-        and parsed.password is None
-        and not parsed.path
-        and not parsed.query
-        and not parsed.fragment
+    return same_origin_request_is_valid(
+        origin=request.headers.get("Origin"),
+        host=request.host,
+        expected_scheme=expected_scheme,
+        fetch_site=request.headers.get("Sec-Fetch-Site", ""),
     )
 
 
