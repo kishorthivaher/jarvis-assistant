@@ -23,6 +23,10 @@ class CsrfTokenTests(unittest.TestCase):
             with self.subTest(expected=expected, supplied=supplied):
                 self.assertFalse(csrf_token_is_valid(expected, supplied))
 
+    def test_non_ascii_tokens_are_rejected_without_error(self):
+        self.assertFalse(csrf_token_is_valid("a" * 43, "é" * 43))
+        self.assertFalse(csrf_token_is_valid("é" * 43, "é" * 43))
+
     def test_non_string_tokens_are_rejected(self):
         for expected, supplied in (
             (123, "123"),
