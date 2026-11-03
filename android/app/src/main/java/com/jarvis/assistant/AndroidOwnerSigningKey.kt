@@ -192,40 +192,6 @@ class AndroidOwnerSigningKey(
         }
     }
 
-    private fun generatePreferredKeyPair(preferStrongBox: Boolean): java.security.KeyPair {
-        if (preferStrongBox) {
-            try {
-                return generateKeyPairWithStrongBox(strongBox = true)
-            } catch (_: Exception) {
-                // StrongBox is optional. Remove a possibly partial alias before
-                // retrying with TEE; this path is reached only after the caller
-                // confirmed that no pre-existing Owner key/certificate exists.
-                deleteKey()
-            }
-        }
-        return generateKeyPairWithStrongBox(strongBox = false)
-    }
-
-    private fun generateKeyPairWithStrongBox(strongBox: Boolean): java.security.KeyPair {
-        val generator = KeyPairGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_EC,
-            ANDROID_KEYSTORE
-        )
-        val builder = KeyGenParameterSpec.Builder(
-            alias,
-            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-        )
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256)
-            .setUserAuthenticationRequired(false)
-
-        if (strongBox && Build.VERSION.SDK_INT >= 28) {
-            builder.setIsStrongBoxBacked(true)
-        }
-        generator.initialize(builder.build())
-        return generator.generateKeyPair()
-    }
-
     private fun validateP256(pair: java.security.KeyPair) {
         val ecKey = pair.public as? java.security.interfaces.ECPublicKey
             ?: throw IOException("Owner Mobile public key is not an EC key.")
