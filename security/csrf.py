@@ -10,5 +10,7 @@ def csrf_token_is_valid(expected, supplied):
         and bool(expected)
         and isinstance(supplied, str)
         and bool(supplied)
+        and expected.isascii()
+        and supplied.isascii()
         and hmac.compare_digest(expected, supplied)
     )
