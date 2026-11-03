@@ -11,7 +11,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
-import java.security.spec.X509EncodedKeySpec
+import java.security.cert.Certificate
 
 /**
  * Hardware-backed P-256 signing identity for the future Owner Mobile protocol.
@@ -20,6 +20,13 @@ import java.security.spec.X509EncodedKeySpec
  * The backend challenge/registration protocol must be implemented before these
  * signatures can be used for privileged actions.
  */
+data class OwnerAttestedKeyMaterial(
+    val publicKeyBase64: String,
+    val certificateChainBase64: List<String>,
+    val hardwareBacked: Boolean,
+    val attestationChallengeBase64: String,
+)
+
 class AndroidOwnerSigningKey(
     private val alias: String = DEFAULT_ALIAS
 ) {
@@ -52,6 +59,98 @@ class AndroidOwnerSigningKey(
     fun isHardwareBacked(): Boolean {
         val pair = getOrCreateHardwareBackedKeyPair()
         return hardwareBacked(pair.private)
+    }
+
+
+    /**
+     * Generate a new key whose Android Key Attestation extension is bound to
+     * the server-issued, one-time bootstrap challenge. This never reuses an
+     * existing key because an older key may not carry the required challenge.
+     * The server must validate the full certificate chain and attestation
+     * extension against Google's current trusted roots before enrollment.
+     */
+    @Synchronized
+    @Throws(IOException::class)
+    fun createAttestedKeyMaterial(attestationChallenge: ByteArray): OwnerAttestedKeyMaterial {
+        require(attestationChallenge.size in 16..128) {
+            "Attestation challenge must contain 16-128 random bytes."
+        }
+        val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (store.containsAlias(alias)) {
+            throw IOException("An Owner signing key already exists; do not replace it during enrollment.")
+        }
+
+        val generated = try {
+            generateAttestedPreferredKeyPair(attestationChallenge)
+        } catch (error: Exception) {
+            deleteKey()
+            throw IOException("Could not create an attested Owner Mobile key.", error)
+        }
+
+        try {
+            validateP256(generated)
+            if (!hardwareBacked(generated.private)) {
+                deleteKey()
+                throw IOException("Owner Mobile requires a hardware-backed attested key.")
+            }
+            val chain: Array<Certificate> = store.getCertificateChain(alias)
+                ?: throw IOException("Android Keystore did not return an attestation certificate chain.")
+            if (chain.size < 2) {
+                throw IOException("Attestation certificate chain is incomplete.")
+            }
+            val encodedChain = chain.map { certificate ->
+                Base64.encodeToString(certificate.encoded, Base64.NO_WRAP)
+            }
+            return OwnerAttestedKeyMaterial(
+                publicKeyBase64 = Base64.encodeToString(generated.public.encoded, Base64.NO_WRAP),
+                certificateChainBase64 = encodedChain,
+                hardwareBacked = true,
+                attestationChallengeBase64 = Base64.encodeToString(attestationChallenge, Base64.NO_WRAP),
+            )
+        } catch (error: Exception) {
+            deleteKey()
+            if (error is IOException) throw error
+            throw IOException("Could not validate attested Owner Mobile key material.", error)
+        }
+    }
+
+    private fun generateAttestedPreferredKeyPair(challenge: ByteArray): java.security.KeyPair {
+        if (Build.VERSION.SDK_INT < 24) {
+            throw IOException("Android Key Attestation requires Android 7.0 or newer.")
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                return generateAttestedKeyPair(challenge, strongBox = true)
+            } catch (_: Exception) {
+                // StrongBox is optional. Retry with TEE using the same challenge.
+                deleteKey()
+            }
+        }
+        return generateAttestedKeyPair(challenge, strongBox = false)
+    }
+
+    private fun generateAttestedKeyPair(
+        challenge: ByteArray,
+        strongBox: Boolean,
+    ): java.security.KeyPair {
+        val generator = KeyPairGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_EC,
+            ANDROID_KEYSTORE
+        )
+        val builder = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        )
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(false)
+            .setAttestationChallenge(challenge)
+
+        if (strongBox && Build.VERSION.SDK_INT >= 28) {
+            builder.setIsStrongBoxBacked(true)
+        }
+        generator.initialize(builder.build())
+        return generator.generateKeyPair()
     }
 
     @Synchronized
