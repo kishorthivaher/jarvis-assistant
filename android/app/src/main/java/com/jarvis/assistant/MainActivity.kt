@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
     private val isOwnerMobile = mutableStateOf(false)
     private var agentLoop: Job? = null
     private var activeWebView: WebView? = null
+    private val releasedWebViews = java.util.WeakHashMap<WebView, Boolean>()
     private var pausedAtElapsedRealtime: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -264,22 +265,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 update = { view -> activeWebView = view },
                                 onRelease = { view ->
-                                    if (activeWebView === view) activeWebView = null
-                                    pendingWebPermissionRequest?.let { pending ->
-                                        runCatching { pending.deny() }
-                                    }
-                                    pendingWebPermissionRequest = null
-                                    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-                                        runCatching {
-                                            WebViewCompat.removeWebMessageListener(view, "JarvisAndroid")
-                                        }
-                                    }
-                                    view.stopLoading()
-                                    view.webChromeClient = null
-                                    view.webViewClient = WebViewClient()
-                                    view.removeAllViews()
-                                    view.destroy()
-                                    actionBridge = null
+                                    releaseWebView(view)
                                 }
                             )
 
@@ -485,6 +471,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Idempotent WebView teardown shared by Compose release and Activity destruction.
+     * A weak identity map prevents a late second callback from destroying the same
+     * WebView twice without retaining already-released WebViews.
+     */
+    private fun releaseWebView(view: WebView) {
+        if (releasedWebViews.put(view, true) != null) return
+
+        val wasActive = activeWebView === view
+        if (wasActive) {
+            activeWebView = null
+            actionBridge = null
+        }
+
+        pendingWebPermissionRequest?.let { pending ->
+            runCatching { pending.deny() }
+        }
+        pendingWebPermissionRequest = null
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            runCatching {
+                WebViewCompat.removeWebMessageListener(view, "JarvisAndroid")
+            }
+        }
+        runCatching { view.stopLoading() }
+        runCatching { view.webChromeClient = null }
+        runCatching { view.webViewClient = null }
+        runCatching { view.removeAllViews() }
+        runCatching { view.destroy() }
+    }
+
     override fun onResume() {
         super.onResume()
         activeWebView?.onResume()
@@ -550,14 +567,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         agentLoop?.cancel()
-        pendingWebPermissionRequest?.let { pending ->
-            runCatching { pending.deny() }
-        }
-        pendingWebPermissionRequest = null
-        activeWebView?.let { webView ->
-            runCatching { webView.stopLoading() }
-            runCatching { webView.destroy() }
-        }
+        activeWebView?.let { webView -> releaseWebView(webView) }
         activeWebView = null
         actionBridge = null
         super.onDestroy()
