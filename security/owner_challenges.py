@@ -211,3 +211,80 @@ def verify_and_consume_owner_challenge(
         target_id=target_id,
         now=now,
     )
+
+
+
+def verify_and_apply_owner_challenge(
+    db, *, public_key_b64: str, signature_b64: str,
+    challenge_id: str, payload: str, owner_id: str,
+    owner_device_id: str, action: str, target_id: str,
+    mutation_sql: str, mutation_params: tuple | list,
+    now: int | None = None,
+) -> bool:
+    """Verify Owner proof and atomically consume its challenge plus one mutation.
+
+    mutation_sql must be a constant authored by trusted server code; never pass
+    request-supplied SQL. Both statements are guarded to affect exactly one row.
+    A failed challenge or mutation rolls back the entire transaction.
+    """
+    try:
+        valid = verify_owner_signature(public_key_b64, payload, signature_b64)
+    except OwnerSignatureError:
+        return False
+    if not valid:
+        return False
+
+    challenge_id = _identifier(challenge_id, "challenge ID", _ID_RE)
+    owner_id = _identifier(owner_id, "owner ID", _ID_RE)
+    owner_device_id = _identifier(owner_device_id, "Owner device ID", _ID_RE)
+    action = _identifier(action, "action", _ACTION_RE)
+    target_id = _identifier(target_id, "target ID", _ID_RE)
+    if not isinstance(payload, str) or not payload or len(payload.encode("utf-8")) > 2048:
+        raise OwnerChallengeError("Invalid challenge payload.")
+    if not isinstance(mutation_sql, str) or not mutation_sql.strip():
+        raise OwnerChallengeError("A trusted mutation statement is required.")
+    if not isinstance(mutation_params, (list, tuple)):
+        raise OwnerChallengeError("Mutation parameters must be a list or tuple.")
+
+    current = int(time.time()) if now is None else int(now)
+    payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    try:
+        db.execute_transaction(
+            [
+                (
+                    """
+                    DELETE FROM jarvis_owner_challenges
+                    WHERE challenge_id = ?
+                      AND owner_id = ?
+                      AND owner_device_id = ?
+                      AND action = ?
+                      AND target_id = ?
+                      AND payload_hash = ?
+                      AND created_at <= ?
+                      AND expires_at > ?
+                      AND EXISTS (
+                          SELECT 1 FROM jarvis_devices
+                          WHERE owner_id = jarvis_owner_challenges.owner_id
+                            AND device_id = jarvis_owner_challenges.owner_device_id
+                            AND platform = 'android' AND session_type = 'owner'
+                            AND is_owner_device = 1 AND revoked_at IS NULL
+                            AND (session_expires_at IS NULL OR session_expires_at > ?)
+                      )
+                    """,
+                    (
+                        challenge_id, owner_id, owner_device_id, action,
+                        target_id, payload_hash, current, current, current,
+                    ),
+                ),
+                (mutation_sql, mutation_params),
+            ],
+            require_changes={0: 1, 1: 1},
+        )
+    except Exception as error:
+        # A zero-row guard means invalid/replayed/expired proof or a stale
+        # target. Surface ordinary transaction failures to the trusted caller.
+        message = str(error).lower()
+        if "integer overflow" in message or "changes()" in message:
+            return False
+        raise
+    return True
