@@ -1,12 +1,17 @@
 """Tests for action-bound, expiring, one-time Owner challenges."""
+import base64
 import sqlite3
 import unittest
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from security.owner_challenges import (
     OwnerChallengeError,
     consume_owner_challenge,
     create_owner_challenge_table,
     issue_owner_challenge,
+    verify_and_consume_owner_challenge,
 )
 
 
@@ -16,6 +21,12 @@ class OwnerChallengeTests(unittest.TestCase):
         create_owner_challenge_table(self.db)
         self.owner_id = "owner_1"
         self.device_id = "owner_device_1"
+        self.private_key = ec.generate_private_key(ec.SECP256R1())
+        der = self.private_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        self.public_key_b64 = base64.b64encode(der).decode("ascii")
 
     def tearDown(self):
         self.db.close()
@@ -44,6 +55,55 @@ class OwnerChallengeTests(unittest.TestCase):
         }
         values.update(overrides)
         return consume_owner_challenge(self.db, **values)
+
+    def sign(self, payload):
+        signature = self.private_key.sign(
+            payload.encode("utf-8"), ec.ECDSA(hashes.SHA256())
+        )
+        return base64.b64encode(signature).decode("ascii")
+
+    def verify_consume(self, challenge, signature, **overrides):
+        values = {
+            "public_key_b64": self.public_key_b64,
+            "signature_b64": signature,
+            "challenge_id": challenge.challenge_id,
+            "payload": challenge.payload,
+            "owner_id": self.owner_id,
+            "owner_device_id": self.device_id,
+            "action": "approve_request",
+            "target_id": "request_123",
+            "now": 1001,
+        }
+        values.update(overrides)
+        return verify_and_consume_owner_challenge(self.db, **values)
+
+    def test_invalid_signature_does_not_consume_challenge(self):
+        challenge = self.issue()
+        self.assertFalse(self.verify_consume(challenge, "not-base64!"))
+        valid_signature = self.sign(challenge.payload)
+        self.assertTrue(self.verify_consume(challenge, valid_signature))
+        self.assertFalse(self.verify_consume(challenge, valid_signature))
+
+    def test_signature_for_changed_payload_is_rejected_without_consumption(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.assertFalse(self.verify_consume(
+            challenge, signature, payload=challenge.payload + " "
+        ))
+        self.assertTrue(self.verify_consume(challenge, signature))
+
+    def test_valid_signature_with_wrong_target_does_not_consume(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.assertFalse(self.verify_consume(
+            challenge, signature, target_id="other_request"
+        ))
+        self.assertTrue(self.verify_consume(challenge, signature))
+
+    def test_expired_signed_challenge_is_rejected(self):
+        challenge = self.issue()
+        signature = self.sign(challenge.payload)
+        self.assertFalse(self.verify_consume(challenge, signature, now=1090))
 
     def test_issue_returns_canonical_bound_payload(self):
         challenge = self.issue()
