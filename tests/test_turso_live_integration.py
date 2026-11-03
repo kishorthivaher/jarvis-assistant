@@ -107,3 +107,127 @@ class TursoLiveIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_concurrent_device_command_claim_is_single_winner(self):
+        """Two independent Turso requests must not claim the same queued command."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        suffix = uuid.uuid4().hex
+        device_id = f"ci-device-{suffix}"
+        command_id = f"ci-command-{suffix}"
+        now = int(time.time())
+
+        # Dedicated CI probe tables keep this test isolated from JARVIS data.
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_device_probe (
+                device_id TEXT PRIMARY KEY,
+                revoked_at INTEGER,
+                session_expires_at INTEGER
+            )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_permission_probe (
+                device_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                enabled INTEGER NOT NULL,
+                PRIMARY KEY (device_id, action)
+            )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_ci_command_probe (
+                command_id TEXT PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                status TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                claimed_at INTEGER,
+                claim_lease_expires_at INTEGER
+            )
+            """
+        )
+
+        try:
+            self.connection.execute(
+                "INSERT INTO jarvis_ci_device_probe (device_id) VALUES (?)",
+                [device_id],
+            )
+            self.connection.execute(
+                """
+                INSERT INTO jarvis_ci_permission_probe (device_id, action, enabled)
+                VALUES (?, ?, 1)
+                """,
+                [device_id, "apps.list"],
+            )
+            self.connection.execute(
+                """
+                INSERT INTO jarvis_ci_command_probe
+                    (command_id, device_id, action, status, expires_at)
+                VALUES (?, ?, ?, 'queued', ?)
+                """,
+                [command_id, device_id, "apps.list", now + 300],
+            )
+
+            claim_sql = """
+                UPDATE jarvis_ci_command_probe
+                SET status = 'claimed', claimed_at = ?, claim_lease_expires_at = ?
+                WHERE command_id = ? AND device_id = ?
+                  AND status = 'queued' AND expires_at > ?
+                  AND EXISTS (
+                      SELECT 1 FROM jarvis_ci_device_probe
+                      WHERE device_id = ? AND revoked_at IS NULL
+                        AND (session_expires_at IS NULL OR session_expires_at > ?)
+                  )
+                  AND EXISTS (
+                      SELECT 1 FROM jarvis_ci_permission_probe
+                      WHERE device_id = ? AND action = ? AND enabled = 1
+                  )
+                RETURNING command_id
+            """
+
+            def attempt_claim(_):
+                return self.connection.execute(
+                    claim_sql,
+                    [
+                        now, now + 90, command_id, device_id, now,
+                        device_id, now, device_id, "apps.list",
+                    ],
+                ).fetchone()
+
+            # Each worker makes a separate HTTP request to the isolated Turso DB.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(attempt_claim, range(2)))
+
+            winners = [row for row in results if row is not None]
+            self.assertEqual(len(winners), 1, "exactly one concurrent claimant must win")
+            self.assertEqual(winners[0]["command_id"], command_id)
+
+            final_row = self.connection.execute(
+                """
+                SELECT status, claimed_at, claim_lease_expires_at
+                FROM jarvis_ci_command_probe WHERE command_id = ?
+                """,
+                [command_id],
+            ).fetchone()
+            self.assertEqual(final_row["status"], "claimed")
+            self.assertEqual(final_row["claimed_at"], now)
+            self.assertEqual(final_row["claim_lease_expires_at"], now + 90)
+        finally:
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_command_probe WHERE command_id = ?",
+                [command_id],
+            )
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_permission_probe WHERE device_id = ?",
+                [device_id],
+            )
+            self.connection.execute(
+                "DELETE FROM jarvis_ci_device_probe WHERE device_id = ?",
+                [device_id],
+            )
+
