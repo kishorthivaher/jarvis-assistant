@@ -322,3 +322,19 @@ Until the distribution channel is explicitly selected, keep Play Integrity integ
 | Both channels | Require recognition for Play release; define separate, signed direct-build allowlist | Do not require licensing for direct APK | P-256 signature + verified key attestation; bind each release certificate/build channel explicitly |
 
 No APK certificate digest has yet been approved for the server allowlist. The debug signing certificate is not a release identity. Do not register debug or unknown certificates as production Owner app identity. A release certificate digest must be extracted from the actual signed release artifact and reviewed before enrollment is enabled.
+
+
+### Confirmed distribution choice — direct APK through JARVIS website — 2026-11-03
+
+The project owner selected **direct APK distribution through the JARVIS website** (currently referenced as `https://jarvis.institute/`), not Google Play Store distribution.
+
+Consequences for implementation:
+- Treat the website as the official APK download and update channel. Do not plan a Play Store release as part of this delivery.
+- Do not require Play-only `PLAY_RECOGNIZED` or `LICENSED` verdicts for the direct-download release. This is a channel compatibility decision, not a reduction in Owner authentication requirements.
+- Keep the independent P-256 Owner signature and server-verified hardware-backed key attestation mandatory for Owner enrollment and privileged actions. Evaluate device integrity separately and document the accepted policy before enforcement.
+- Website update delivery must use a production-signed release APK, immutable versioned artifacts, HTTPS, SHA-256 published alongside each APK, release notes, and a server-controlled latest-version manifest. The Android app must verify the APK signing certificate/package identity and use Android's supported package-installer flow; it must never silently install or bypass Android user consent.
+- Do not publish CI debug APKs as production updates. Do not use a debug signing certificate as the Owner app identity. Extract and review the release signing certificate digest from the actual signed release artifact before configuring any server allowlist.
+- Website hosting, update API/manifest, Android in-app update prompt, release signing, rollback strategy, and end-to-end upgrade tests are **not yet implemented or verified**. The website deployment must be planned separately and must not modify the live Render backend or production database.
+- Until the website release pipeline and physical-device upgrade tests pass, keep the current production website/app distribution untouched.
+
+This choice resolves only the distribution-channel question. It does not authorize Owner enrollment, production deployment, a Play Integrity dependency, or a change to the protected `main` branch.
