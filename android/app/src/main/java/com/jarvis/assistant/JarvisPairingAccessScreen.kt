@@ -225,7 +225,7 @@ internal fun JarvisPairingAccessScreen(
 
             Spacer(Modifier.height(14.dp))
             Text(
-                "Forgot PIN?",
+                "Need a new code?",
                 color = JarvisCyan,
                 fontSize = 12.sp,
                 modifier = Modifier.clickable(onClick = onForgotCode)
