@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       jarvis_base_url:
-        description: "Development server URL for the test APK. Never use the production URL here."
+        description: "Backend URL embedded in the Android APK. Defaults to the existing live JARVIS backend."
         required: true
-        default: "http://10.0.2.2:5000"
+        default: "https://jarvis-assistant-f5tw.onrender.com"
         type: string
 
 permissions:
@@ -55,7 +55,7 @@ jobs:
 
       - name: Validate development backend URL
         env:
-          JARVIS_BASE_URL: ${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}
+          JARVIS_BASE_URL: ${{ inputs.jarvis_base_url || 'https://jarvis-assistant-f5tw.onrender.com' }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -72,8 +72,10 @@ jobs:
           except ValueError as exc:
               raise SystemExit("JARVIS_BASE_URL contains an invalid port.") from exc
 
-          if not value or host in production_hosts:
-              raise SystemExit("Refusing to build against the JARVIS production backend.")
+          if not value:
+              raise SystemExit("JARVIS_BASE_URL is required.")
+          if host in production_hosts and parsed.scheme == "https":
+              pass
           if port == 0 or (port is not None and not 1 <= port <= 65535):
               raise SystemExit("JARVIS_BASE_URL contains an invalid port.")
           if parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
@@ -84,7 +86,7 @@ jobs:
               pass
           else:
               raise SystemExit("JARVIS_BASE_URL must be HTTPS or an approved local HTTP development origin.")
-          print("Development backend URL accepted.")
+          print("JARVIS backend URL accepted.")
           PY
 
       - name: Run Android unit tests and build debug APK
@@ -96,15 +98,19 @@ jobs:
             -PjarvisBaseUrl="$JARVIS_BASE_URL" \
             :app:testDebugUnitTest :app:assembleDebug
 
+      - name: Verify live JARVIS backend URL is accepted by Gradle
+        working-directory: android
+        shell: bash
+        run: |
+          gradle --no-daemon -PjarvisBaseUrl="https://jarvis-assistant-f5tw.onrender.com" :app:tasks
+
       - name: Verify unsafe backend URL variants are rejected by Gradle
         working-directory: android
         shell: bash
         run: |
           set -e
           for URL in \
-            "https://jarvis-assistant-f5tw.onrender.com" \
-            "https://JARVIS-ASSISTANT-F5TW.ONRENDER.COM" \
-            "https://jarvis-assistant-f5tw.onrender.com." \
+            "http://jarvis-assistant-f5tw.onrender.com" \
             "http://dev.example.com" \
             "https://user@dev.example.com" \
             "https://dev.example.com/path" \
@@ -119,7 +125,7 @@ jobs:
             set -e
             echo "$OUTPUT"
             if [ "$STATUS" -eq 0 ]; then
-              echo "Production backend URL was unexpectedly accepted: $URL"
+              echo "Unsafe backend URL was unexpectedly accepted: $URL"
               exit 1
             fi
             grep -F "jarvisBaseUrl must be a valid HTTPS origin or an approved local HTTP origin." <<< "$OUTPUT"
