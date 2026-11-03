@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       jarvis_base_url:
-        description: "JARVIS server URL for the physical-device test APK"
+        description: "Development server URL for the test APK. Never use the production URL here."
         required: true
-        default: "https://jarvis-assistant-f5tw.onrender.com"
+        default: "http://10.0.2.2:5000"
         type: string
 
 permissions:
@@ -57,7 +57,7 @@ jobs:
         working-directory: android
         run: |
           gradle --no-daemon \
-            -PjarvisBaseUrl="${{ inputs.jarvis_base_url || 'https://jarvis-assistant-f5tw.onrender.com' }}" \
+            -PjarvisBaseUrl="${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}" \
             :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify release signing fails closed without secrets
