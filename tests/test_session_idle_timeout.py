@@ -104,6 +104,26 @@ class SessionIdleTimeoutTests(unittest.TestCase):
         self.insert_session(last_activity=4590, revoked_at=4500)
         self.assertFalse(self.validate_at(4595))
 
+    def test_pin_auth_epoch_change_invalidates_existing_session(self):
+        self.insert_session(last_activity=4590)
+        self.db.execute(
+            "UPDATE jarvis_security SET auth_epoch = 8 WHERE id = 1"
+        )
+        self.db.commit()
+        self.assertFalse(self.validate_at(4595))
+
+    def test_database_validation_error_fails_closed(self):
+        with (
+            patch.object(
+                jarvis_app, "get_db",
+                side_effect=sqlite3.OperationalError("database unavailable"),
+            ),
+            patch.object(jarvis_app, "unix_time", return_value=4595),
+        ):
+            self.assertFalse(
+                jarvis_app.is_server_session_valid(self.token)
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
