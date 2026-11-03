@@ -3,6 +3,7 @@
 import os
 import unittest
 from unittest.mock import patch
+from csrf_test_client import csrf_test_client
 
 try:
     with patch.dict(os.environ, {
@@ -21,7 +22,7 @@ except ModuleNotFoundError as error:
 class RecoveryOriginTests(unittest.TestCase):
 
     def setUp(self):
-        self.client = jarvis_app.app.test_client()
+        self.client = csrf_test_client(jarvis_app.app)
 
     def test_render_accepts_https_origin_when_internal_request_scheme_is_http(self):
         with (
