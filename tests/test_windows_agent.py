@@ -13,7 +13,8 @@ class WindowsAgentCommandTests(unittest.TestCase):
         response.status_code = 200
         response.raise_for_status.return_value = None
         response.json.return_value = {
-            "success": True, "device_id": "device-1", "device_token": "x" * 40
+            "success": True, "device_id": "device-1", "device_token": "x" * 40,
+            "credential_expires_at": int(time.time()) + 90 * 24 * 60 * 60
         }
         stored = {}
         keyring = MagicMock()
@@ -90,9 +91,13 @@ class WindowsAgentCommandTests(unittest.TestCase):
         self.assertEqual(token, "new-token-" + ("n" * 40))
         self.assertEqual(expiry, 9000)
         self.assertEqual(session.post.call_count, 1)
+        saved_nonce = next(
+            call.args[2] for call in keyring.set_password.call_args_list
+            if call.args[1] == "rotation_nonce"
+        )
         self.assertEqual(
             session.post.call_args.kwargs["json"]["rotation_nonce"],
-            stored.get("rotation_nonce"),
+            saved_nonce,
         )
         self.assertEqual(confirm_post.call_args.kwargs["headers"]["Authorization"], "Bearer " + token)
         self.assertEqual(session.headers["Authorization"], "Bearer " + token)
