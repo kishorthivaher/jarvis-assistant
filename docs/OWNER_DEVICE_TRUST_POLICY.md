@@ -178,3 +178,23 @@ Do not create a new Owner Mobile row, issue an Owner pairing code, rotate creden
 - The backend verifier is **not implemented yet**. It must use a maintained Android Key Attestation verification library or an equivalently reviewed ASN.1 parser, validate the certificate chain against the current Google roots, check the official revocation status list, validate the challenge, verify P-256 public-key correspondence, and require TEE or StrongBox security level. It must also enforce any app/package identity constraints that are applicable to JARVIS.
 - The Android helper only prepares attestation material; it does not call an API, enroll a key, or grant Owner privileges. No bootstrap token has been issued.
 - CI: commit `07403ae2df09dbdfa68d2c2343e8c1c6f50d7634` has both JARVIS Module Tests and Android CI passing. The new attestation-helper commits `98111fac241b851f184579ff7bebb08013b2ec1b` and `cd3f1d5801be381cf997a07a29de06f96e7c798b` have fresh CI runs pending at the time of this update.
+
+### Seventh implementation increment — verifier architecture decision
+
+The official Android-owned verifier repository was reviewed before selecting a backend implementation. It is a Kotlin/JVM library (not an Android-only SDK) and exposes verification results including the attested public key, security level, verified boot state, and device information. Its documented verifier supports Google trust anchors, a revocation-status provider, a time source, an expected Attestation Application ID, and challenge checking.
+
+**Decision:** do not write a custom Python ASN.1/X.509 attestation parser and do not trust Android's client-side `hardwareBacked` boolean. The authoritative verifier should run in a separately isolated JVM service, not on the Android device and not as custom parsing code embedded in Flask.
+
+Proposed private service contract (not implemented or exposed yet):
+- Flask issues a cryptographically random, one-time attestation challenge with a short expiry and binding to the pending owner/device bootstrap.
+- Android sends the challenge, P-256 public key, and full DER certificate chain to the authenticated enrollment handoff.
+- Flask forwards the bounded payload over Render's private network to a verifier service; the verifier has no public ingress.
+- The verifier uses Google's maintained `android/keyattestation` Kotlin/JVM library with Google trust anchors and a regularly refreshed, cache-controlled revocation status list. Fail closed if roots or revocation data are unavailable or stale.
+- Require exact challenge match, expected JARVIS package name and signing-certificate SHA-256 digest, attested P-256 key equality, StrongBox or TEE security level, locked bootloader, and `Verified` verified-boot state. Any policy relaxation must be separately reviewed.
+- The verifier returns only a minimal signed/ authenticated verification result; Flask performs the one-time atomic bootstrap-token/key binding. The client cannot supply the verification result or hardware-backed flag.
+- The verifier must enforce request-size limits, strict certificate-count/DER-size limits, timeouts, no public endpoint, service authentication, and no logging of certificate payloads or bootstrap secrets.
+- Build and test the verifier against Google's upstream positive/negative test vectors before connecting it to Flask. Pin an audited upstream commit or published artifact; do not depend on an unpinned branch or dynamically downloaded roots at build time.
+
+**Blockers before implementation:** confirm a supported JARVIS release signing certificate SHA-256 digest (debug and release signatures differ), decide the verifier service runtime/deployment boundary, pin the upstream verifier version, and design a fail-closed revocation cache refresh policy. The current app has no production signing identity suitable for a trusted release-app allowlist yet.
+
+No Flask enrollment route, verifier service, bootstrap token, owner public-key enrollment, or privileged approval endpoint was created in this increment. Existing owner access remains unchanged.
