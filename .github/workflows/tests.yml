@@ -21,7 +21,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    environment: TURSO_TEST_DATABASE_URL
     timeout-minutes: 15
 
     steps:
@@ -61,7 +60,7 @@ jobs:
 
       - name: Compile Windows agent source
         run: |
-          python -m py_compile agents/windows/jarvis_agent.py agents/windows/executor.py
+          python -m py_compile app.py agents/windows/jarvis_agent.py agents/windows/executor.py
 
       - name: Install dependencies
         run: |
