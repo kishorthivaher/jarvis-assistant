@@ -1,0 +1,159 @@
+"""Short-lived, action-bound, single-use Owner Mobile challenges.
+
+This module is a persistence primitive only. Callers must verify the Owner
+signature over the returned canonical payload before consuming it, and must
+obtain the public key from the server-side Owner binding (never from request
+data). DELETE ... RETURNING provides atomic one-time consumption in SQLite/
+Turso; a bearer token alone is not proof of Owner authority.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import time
+from dataclasses import dataclass
+from typing import Any
+
+
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_ACTION_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
+MAX_TTL_SECONDS = 120
+
+
+class OwnerChallengeError(ValueError):
+    """Raised for invalid challenge parameters or persistence failures."""
+
+
+@dataclass(frozen=True)
+class IssuedOwnerChallenge:
+    challenge_id: str
+    payload: str
+    expires_at: int
+
+
+def _identifier(value: Any, field: str, pattern: re.Pattern[str]) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise OwnerChallengeError(f"Invalid {field}.")
+    return value
+
+
+def canonical_challenge_payload(
+    *, challenge_id: str, nonce: str, owner_id: str,
+    owner_device_id: str, action: str, target_id: str, expires_at: int,
+) -> str:
+    """Serialize the exact UTF-8 message signed by Android SHA256withECDSA."""
+    fields = {
+        "action": _identifier(action, "action", _ACTION_RE),
+        "challenge_id": _identifier(challenge_id, "challenge ID", _ID_RE),
+        "expires_at": int(expires_at),
+        "nonce": _identifier(nonce, "nonce", _ID_RE),
+        "owner_device_id": _identifier(owner_device_id, "Owner device ID", _ID_RE),
+        "owner_id": _identifier(owner_id, "owner ID", _ID_RE),
+        "target_id": _identifier(target_id, "target ID", _ID_RE),
+        "version": 1,
+    }
+    return json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def create_owner_challenge_table(db) -> None:
+    """Create the additive challenge table without modifying existing records."""
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_owner_challenges (
+            challenge_id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            owner_device_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            payload_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_owner_challenges_expiry
+        ON jarvis_owner_challenges(expires_at)
+    """)
+
+
+def issue_owner_challenge(
+    db, *, owner_id: str, owner_device_id: str, action: str,
+    target_id: str, now: int | None = None, ttl_seconds: int = 90,
+) -> IssuedOwnerChallenge:
+    """Persist and return a random, action-bound challenge for Owner signing."""
+    owner_id = _identifier(owner_id, "owner ID", _ID_RE)
+    owner_device_id = _identifier(owner_device_id, "Owner device ID", _ID_RE)
+    action = _identifier(action, "action", _ACTION_RE)
+    target_id = _identifier(target_id, "target ID", _ID_RE)
+    if not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= MAX_TTL_SECONDS:
+        raise OwnerChallengeError("Challenge lifetime must be 1-120 seconds.")
+
+    issued_at = int(time.time()) if now is None else int(now)
+    expires_at = issued_at + ttl_seconds
+    challenge_id = secrets.token_urlsafe(24)
+    nonce = secrets.token_urlsafe(32)
+    payload = canonical_challenge_payload(
+        challenge_id=challenge_id,
+        nonce=nonce,
+        owner_id=owner_id,
+        owner_device_id=owner_device_id,
+        action=action,
+        target_id=target_id,
+        expires_at=expires_at,
+    )
+    payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    db.execute(
+        """
+        INSERT INTO jarvis_owner_challenges (
+            challenge_id, owner_id, owner_device_id, action, target_id,
+            payload_hash, expires_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            challenge_id, owner_id, owner_device_id, action, target_id,
+            payload_hash, expires_at, issued_at,
+        ),
+    )
+    return IssuedOwnerChallenge(challenge_id, payload, expires_at)
+
+
+def consume_owner_challenge(
+    db, *, challenge_id: str, payload: str, owner_id: str,
+    owner_device_id: str, action: str, target_id: str,
+    now: int | None = None,
+) -> bool:
+    """Atomically consume the exact unexpired challenge after signature checks.
+
+    The caller MUST verify the signature against the registered Owner public
+    key before calling this function. Invalid signatures should not consume a
+    challenge; valid concurrent replays can succeed only once.
+    """
+    challenge_id = _identifier(challenge_id, "challenge ID", _ID_RE)
+    owner_id = _identifier(owner_id, "owner ID", _ID_RE)
+    owner_device_id = _identifier(owner_device_id, "Owner device ID", _ID_RE)
+    action = _identifier(action, "action", _ACTION_RE)
+    target_id = _identifier(target_id, "target ID", _ID_RE)
+    if not isinstance(payload, str) or not payload or len(payload.encode("utf-8")) > 2048:
+        raise OwnerChallengeError("Invalid challenge payload.")
+
+    current = int(time.time()) if now is None else int(now)
+    payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    row = db.execute(
+        """
+        DELETE FROM jarvis_owner_challenges
+        WHERE challenge_id = ?
+          AND owner_id = ?
+          AND owner_device_id = ?
+          AND action = ?
+          AND target_id = ?
+          AND payload_hash = ?
+          AND expires_at > ?
+        RETURNING challenge_id
+        """,
+        (
+            challenge_id, owner_id, owner_device_id, action,
+            target_id, payload_hash, current,
+        ),
+    ).fetchone()
+    return row is not None
