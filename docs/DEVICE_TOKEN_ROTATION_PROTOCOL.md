@@ -1,6 +1,6 @@
 # JARVIS Device Token Rotation Protocol
 
-Status: design proposal only. No rotation endpoint, database migration, or client rotation behavior is enabled by this document.
+Status: implemented on the development branch `feature/universal-device-control`; not deployed to the live Render service. New pairings receive a 90-day credential expiry, ordinary device-agent requests enforce that expiry, and the two-phase rotation endpoints are wired to Android Keystore and Windows Credential Manager staged storage. Legacy rows with a NULL expiry remain accepted by the server while clients attempt first-use rotation. Production rollout remains blocked until the latest CI, isolated non-production Turso concurrency tests, owner-recovery checks, and physical Android/Windows device tests are verified together.
 
 Branch: `feature/universal-device-control`
 
