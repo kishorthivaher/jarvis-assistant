@@ -2,6 +2,9 @@ name: Build JARVIS Android APK
 on:
   # Build only when explicitly requested; do not generate APKs on normal commits.
   workflow_dispatch:
+  push:
+    branches:
+      - feature/jarvis-admin-transfer-ci
   pull_request:
     branches:
       - main
