@@ -94,6 +94,9 @@ function createHarness(fetchHandler = async () => makeResponse(200, {}), SpeechR
     location: { replacements: [], replace(url) { this.replacements.push(url); } },
     speechSynthesis: speech,
     JarvisVoice: voiceOutput,
+    // Keep toast timers deterministic in the Node VM test harness.
+    setTimeout: () => 1,
+    clearTimeout: () => {},
     ...(SpeechRecognitionImpl ? { SpeechRecognition: SpeechRecognitionImpl } : {})
   };
   const document = {
@@ -102,6 +105,11 @@ function createHarness(fetchHandler = async () => makeResponse(200, {}), SpeechR
     },
     createElement() {
       return new MockElement();
+    },
+    querySelector(selector) {
+      return selector === 'meta[name="jarvis-csrf-token"]'
+        ? {content: 'test-csrf-token'}
+        : null;
     },
     querySelectorAll(selector) {
       return selector === '[data-msg]' ? [quickButton] : [];
@@ -147,6 +155,15 @@ test('frontend initializes and disables unsupported voice recognition', async ()
   assert.ok(harness.fetchCalls.some(([url]) => url === '/usage'));
   assert.ok(harness.fetchCalls.some(([url]) => url === '/history'));
   assert.equal(harness.elements.send.disabled, false);
+});
+
+test('browser mutation requests attach the session CSRF token', async () => {
+  const harness = createHarness(async () => makeResponse(200, {reply: 'ok'}));
+  await new Promise(resolve => setImmediate(resolve));
+  await harness.context.__jarvisTest.sendMessage('Hello');
+  const chatCall = harness.fetchCalls.find(([url]) => url === '/chat');
+  assert.ok(chatCall);
+  assert.equal(chatCall[1].headers['X-JARVIS-CSRF'], 'test-csrf-token');
 });
 
 test('dashboard converts invalid and negative usage values to safe numbers', () => {
