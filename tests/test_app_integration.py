@@ -6,7 +6,7 @@ persistence helpers so no live Turso, Groq, or Brevo service is contacted.
 
 import os
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from csrf_test_client import csrf_test_client
 
 try:
@@ -1077,6 +1077,54 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             headers={"Origin": "http://localhost"},
         )
         self.assertEqual(response.status_code, 403)
+
+
+class DeviceCredentialSchemaMigrationTests(unittest.TestCase):
+    def test_rotation_columns_are_added_without_changing_existing_tokens(self):
+        connection = MagicMock()
+
+        jarvis_app._ensure_device_credential_schema(connection)
+
+        statements = [
+            call.args[0] for call in connection.execute.call_args_list
+        ]
+        expected_columns = {
+            "credential_expires_at": "INTEGER",
+            "pending_rotation_nonce_hash": "TEXT",
+            "pending_rotation_token_hash": "TEXT",
+            "pending_rotation_expires_at": "INTEGER",
+        }
+        self.assertEqual(len(statements), len(expected_columns))
+        for column, definition in expected_columns.items():
+            self.assertTrue(any(
+                f"ADD COLUMN {column} {definition}" in sql
+                for sql in statements
+            ))
+        self.assertTrue(all(sql.startswith("ALTER TABLE jarvis_devices") for sql in statements))
+        self.assertFalse(any(
+            sql.lstrip().upper().startswith(("UPDATE ", "DELETE ", "DROP "))
+            for sql in statements
+        ))
+
+    def test_duplicate_column_migration_is_idempotent(self):
+        connection = MagicMock()
+        connection.execute.side_effect = [
+            Exception("duplicate column name: credential_expires_at"),
+            None,
+            Exception("duplicate column name: pending_rotation_token_hash"),
+            None,
+        ]
+
+        jarvis_app._ensure_device_credential_schema(connection)
+
+        self.assertEqual(connection.execute.call_count, 4)
+
+    def test_unexpected_migration_database_error_is_not_suppressed(self):
+        connection = MagicMock()
+        connection.execute.side_effect = RuntimeError("database unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "database unavailable"):
+            jarvis_app._ensure_device_credential_schema(connection)
 
 
 if __name__ == "__main__":
