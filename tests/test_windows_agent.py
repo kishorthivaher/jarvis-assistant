@@ -15,8 +15,10 @@ class WindowsAgentCommandTests(unittest.TestCase):
         response.json.return_value = {
             "success": True, "device_id": "device-1", "device_token": "x" * 40
         }
+        stored = {}
         keyring = MagicMock()
-        keyring.get_password.side_effect = ["device-1", "x" * 40]
+        keyring.set_password.side_effect = lambda service, key, value: stored.__setitem__(key, value)
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
         with (
             patch.object(jarvis_agent, "require_windows_credential_store", return_value=keyring),
             patch.object(jarvis_agent.requests, "post", return_value=response) as post,
@@ -24,6 +26,124 @@ class WindowsAgentCommandTests(unittest.TestCase):
         ):
             jarvis_agent.pair("https://jarvis.example", "12345678")
         self.assertIs(post.call_args.kwargs["allow_redirects"], False)
+
+    def test_pairing_persists_and_verifies_credential_expiry(self):
+        stored = {}
+        keyring = MagicMock()
+        keyring.set_password.side_effect = lambda service, key, value: stored.__setitem__(key, value)
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        response = MagicMock()
+        response.status_code = 200
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "success": True,
+            "device_id": "device-1",
+            "device_token": "x" * 40,
+            "credential_expires_at": int(time.time()) + 90 * 24 * 60 * 60,
+        }
+        with (
+            patch.object(jarvis_agent, "require_windows_credential_store", return_value=keyring),
+            patch.object(jarvis_agent.requests, "post", return_value=response),
+            patch.object(jarvis_agent.platform, "node", return_value="test-pc"),
+        ):
+            jarvis_agent.pair("https://jarvis.example", "12345678")
+        self.assertEqual(stored["device_id"], "device-1")
+        self.assertEqual(stored["device_token"], "x" * 40)
+        self.assertGreater(int(stored["credential_expires_at"]), int(time.time()))
+
+    def test_rotation_saves_nonce_and_pending_token_before_confirmation(self):
+        stored = {
+            "device_id": "device-1",
+            "device_token": "old-token-" + ("o" * 40),
+        }
+        keyring = MagicMock()
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        keyring.set_password.side_effect = lambda service, key, value: stored.__setitem__(key, value)
+        keyring.delete_password.side_effect = lambda service, key: stored.pop(key, None)
+
+        begin = MagicMock()
+        begin.status_code = 200
+        begin.raise_for_status.return_value = None
+        begin.json.return_value = {
+            "success": True,
+            "device_id": "device-1",
+            "replacement_token": "new-token-" + ("n" * 40),
+        }
+        confirm = MagicMock()
+        confirm.status_code = 200
+        confirm.raise_for_status.return_value = None
+        confirm.json.return_value = {
+            "success": True,
+            "device_id": "device-1",
+            "credential_expires_at": 9000,
+        }
+        session = MagicMock()
+        session.headers = {"Authorization": "Bearer " + stored["device_token"]}
+        session.post.return_value = begin
+
+        with patch.object(jarvis_agent.requests, "post", return_value=confirm) as confirm_post:
+            token, expiry = jarvis_agent.rotate_device_credential(
+                session, "https://jarvis.example", keyring, "service",
+                "device-1", None, now=1000
+            )
+
+        self.assertEqual(token, "new-token-" + ("n" * 40))
+        self.assertEqual(expiry, 9000)
+        self.assertEqual(session.post.call_count, 1)
+        self.assertEqual(
+            session.post.call_args.kwargs["json"]["rotation_nonce"],
+            stored.get("rotation_nonce"),
+        )
+        self.assertEqual(confirm_post.call_args.kwargs["headers"]["Authorization"], "Bearer " + token)
+        self.assertEqual(session.headers["Authorization"], "Bearer " + token)
+        self.assertEqual(stored["device_token"], token)
+        self.assertNotIn("pending_device_token", stored)
+        self.assertNotIn("rotation_nonce", stored)
+
+    def test_rotation_resumes_saved_pending_token_without_restarting_begin(self):
+        stored = {
+            "device_id": "device-1",
+            "device_token": "old-token-" + ("o" * 40),
+            "pending_device_token": "new-token-" + ("n" * 40),
+            "rotation_nonce": "saved-nonce",
+        }
+        keyring = MagicMock()
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        keyring.set_password.side_effect = lambda service, key, value: stored.__setitem__(key, value)
+        keyring.delete_password.side_effect = lambda service, key: stored.pop(key, None)
+        confirm = MagicMock()
+        confirm.status_code = 200
+        confirm.raise_for_status.return_value = None
+        confirm.json.return_value = {
+            "success": True,
+            "device_id": "device-1",
+            "credential_expires_at": 9000,
+        }
+        session = MagicMock()
+        session.headers = {"Authorization": "Bearer " + stored["device_token"]}
+        with patch.object(jarvis_agent.requests, "post", return_value=confirm) as confirm_post:
+            token, _ = jarvis_agent.rotate_device_credential(
+                session, "https://jarvis.example", keyring, "service",
+                "device-1", 1000, now=1000
+            )
+        session.post.assert_not_called()
+        self.assertEqual(token, stored["device_token"])
+        self.assertEqual(confirm_post.call_count, 1)
+        self.assertNotIn("pending_device_token", stored)
+
+    def test_rotation_keeps_current_token_when_not_yet_due(self):
+        stored = {"device_token": "old-token"}
+        keyring = MagicMock()
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        session = MagicMock()
+        session.headers = {"Authorization": "Bearer old-token"}
+        token, expiry = jarvis_agent.rotate_device_credential(
+            session, "https://jarvis.example", keyring, "service",
+            "device-1", 1000000, now=1000
+        )
+        self.assertEqual(token, "old-token")
+        self.assertEqual(expiry, 1000000)
+        session.post.assert_not_called()
 
     def test_remote_execution_requires_local_opt_in(self):
         with patch.dict(os.environ, {}, clear=True):
