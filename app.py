@@ -808,7 +808,18 @@ def is_server_session_valid(token):
             """,
             [token_hash, unix_time()],
         ).fetchone()
-        return row is not None
+        if row is not None:
+            # Throttle activity writes to at most once per minute per session.
+            get_db().execute(
+                """
+                UPDATE jarvis_session_metadata
+                SET last_active_at = ?
+                WHERE token_hash = ? AND last_active_at <= ?
+                """,
+                [unix_time(), token_hash, unix_time() - 60],
+            )
+            return True
+        return False
     except Exception as error:
         # Fail closed: a DB outage must never turn a signed cookie into
         # an authenticated session without server-side confirmation.
@@ -2702,7 +2713,7 @@ def list_authenticated_sessions():
     sessions = []
     for row in rows:
         sessions.append({
-            "session_id": row["token_hash"][:16],
+            "session_ref": row["token_hash"],
             "device_name": row["device_name"],
             "platform": row["platform"],
             "login_at": row["created_at"],
@@ -2713,6 +2724,47 @@ def list_authenticated_sessions():
             "status": "current" if row["is_current"] else "active",
         })
     return jsonify({"success": True, "sessions": sessions})
+
+
+@app.route("/api/device-management/sessions/<session_ref>", methods=["DELETE"])
+@login_required
+def revoke_authenticated_session(session_ref):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    if not re.fullmatch(r"[a-f0-9]{64}", session_ref):
+        return jsonify({"success": False, "error": "Invalid session reference."}), 400
+    current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    if hmac.compare_digest(current_hash, session_ref):
+        return jsonify({"success": False, "error": "This device cannot revoke its own active session here."}), 403
+    now = unix_time()
+    # Admin sessions are protected from remote revocation. Transfer Admin first.
+    result = get_db().execute(
+        """
+        UPDATE jarvis_sessions
+        SET revoked_at = ?
+        WHERE token_hash = ?
+          AND revoked_at IS NULL
+          AND expires_at > ?
+          AND NOT EXISTS (
+              SELECT 1 FROM jarvis_session_admin
+              WHERE id = 1 AND token_hash = jarvis_sessions.token_hash
+          )
+        RETURNING token_hash
+        """,
+        [now, session_ref, now],
+    ).fetchone()
+    if not result:
+        protected = get_db().execute(
+            "SELECT 1 FROM jarvis_session_admin WHERE id = 1 AND token_hash = ?",
+            [session_ref],
+        ).fetchone()
+        if protected:
+            log_audit("session_revoke_blocked", target=session_ref[:16], status="blocked", details={"reason": "admin_device_protected"})
+            return jsonify({"success": False, "error": "Admin Device is protected. Transfer Admin before revoking it."}), 403
+        return jsonify({"success": False, "error": "Session not found or already inactive."}), 404
+    get_db().execute("DELETE FROM jarvis_session_metadata WHERE token_hash = ?", [session_ref])
+    log_audit("session_revoked", target=session_ref[:16], status="success")
+    return jsonify({"success": True, "session_ref": session_ref})
 
 
 @app.route("/api/devices", methods=["GET"])
