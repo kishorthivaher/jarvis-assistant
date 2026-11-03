@@ -1,0 +1,189 @@
+"""Endpoint-level security tests for Admin Device session management.
+
+These tests use an isolated in-memory SQLite database and never contact the
+configured JARVIS/Turso database. Email delivery is mocked.
+"""
+import os
+import re
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("SECRET_KEY", "jarvis-isolated-endpoint-tests-only")
+
+import app as jarvis_app
+
+
+class AdminDeviceEndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        self.connection.executescript("""
+            CREATE TABLE jarvis_sessions (
+                token_hash TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                revoked_at INTEGER,
+                auth_epoch INTEGER NOT NULL
+            );
+            CREATE TABLE jarvis_security (
+                id INTEGER PRIMARY KEY,
+                auth_epoch INTEGER NOT NULL
+            );
+            CREATE TABLE jarvis_session_metadata (
+                token_hash TEXT PRIMARY KEY,
+                device_name TEXT,
+                platform TEXT,
+                user_agent TEXT,
+                last_active_at INTEGER
+            );
+            CREATE TABLE jarvis_session_admin (
+                id INTEGER PRIMARY KEY,
+                token_hash TEXT NOT NULL,
+                assigned_at INTEGER NOT NULL
+            );
+            CREATE TABLE jarvis_admin_transfer_otp (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                code_hash TEXT NOT NULL,
+                target_token_hash TEXT NOT NULL,
+                requester_token_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_sent_at INTEGER NOT NULL
+            );
+            CREATE TABLE jarvis_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                target TEXT,
+                status TEXT NOT NULL,
+                details TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
+        self.connection.execute(
+            "INSERT INTO jarvis_security (id, auth_epoch) VALUES (1, 1)"
+        )
+        self.db_patch = patch.object(jarvis_app, "get_db", return_value=self.connection)
+        self.db_patch.start()
+        self.addCleanup(self.db_patch.stop)
+        self.addCleanup(self.connection.close)
+        self.client = jarvis_app.app.test_client()
+        self.admin_token = "admin-session-token"
+        self.normal_token = "normal-session-token"
+        self.admin_hash = jarvis_app._session_token_hash(self.admin_token)
+        self.normal_hash = jarvis_app._session_token_hash(self.normal_token)
+        self._add_session(self.admin_hash, "Admin device")
+        self._add_session(self.normal_hash, "Normal device")
+        self.connection.execute(
+            "INSERT INTO jarvis_session_admin (id, token_hash, assigned_at) VALUES (1, ?, ?)",
+            [self.admin_hash, jarvis_app.unix_time()],
+        )
+
+    def _add_session(self, token_hash, name):
+        now = jarvis_app.unix_time()
+        self.connection.execute(
+            """INSERT INTO jarvis_sessions
+               (token_hash, created_at, expires_at, revoked_at, auth_epoch)
+               VALUES (?, ?, ?, NULL, 1)""",
+            [token_hash, now, now + 3600],
+        )
+        self.connection.execute(
+            """INSERT INTO jarvis_session_metadata
+               (token_hash, device_name, platform, user_agent, last_active_at)
+               VALUES (?, ?, 'test', 'endpoint-test', ?)""",
+            [token_hash, name, now],
+        )
+
+    def _authenticate(self, token):
+        with self.client.session_transaction() as browser_session:
+            browser_session["jarvis_authenticated"] = True
+            browser_session["jarvis_server_token"] = token
+
+    def _same_origin(self):
+        return {"Origin": "http://localhost"}
+
+    def test_normal_session_cannot_list_authenticated_sessions(self):
+        self._authenticate(self.normal_token)
+        response = self.client.get("/api/device-management/sessions")
+        self.assertEqual(response.status_code, 403)
+
+    def test_normal_session_cannot_revoke_another_session(self):
+        self._authenticate(self.normal_token)
+        response = self.client.delete(
+            f"/api/device-management/sessions/{self.admin_hash}",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 403)
+        row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.admin_hash],
+        ).fetchone()
+        self.assertIsNone(row["revoked_at"])
+
+    def test_admin_can_revoke_a_normal_session(self):
+        self._authenticate(self.admin_token)
+        response = self.client.delete(
+            f"/api/device-management/sessions/{self.normal_hash}",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 200)
+        row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.normal_hash],
+        ).fetchone()
+        self.assertIsNotNone(row["revoked_at"])
+
+    def test_admin_transfer_is_single_use_and_resend_is_rate_limited(self):
+        self._authenticate(self.admin_token)
+        jarvis_app.BREVO_API_KEY = "test-key"
+        jarvis_app.BREVO_SENDER_EMAIL = "sender@example.invalid"
+        jarvis_app.BREVO_SENDER_NAME = "JARVIS Test"
+        jarvis_app.JARVIS_RECOVERY_EMAIL = "recovery@example.invalid"
+
+        class MailResponse:
+            def raise_for_status(self):
+                return None
+
+        with patch.object(jarvis_app.requests, "post", return_value=MailResponse()) as send:
+            first = self.client.post(
+                "/api/device-management/admin-transfer/request",
+                json={"target_session_ref": self.normal_hash},
+                headers=self._same_origin(),
+            )
+            self.assertEqual(first.status_code, 200)
+            code_match = re.search(r"Verification code: ([0-9]{6})", send.call_args.kwargs["json"]["textContent"])
+            self.assertIsNotNone(code_match)
+
+            second = self.client.post(
+                "/api/device-management/admin-transfer/request",
+                json={"target_session_ref": self.normal_hash},
+                headers=self._same_origin(),
+            )
+            self.assertEqual(second.status_code, 429)
+            self.assertEqual(send.call_count, 1)
+
+        verified = self.client.post(
+            "/api/device-management/admin-transfer/verify",
+            json={"otp": code_match.group(1)},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(verified.status_code, 200)
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.normal_hash)
+        remaining_otp = self.connection.execute(
+            "SELECT id FROM jarvis_admin_transfer_otp WHERE id = 1"
+        ).fetchone()
+        self.assertIsNone(remaining_otp)
+
+        replay = self.client.post(
+            "/api/device-management/admin-transfer/verify",
+            json={"otp": code_match.group(1)},
+            headers=self._same_origin(),
+        )
+        self.assertEqual(replay.status_code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()
