@@ -21,6 +21,62 @@
     const date = new Date(Number(value) * 1000);
     return Number.isNaN(date.getTime()) ? 'Last seen unavailable' : date.toLocaleString();
   }
+  function requestOwnerPin() {
+    return new Promise(resolve => {
+      const dialog = document.createElement('dialog');
+      const form = document.createElement('form');
+      form.method = 'dialog';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Confirm owner recovery';
+      const label = document.createElement('label');
+      label.textContent = 'Current 6-digit JARVIS PIN';
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.inputMode = 'numeric';
+      input.autocomplete = 'current-password';
+      input.maxLength = 6;
+      input.pattern = '[0-9]{6}';
+      input.required = true;
+      input.setAttribute('aria-label', 'Current 6-digit JARVIS PIN');
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      const submit = document.createElement('button');
+      submit.type = 'submit';
+      submit.textContent = 'Verify PIN and recover';
+      label.appendChild(input);
+      form.append(heading, label, cancel, submit);
+      dialog.appendChild(form);
+      document.body.appendChild(dialog);
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        input.value = '';
+        dialog.close();
+        dialog.remove();
+        resolve(value);
+      };
+      cancel.addEventListener('click', () => finish(''));
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        finish('');
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!/^[0-9]{6}$/.test(input.value)) {
+          input.setCustomValidity('Enter exactly 6 digits.');
+          input.reportValidity();
+          return;
+        }
+        finish(input.value);
+      });
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      dialog.addEventListener('close', () => finish(''));
+      dialog.showModal();
+      input.focus();
+    });
+  }
   async function api(url, options = {}) {
     const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
     const csrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
@@ -305,9 +361,9 @@
         if (!window.confirm(promptText)) return;
         let pin = '';
         if (isOwner) {
-          pin = window.prompt('Re-enter your 6-digit JARVIS PIN:') || '';
-          if (!/^[0-9]{6}$/.test(pin)) {
-            setStatus('Recovery cancelled. A valid 6-digit PIN is required.', true);
+          pin = await requestOwnerPin();
+          if (!pin) {
+            setStatus('Owner recovery cancelled.');
             return;
           }
         }
