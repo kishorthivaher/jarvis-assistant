@@ -128,3 +128,10 @@ The current development-branch code has been inspected before beginning implemen
 ### Enrollment safety hold
 
 Do not create a new Owner Mobile row, issue an Owner pairing code, rotate credentials, revoke an existing device, or change production data as part of this code-audit stage. Do not deploy or merge this incomplete work. The existing pairing path remains unchanged until the replacement bootstrap is implemented end-to-end and independently tested.
+
+### First implementation increment — cryptographic primitive only
+
+- Added `security/owner_signatures.py` with strict DER SubjectPublicKeyInfo parsing, P-256-only enforcement, SHA-256 ECDSA verification, bounded Base64/challenge inputs, and public-key SHA-256 fingerprinting.
+- Added `tests/test_owner_signatures.py` covering valid signatures, modified challenges, wrong signing keys, non-P-256 curves, RSA rejection, malformed/oversized inputs, and fingerprint stability.
+- Added `cryptography>=44.0.0,<47.0.0` to the server requirements.
+- This is a low-level primitive only. It is **not yet connected to Flask routes or database authorization**, does not provide challenge issuance/atomic replay prevention, and does not enroll or identify the Owner Mobile. Do not treat the system as cryptographically owner-protected until those layers and Android signing-key integration are complete and tested.
