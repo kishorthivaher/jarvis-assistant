@@ -145,3 +145,13 @@ Do not create a new Owner Mobile row, issue an Owner pairing code, rotate creden
 - This helper is intentionally not wired to the existing pairing or privileged API routes. It does not enroll the Owner Mobile, attest the device to the server, issue challenges, prevent replay, or authorize approvals.
 - The first dependency range for server-side ECDSA verification failed the dependency audit: `cryptography 46.0.7` was reported with known vulnerabilities by the CI audit. The requirement was raised to `cryptography>=50.0.0,<51.0.0`; the corrected audit and Android build workflows are running against commit `421f473510dd305b577ed60fd6e16158b477799e`.
 - No CI result for that corrected commit has been confirmed yet. No physical-device test has been run. Keep the Owner enrollment safety hold in force.
+
+### Fourth implementation increment — immutable Owner key registry primitive
+
+- Added `security/owner_key_registry.py` and `tests/test_owner_key_registry.py`.
+- The registry validates P-256 public keys, stores the public key and SHA-256 fingerprint, and enforces one key per owner and one owner per Owner device with database uniqueness constraints.
+- Binding is permitted only for an active Android device row already marked as the Owner Mobile, and only when trusted server-side enrollment code supplies hardware-backed verification. A repeated registration cannot replace the existing key.
+- The helper is intentionally not exposed through a route. It assumes the caller has completed the separately reviewed one-time bootstrap ceremony; no ordinary website session or bearer-token route may call it directly.
+- CI on commit `8b16e9caac4366fd7c222d45f82506765d286bf8`: JARVIS Module Tests PASS. Android CI failed to compile because two Kotlin helper methods had identical Boolean signatures despite different parameter names. Fixed by renaming the preferred-StrongBox wrapper and the low-level generator; rerun is pending.
+- CI for the registry helper commit `8ad918a3996fb4387571bbd435e84b603fd7b7fe` is still running; the follow-up Android compile fix is commit `3ae26318bda22a1c0380ec7349b662b902cc90cd`.
+- No enrollment route, bootstrap secret, pending request flow, or privileged action integration has been enabled. No production data or live deployment has been changed.
