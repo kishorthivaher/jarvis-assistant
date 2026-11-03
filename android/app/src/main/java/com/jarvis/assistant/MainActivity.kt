@@ -280,31 +280,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
 
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                                    .background(Color(0xEE102238), RoundedCornerShape(12.dp))
-                                    .padding(10.dp)
-                            ) {
-                                Text("ANDROID DEVICE", color = Color(0xFF35C8F4), fontSize = 10.sp)
-                                Text(currentAgentStatus, color = Color.White, fontSize = 11.sp)
-                                Text(currentPermissionSummary, color = Color(0xFFB8C9D9), fontSize = 9.sp)
-                                if (currentIsOwnerMobile) {
-                                    Button(onClick = {
-                                        generatedPairingCode = ""
-                                        approvalPlatform = "windows"
-                                        approvalSession = "temporary"
-                                        approvalDurationHours = "2"
-                                        showApprovalDialog = true
-                                    }) { Text("Approve new device") }
-                                }
-                                if (!currentIsOwnerMobile) {
-                                    Button(onClick = { showPairDialog = true }) {
-                                        Text(if (deviceAgent.isPaired()) "Switch to owner mobile" else "Pair owner mobile")
-                                    }
-                                }
-                            }
                         } else {
                             Box(
                                 modifier = Modifier
