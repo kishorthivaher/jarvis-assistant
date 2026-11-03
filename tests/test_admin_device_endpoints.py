@@ -175,16 +175,17 @@ class AdminDeviceEndpointTests(unittest.TestCase):
 
     def test_admin_transfer_is_single_use_and_resend_is_rate_limited(self):
         self._authenticate(self.admin_token)
-        jarvis_app.BREVO_API_KEY = "test-key"
-        jarvis_app.BREVO_SENDER_EMAIL = "sender@example.invalid"
-        jarvis_app.BREVO_SENDER_NAME = "JARVIS Test"
-        jarvis_app.JARVIS_RECOVERY_EMAIL = "recovery@example.invalid"
-
         class MailResponse:
             def raise_for_status(self):
                 return None
 
-        with patch.object(jarvis_app.requests, "post", return_value=MailResponse()) as send:
+        with patch.multiple(
+            jarvis_app,
+            BREVO_API_KEY="test-key",
+            BREVO_SENDER_EMAIL="sender@example.invalid",
+            BREVO_SENDER_NAME="JARVIS Test",
+            JARVIS_RECOVERY_EMAIL="recovery@example.invalid",
+        ), patch.object(jarvis_app.requests, "post", return_value=MailResponse()) as send:
             first = self.client.post(
                 "/api/device-management/admin-transfer/request",
                 json={"target_session_ref": self.normal_hash},
