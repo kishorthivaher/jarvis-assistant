@@ -445,13 +445,22 @@
   async function loadDevices() {
     refreshButton.disabled = true;
     try {
-      const [result, sessionResult] = await Promise.all([
-        api('/api/devices'),
-        api('/api/device-management/sessions')
-      ]);
+      const result = await api('/api/devices');
       renderDevices(result.devices);
-      renderAuthenticatedSessions(sessionResult.sessions);
-      setStatus((sessionResult.sessions || []).length + ' active login session(s) · ' + (result.devices || []).length + ' paired agent(s).');
+      try {
+        const sessionResult = await api('/api/device-management/sessions');
+        renderAuthenticatedSessions(sessionResult.sessions);
+        setStatus((sessionResult.sessions || []).length + ' active login session(s) · ' + (result.devices || []).length + ' paired agent(s).');
+      } catch (_sessionError) {
+        if (sessionList) {
+          sessionList.replaceChildren();
+          const notice = document.createElement('div');
+          notice.className = 'empty-state';
+          notice.textContent = 'Login session management is available only to the Admin Device.';
+          sessionList.appendChild(notice);
+        }
+        setStatus((result.devices || []).length + ' paired agent(s).');
+      }
     } catch (error) {
       setStatus(error.message, true); list.replaceChildren();
       const empty = document.createElement('div'); empty.className = 'empty-state';
