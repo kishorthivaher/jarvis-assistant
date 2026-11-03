@@ -93,7 +93,8 @@ class AndroidOwnerSigningKey(
                 deleteKey()
                 throw IOException("Owner Mobile requires a hardware-backed attested key.")
             }
-            val chain: Array<Certificate> = store.getCertificateChain(alias)
+            val refreshedStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val chain: Array<Certificate> = refreshedStore.getCertificateChain(alias)
                 ?: throw IOException("Android Keystore did not return an attestation certificate chain.")
             if (chain.size < 2) {
                 throw IOException("Attestation certificate chain is incomplete.")
