@@ -98,6 +98,57 @@ class TursoTransactionTests(unittest.TestCase):
                     ("UPDATE t SET value = ?", ["x"]),
                 ])
 
+    def test_required_change_count_is_guarded_before_commit(self):
+        empty = {"cols": [], "rows": []}
+        selected = {"cols": [{"name": "ok"}], "rows": [[{"type": "integer", "value": "1"}]]}
+        with patch(
+            "database.turso.requests.post",
+            return_value=self.response(
+                [empty, empty, selected, empty, None],
+                [None, None, None, None, None],
+            ),
+        ) as post:
+            self.connection.execute_transaction(
+                [("DELETE FROM challenges WHERE challenge_id = ?", ["c1"])],
+                require_changes={0: 1},
+            )
+
+        steps = post.call_args.kwargs["json"]["requests"][0]["batch"]["steps"]
+        self.assertEqual(steps[1]["stmt"]["sql"], "DELETE FROM challenges WHERE challenge_id = ?")
+        self.assertEqual(steps[2]["condition"], {"type": "ok", "step": 1})
+        self.assertIn("changes() = ?", steps[2]["stmt"]["sql"])
+        self.assertEqual(steps[2]["stmt"]["args"], [{"type": "integer", "value": "1"}])
+        self.assertEqual(steps[3]["condition"], {"type": "ok", "step": 2})
+        self.assertEqual(steps[3]["stmt"]["sql"], "COMMIT")
+
+    def test_wrong_required_change_count_fails_and_rolls_back(self):
+        empty = {"cols": [], "rows": []}
+        error = {"message": "integer overflow", "code": "SQLITE_ERROR"}
+        with patch(
+            "database.turso.requests.post",
+            return_value=self.response(
+                [empty, empty, None, None, empty],
+                [None, None, error, None, None],
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "integer overflow"):
+                self.connection.execute_transaction(
+                    [("DELETE FROM challenges WHERE challenge_id = ?", ["missing"])],
+                    require_changes={0: 1},
+                )
+
+    def test_rejects_invalid_required_change_guards_before_network(self):
+        with patch("database.turso.requests.post") as post:
+            with self.assertRaises(ValueError):
+                self.connection.execute_transaction(
+                    [("DELETE FROM t", [])], require_changes={1: 1}
+                )
+            with self.assertRaises(ValueError):
+                self.connection.execute_transaction(
+                    [("DELETE FROM t", [])], require_changes={0: -1}
+                )
+            post.assert_not_called()
+
     def test_rejects_empty_or_malformed_transactions_before_network(self):
         with patch("database.turso.requests.post") as post:
             with self.assertRaises(ValueError):
