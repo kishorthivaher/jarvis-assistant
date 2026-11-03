@@ -1,6 +1,6 @@
 # JARVIS Device Token Rotation Protocol
 
-Status: implemented on the development branch `feature/universal-device-control`; not deployed to the live Render service. New pairings receive a 90-day credential expiry, ordinary device-agent requests enforce that expiry, and the two-phase rotation endpoints are wired to Android Keystore and Windows Credential Manager staged storage. Legacy rows with a NULL expiry remain accepted by the server while clients attempt first-use rotation. Production rollout remains blocked until the latest CI, isolated non-production Turso concurrency tests, owner-recovery checks, and physical Android/Windows device tests are verified together.
+Status: implemented on the development branch `feature/universal-device-control`; not deployed to the live Render service. New pairings receive a 90-day credential expiry, ordinary device-agent requests enforce that expiry, and the two-phase rotation endpoints are wired to Android Keystore and Windows Credential Manager staged storage. Legacy rows with a NULL expiry remain accepted by the server while clients attempt first-use rotation. Development-branch CI currently passes for the latest commit. Production rollout remains blocked until isolated non-production Turso concurrency tests, owner-recovery checks, and physical Android/Windows device tests are verified together.
 
 Branch: `feature/universal-device-control`
 
@@ -67,7 +67,7 @@ The Android credential store and Windows Credential Manager must support a stage
 - A short rotation-only grace period may be considered for devices that were offline at expiry; expired credentials must not regain ordinary API access during grace.
 - `session_expires_at` remains the authorization/session deadline. `credential_expires_at` is only the bearer-secret lifetime. A temporary device session can therefore end before its credential expires.
 - Existing rows with `credential_expires_at IS NULL` remain valid during migration. Do not backfill an expiry onto existing owner or permanent devices until both Android and Windows clients can rotate and the owner-device recovery path is verified.
-- New-device expiry enforcement must not be enabled until the coordinated client release and recovery plan are deployed.
+- This development branch currently enforces expiry for newly paired devices and ordinary device-agent requests. Do not enable the equivalent production rollout until the coordinated Android/Windows client release and owner-recovery plan are deployed.
 
 ## Client rollout requirements
 
