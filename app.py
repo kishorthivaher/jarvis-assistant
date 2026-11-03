@@ -2667,6 +2667,7 @@ def revoke_paired_device(device_id):
         UPDATE jarvis_devices
         SET revoked_at = ?
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND is_owner_device = 0
         RETURNING device_id
         """,
         [unix_time(), device_id, _device_owner_id()],
