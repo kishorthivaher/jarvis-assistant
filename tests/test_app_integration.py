@@ -412,6 +412,46 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             self.assertNotIn("jarvis_authenticated", login_session)
             self.assertNotIn("jarvis_server_token", login_session)
 
+    def test_android_app_launch_revokes_previous_session_and_requires_pin(self):
+        client = csrf_test_client(jarvis_app.app)
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "cold-start-session-token"
+            login_session["csrf_token"] = "cold-start-csrf-token"
+
+        with patch.object(
+            jarvis_app, "revoke_server_session", return_value=True
+        ) as revoke:
+            response = client.get("/auth/app-launch")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/login"))
+        revoke.assert_called_once_with("cold-start-session-token")
+        with client.session_transaction() as login_session:
+            self.assertNotIn("jarvis_authenticated", login_session)
+            self.assertNotIn("jarvis_server_token", login_session)
+            self.assertNotIn("csrf_token", login_session)
+
+    def test_android_app_launch_fails_closed_when_old_session_cannot_be_revoked(self):
+        client = csrf_test_client(jarvis_app.app)
+        with client.session_transaction() as login_session:
+            login_session["jarvis_authenticated"] = True
+            login_session["jarvis_server_token"] = "unrevoked-session-token"
+
+        with patch.object(
+            jarvis_app, "revoke_server_session", return_value=False
+        ) as revoke:
+            response = client.get("/auth/app-launch")
+
+        self.assertEqual(response.status_code, 503)
+        revoke.assert_called_once_with("unrevoked-session-token")
+        with client.session_transaction() as login_session:
+            self.assertTrue(login_session.get("jarvis_authenticated"))
+            self.assertEqual(
+                login_session.get("jarvis_server_token"),
+                "unrevoked-session-token",
+            )
+
     def test_dashboard_loads_external_frontend_assets(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
