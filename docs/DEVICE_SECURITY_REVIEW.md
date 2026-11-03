@@ -80,6 +80,7 @@ The same explicit Origin/Fetch-Metadata check was not present in the route bodie
 - `POST /api/voice/speak`
 - `POST /api/dashboard/memories` and `DELETE /api/dashboard/memories`
 - `POST /api/automation/tasks`
+- `POST /api/automation/due` (authenticated request that claims due automation tasks)
 - `PATCH /api/automation/tasks/<task_id>`
 - `POST /api/automation/push/subscriptions` and `DELETE /api/automation/push/subscriptions`
 - Authentication flow mutations: `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgot`, `POST /auth/verify-otp`, and `POST /auth/reset-pin`.
