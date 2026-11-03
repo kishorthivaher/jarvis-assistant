@@ -52,7 +52,10 @@
       const response = await fetch('/api/voice/speak', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-JARVIS-CSRF': document.querySelector('meta[name="jarvis-csrf-token"]')?.content || ''
+        },
         cache: 'no-store',
         body: JSON.stringify({text: cleanText})
       });
