@@ -133,6 +133,46 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNotNone(row["revoked_at"])
 
+    def test_stale_otp_cannot_transfer_after_concurrent_replacement(self):
+        self._authenticate(self.admin_token)
+        now = jarvis_app.unix_time()
+        old_code = "123456"
+        old_hash = jarvis_app._device_secret_hash("admin-transfer-otp", old_code)
+        replacement_hash = jarvis_app._device_secret_hash("admin-transfer-otp", "654321")
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id, code_hash, target_token_hash, requester_token_hash,
+                expires_at, attempts, last_sent_at)
+               VALUES (1, ?, ?, ?, ?, 0, ?)""",
+            [old_hash, self.normal_hash, self.admin_hash, now + 300, now],
+        )
+
+        original_hash_function = jarvis_app._device_secret_hash
+
+        def replace_otp_after_initial_read(purpose, value):
+            digest = original_hash_function(purpose, value)
+            self.connection.execute(
+                "UPDATE jarvis_admin_transfer_otp SET code_hash = ? WHERE id = 1",
+                [replacement_hash],
+            )
+            return digest
+
+        with patch.object(
+            jarvis_app, "_device_secret_hash",
+            side_effect=replace_otp_after_initial_read,
+        ):
+            response = self.client.post(
+                "/api/device-management/admin-transfer/verify",
+                json={"otp": old_code},
+                headers=self._same_origin(),
+            )
+
+        self.assertEqual(response.status_code, 409)
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.admin_hash)
+
     def test_admin_transfer_is_single_use_and_resend_is_rate_limited(self):
         self._authenticate(self.admin_token)
         jarvis_app.BREVO_API_KEY = "test-key"
