@@ -145,6 +145,8 @@ class MainActivity : ComponentActivity() {
                     var activeWebView by remember { mutableStateOf<WebView?>(null) }
                     var showPairDialog by remember { mutableStateOf(false) }
                     var pairingCode by remember { mutableStateOf("") }
+                    var pairingLoading by remember { mutableStateOf(false) }
+                    var pairingStatus by remember { mutableStateOf<String?>(null) }
                     var showApprovalDialog by remember { mutableStateOf(false) }
                     var approvalPlatform by remember { mutableStateOf("windows") }
                     var approvalSession by remember { mutableStateOf("temporary") }
@@ -329,21 +331,23 @@ class MainActivity : ComponentActivity() {
                     if (showPairDialog) {
                         JarvisPairingAccessScreen(
                             pairingCode = pairingCode,
-                            onPairingCodeChange = { pairingCode = it },
-                            isLoading = false,
-                            statusMessage = if (currentAgentStatus.startsWith("Enter")) currentAgentStatus else null,
+                            onPairingCodeChange = {
+                                pairingCode = it
+                                pairingStatus = null
+                            },
+                            isLoading = pairingLoading,
+                            statusMessage = pairingStatus,
                             onForgotCode = {
-                                agentStatus.value = "Create a fresh one-time code in the JARVIS website Devices page."
+                                pairingStatus = "Generate a fresh one-time code from the already paired owner device."
                             },
                             onUnlock = {
                                 val code = pairingCode
                                 if (!Regex("^[0-9]{8}$").matches(code)) {
-                                    agentStatus.value = "Enter the 8-digit pairing code"
-                                } else {
-                                    showPairDialog = false
-                                    pairingCode = ""
+                                    pairingStatus = "Enter the 8-digit pairing code."
+                                } else if (!pairingLoading) {
+                                    pairingLoading = true
+                                    pairingStatus = "Connecting securely…"
                                     lifecycleScope.launch {
-                                        agentStatus.value = "Pairing Android device…"
                                         try {
                                             val deviceId = withContext(Dispatchers.IO) {
                                                 deviceAgent.pair(code)
@@ -360,9 +364,14 @@ class MainActivity : ComponentActivity() {
                                             } else {
                                                 "Granted: " + enabled.joinToString(", ").take(100)
                                             }
+                                            pairingCode = ""
+                                            pairingStatus = null
+                                            showPairDialog = false
                                         } catch (error: Exception) {
-                                            agentStatus.value = error.message?.take(100)
-                                                ?: "Android pairing failed"
+                                            pairingStatus = error.message?.take(120)
+                                                ?: "Android pairing failed. Please try again."
+                                        } finally {
+                                            pairingLoading = false
                                         }
                                     }
                                 }
