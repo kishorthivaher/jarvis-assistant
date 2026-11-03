@@ -4,7 +4,7 @@ Native Android client for the existing JARVIS Flask service.
 
 ## Development backend configuration
 
-The Android app does **not** hardcode or default to the live production Render service. By default it targets the Android emulator host `http://10.0.2.2:5000` for a locally running Flask development server. Override with `-PjarvisBaseUrl=https://YOUR-DEV-HOST` when building against a dedicated development backend. The build accepts HTTPS URLs or local development hosts only; cleartext HTTP is enabled only in the debug manifest. Android remote execution is disabled by default; explicitly opt in only for a controlled development test with `-PjarvisAndroidRemoteExecution=true`. Never point this development branch build at production until explicitly approved.
+The Android app does **not** hardcode or default to the live production Render service. By default it targets the Android emulator host `http://10.0.2.2:5000` for a locally running Flask development server. Override with `-PjarvisBaseUrl=https://YOUR-DEV-HOST` when building against a dedicated development backend. The build accepts HTTPS URLs or local development hosts only, and explicitly rejects the live production Render hostname even if supplied manually; cleartext HTTP is enabled only in the debug manifest. Android remote execution is disabled by default; explicitly opt in only for a controlled development test with `-PjarvisAndroidRemoteExecution=true`. Never point this development branch build at production until explicitly approved.
 
 ## Current first build
 
@@ -15,7 +15,7 @@ The Android app does **not** hardcode or default to the live production Render s
 - Microphone speech-to-text using the Android speech recognition service
 - Spoken AI replies using Android TextToSpeech
 - Session cookie persistence between app launches
-- After bootstrap, only the registered owner mobile's device token can create new Windows/Android pairing challenges; the website cannot approve additional devices
+- Cryptographic Owner enrollment and signed device approval are not yet implemented; see the Owner mobile security status below
 - Device token encrypted with AES-GCM using a non-exportable Android Keystore key
 - Authenticated heartbeat and per-device permission synchronization every 60 seconds while foregrounded, plus WorkManager background sync at Android's 15-minute minimum interval (subject to OS scheduling)
 - Android remote operations are opt-in at build time and limited to read-only `device.status` and `apps.list`; both require a server-side relay enablement, a per-device capability grant, and a separate owner approval
@@ -25,7 +25,7 @@ The Android app does **not** hardcode or default to the live production Render s
 
 The CI workflow defaults to the local emulator development origin and rejects the known production Render hostname, including when a manual workflow input is supplied. Do not use a production URL for development builds.
 
-Push to `feature/universal-device-control` or run **Build JARVIS Android APK** manually from the Actions tab. The workflow runs Android operation-policy unit tests before assembling the debug APK. Download the `jarvis-android-debug-apk` artifact from a successful workflow run.
+Push to `feature/universal-device-control` or run **Build JARVIS Android APK** manually from the Actions tab. The workflow runs Android operation-policy unit tests before assembling the debug APK. Download the `jarvis-debug-apk` artifact from a successful workflow run.
 
 The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
 
