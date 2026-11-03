@@ -59,7 +59,7 @@ async function resetPin() {
       document.getElementById('loginPin').value = '';
       document.getElementById('newPin').value = '';
       document.getElementById('confirmPin').value = '';
-      showLogin(); showMessage('PIN updated successfully. Please log in.');
+      window.location.href = '/login';
     } else showMessage(result.message || 'PIN reset failed.');
   } catch (_error) { showMessage('Could not reset PIN. Try again.'); }
 }
