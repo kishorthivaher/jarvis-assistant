@@ -102,7 +102,10 @@ class AndroidOwnerSigningKey(
             try {
                 return generateKeyPairWithStrongBox(strongBox = true)
             } catch (_: Exception) {
-                // StrongBox is optional; retry with the device TEE-backed Keystore.
+                // StrongBox is optional. Remove a possibly partial alias before
+                // retrying with TEE; this path is reached only after the caller
+                // confirmed that no pre-existing Owner key/certificate exists.
+                deleteKey()
             }
         }
         return generateKeyPairWithStrongBox(strongBox = false)
