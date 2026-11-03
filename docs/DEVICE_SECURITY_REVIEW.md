@@ -15,7 +15,7 @@ This is a source-code review, not a penetration test. Runtime tests, CI verifica
 | Token expiry | `jarvis_devices.session_expires_at` is checked, but permanent and owner sessions may have no expiry | Gap | Add a separate credential expiry/rotation lifecycle without silently changing existing sessions. |
 | Pairing replay | Pairing challenge is deleted atomically on successful claim; claim rate-limited | Implemented in source; concurrency test pending | Verify simultaneous claims cannot reuse a code and only one device wins a session slot. |
 | Command replay | Command expiry, single transition to claimed, lease expiry is terminal, ack requires claimed state | Implemented in source; concurrency test pending | Verify duplicate claim/ack, stale lease and duplicate command IDs are rejected. |
-| CSRF | Mutating browser device endpoints require same-origin Origin and reject cross-site Fetch Metadata | Partial | Add explicit CSRF token protection for authenticated browser mutations; retain strict Origin validation. |
+| CSRF | Session-bound random token checked with constant-time comparison on POST/PUT/PATCH/DELETE; strict same-origin Origin and Fetch-Metadata checks retained; bearer-only device-agent routes exempt | Implemented in source; unit tests added; integration/runtime verification pending | Exercise missing, mismatched and valid tokens across login, PIN recovery, chat, voice, automation, memory, email and device mutations; verify Android WebView Origin behavior.
 | Unauthorized device blocking | Bearer token is HMAC-hashed; lookup requires active, unrevoked, unexpired device | Implemented in source; runtime test pending | Verify malformed, unknown, revoked and expired tokens all fail closed. |
 | Background connection | Windows agent requires HTTPS except localhost, stores token in Windows Credential Manager, disables redirects, uses bounded reconnect backoff | Source and unit-test coverage added; tests not yet executed in the repository environment; physical test pending | Verify TLS failure, redirect rejection, 401 stop/re-pair behavior, credential-store failure and reconnect recovery. |
 
@@ -35,7 +35,7 @@ Do not use production database credentials for development testing.
 2. Authorization: wrong owner, wrong platform, revoked device, expired temporary session, missing bearer token, malformed bearer token.
 3. Token lifecycle: permanent/owner credential expiry, rotation, revocation and old-token rejection.
 4. Replay: repeated command claim, duplicate acknowledgement, expired command, expired lease and concurrent claim.
-5. CSRF: missing Origin, cross-origin Origin, cross-site Fetch Metadata, same-origin request and malformed Origin.
+5. CSRF: missing/mismatched/valid session token, missing Origin, cross-origin Origin, cross-site Fetch Metadata, same-origin browser mutation, PIN-reset token refresh, and bearer-only device-agent exemption.
 6. Background agent: HTTPS enforcement, redirect refusal, Windows Credential Manager unavailable, transient network backoff, server 401 and successful reconnect. Windows URL, redirect, opt-in and backoff unit tests are present in `tests/test_windows_agent_security.py`; execution and CI status remain unverified.
 7. Verify command execution remains disabled when either server-side execution flag is false, even if a device requests polling.
 
@@ -87,11 +87,19 @@ The same explicit Origin/Fetch-Metadata check was not present in the route bodie
 
 This inventory is a source-review finding, not a demonstrated exploit. Before adding a session CSRF token, trace every frontend fetch/form call and response behavior so the token is sent consistently without breaking the native Android WebView, login recovery, or service-worker flows. Keep strict Origin validation as defense in depth. Device-agent routes authenticated only by Authorization Bearer are not cookie-session CSRF endpoints; do not add browser CSRF tokens to those agent calls.
 
+## Session CSRF implementation notes
+
+The development branch now creates a random 256-bit session-bound CSRF token and exposes it only through a meta tag on the login and authenticated dashboard pages. Browser mutation requests send it in the `X-JARVIS-CSRF` header. The server validates it with `hmac.compare_digest` and additionally requires the existing strict same-origin Origin/Fetch-Metadata policy for all non-agent POST/PUT/PATCH/DELETE requests.
+
+The middleware exempts only `/api/device-agent/` routes because those endpoints authenticate with device bearer credentials rather than the browser cookie session. Device dashboard routes remain protected by both the CSRF token and their existing route-level same-origin checks.
+
+The login page receives an anonymous-session token; successful PIN login rotates it after clearing the anonymous session. Successful PIN reset clears the session and the frontend reloads `/login` to obtain a fresh token. First-party dashboard, device, voice, and login scripts now attach the token. Unit tests in `tests/test_csrf.py` cover matching, mismatched, missing, empty, and non-string token values. These tests and the full integration suite have not yet been executed; CI and Android WebView Origin behavior remain unverified.
+
 ## Current review conclusion
 
 The code already has useful safeguards: one-time hashed pairing challenges, pairing rate limits, owner-bound device records, revocation checks, per-device permission grants, command approval states, command expiry/leases, no-store responses, HTTPS enforcement in the Windows agent, and protected credential storage.
 
-The highest-priority design gap is that permanent/owner device credentials do not have an independent credential expiry/rotation policy. CSRF protection is currently Origin/Fetch-Metadata based rather than token based. These are review findings, not claims that an exploit has been demonstrated.
+The highest-priority design gap remains the absence of an independent credential expiry/rotation policy for permanent/owner device credentials. Session-bound CSRF tokens are now implemented on the development branch, but still require runtime and CI verification. These are review findings, not claims that an exploit has been demonstrated.
 
 ## Release gate
 
