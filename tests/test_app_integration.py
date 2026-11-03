@@ -995,7 +995,15 @@ class ChatRouteIntegrationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
         failed_attempt.assert_called_once_with()
-        get_db.assert_not_called()
+        # The current PIN epoch is read before PIN verification so a PIN
+        # change racing this request cannot authorize a stale recovery.
+        get_db.assert_called_once_with()
+        db_calls = get_db.return_value.execute.call_args_list
+        self.assertEqual(len(db_calls), 1)
+        self.assertIn(
+            "SELECT auth_epoch FROM jarvis_security WHERE id = 1",
+            db_calls[0].args[0],
+        )
 
     def test_owner_recovery_fails_closed_when_session_or_pin_epoch_changed(self):
         client = csrf_test_client(jarvis_app.app)
