@@ -48,6 +48,35 @@ android {
             parsedJarvisBaseUrl.rawUserInfo == null
     ) { "jarvisBaseUrl must be a valid HTTPS origin or an approved local HTTP origin." }
 
+    // Release signing is opt-in and must be supplied through the build environment.
+    // No keystore or signing password is stored in this repository.
+    val releaseStoreFile = providers.environmentVariable("JARVIS_RELEASE_STORE_FILE").orNull
+    val releaseStorePassword = providers.environmentVariable("JARVIS_RELEASE_STORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.environmentVariable("JARVIS_RELEASE_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.environmentVariable("JARVIS_RELEASE_KEY_PASSWORD").orNull
+    val releaseSigningValues = listOf(
+        releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+    )
+    val releaseSigningConfigured = releaseSigningValues.all { !it.isNullOrBlank() }
+    val releaseSigningPartiallyConfigured = releaseSigningValues.any { !it.isNullOrBlank() }
+
+    if (releaseSigningPartiallyConfigured && !releaseSigningConfigured) {
+        throw GradleException(
+            "Incomplete JARVIS release signing configuration. Supply all four JARVIS_RELEASE_* environment variables."
+        )
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseStoreFile))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
+        }
+    }
+
     defaultConfig {
         buildConfigField("String", "JARVIS_BASE_URL", "\"$jarvisBaseUrl\"")
         buildConfigField("boolean", "JARVIS_ANDROID_REMOTE_EXECUTION", androidRemoteExecution.toString())
@@ -56,6 +85,17 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+    }
+
+    buildTypes {
+        getByName("release") {
+            // Never fall back to debug signing for a release build.
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                signingConfig = null
+            }
+        }
     }
 
     buildFeatures {
