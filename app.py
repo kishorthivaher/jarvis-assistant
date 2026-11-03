@@ -2667,7 +2667,13 @@ def recover_owner_device(device_id):
     data = request_json_object()
     pin = str(data.get("pin", "")).strip()
     if not re.fullmatch(r"[0-9]{6}", pin):
-        record_failed_login()
+        try:
+            record_failed_login()
+        except Exception:
+            return jsonify({
+                "success": False,
+                "error": "Owner recovery is temporarily unavailable."
+            }), 503
         log_audit("owner_device_recovery", target=device_id, status="blocked",
                   details={"reason": "invalid_pin_format"})
         return jsonify({"success": False, "error": "Enter your 6-digit PIN."}), 400
