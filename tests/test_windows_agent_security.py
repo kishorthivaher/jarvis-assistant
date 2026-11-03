@@ -64,6 +64,20 @@ class WindowsAgentSecurityTests(unittest.TestCase):
 
         jarvis_agent.require_success_response(SuccessResponse())
 
+    def test_reconnect_backoff_is_bounded(self):
+        delay = jarvis_agent.HEARTBEAT_SECONDS
+        observed = []
+        for _ in range(5):
+            delay = jarvis_agent.next_reconnect_delay(delay)
+            observed.append(delay)
+        self.assertEqual(observed, [120, 240, 300, 300, 300])
+
+    def test_reconnect_backoff_rejects_invalid_values(self):
+        for value in (0, -1, 59, True, 60.0, "60"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    jarvis_agent.next_reconnect_delay(value)
+
     def test_remote_execution_is_opt_in(self):
         for value in ("", "0", "false", "no", "off", "unexpected"):
             with self.subTest(value=value):
