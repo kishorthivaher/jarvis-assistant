@@ -1,6 +1,8 @@
 """Security-focused unit tests for the Windows background agent."""
 
 import os
+import sys
+import types
 import unittest
 from unittest.mock import patch
 
@@ -77,6 +79,31 @@ class WindowsAgentSecurityTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     jarvis_agent.next_reconnect_delay(value)
+
+    def test_refuses_pairing_when_keyring_is_missing(self):
+        with patch("agents.windows.jarvis_agent.sys.platform", "win32"):
+            with patch.dict(sys.modules, {"keyring": None}):
+                with self.assertRaisesRegex(RuntimeError, "Install the Windows agent requirements"):
+                    jarvis_agent.require_windows_credential_store()
+
+    def test_refuses_non_windows_credential_backend(self):
+        backend = type(
+            "UnsafeBackend",
+            (),
+            {"__module__": "keyring.backends.fail"},
+        )()
+        fake_keyring = types.SimpleNamespace(get_keyring=lambda: backend)
+        with patch("agents.windows.jarvis_agent.sys.platform", "win32"):
+            with patch.dict(sys.modules, {"keyring": fake_keyring}):
+                with self.assertRaisesRegex(RuntimeError, "Refusing to store"):
+                    jarvis_agent.require_windows_credential_store()
+
+    def test_refuses_windows_agent_on_non_windows_platform(self):
+        fake_keyring = types.SimpleNamespace(get_keyring=lambda: object())
+        with patch("agents.windows.jarvis_agent.sys.platform", "linux"):
+            with patch.dict(sys.modules, {"keyring": fake_keyring}):
+                with self.assertRaisesRegex(RuntimeError, "must run on Windows"):
+                    jarvis_agent.require_windows_credential_store()
 
     def test_remote_execution_is_opt_in(self):
         for value in ("", "0", "false", "no", "off", "unexpected"):
