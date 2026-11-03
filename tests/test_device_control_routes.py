@@ -1198,5 +1198,60 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.db_calls, [])
 
+
+    def test_rotation_begin_rejects_malformed_nonce_before_database_access(self):
+        response = self.client.post(
+            "/api/device-agent/credential/rotation/begin",
+            headers={"Authorization": "Bearer " + ("o" * 48)},
+            json={"rotation_nonce": "weak"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.db_calls, [])
+
+    def test_old_token_cannot_replay_rotation_after_promotion(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/credential/rotation/begin",
+            headers={"Authorization": "Bearer " + ("o" * 48)},
+            json={"rotation_nonce": "A" * 43},
+        )
+        self.assertEqual(response.status_code, 401)
+        candidate_query = next(
+            sql for sql, _ in self.db_calls
+            if "SELECT device_id FROM jarvis_devices" in sql
+        )
+        self.assertIn("token_hash = ?", candidate_query)
+        self.assertIn("revoked_at IS NULL", candidate_query)
+        self.assertIn("credential_expires_at > ?", candidate_query)
+
+    def test_rotation_confirm_rejects_unknown_replacement_token(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            result.fetchone.return_value = None
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-agent/credential/rotation/confirm",
+            headers={"Authorization": "Bearer " + ("x" * 48)},
+            json={},
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(response.get_json()["success"])
+        self.assertTrue(any(
+            "pending_rotation_token_hash" in sql for sql, _ in self.db_calls
+        ))
+        self.assertTrue(any(
+            "SELECT device_id, credential_expires_at FROM jarvis_devices" in sql
+            for sql, _ in self.db_calls
+        ))
+
 if __name__ == "__main__":
     unittest.main()
