@@ -1,0 +1,61 @@
+"""Security-focused unit tests for the Windows background agent."""
+
+import os
+import unittest
+from unittest.mock import patch
+
+from agents.windows import jarvis_agent
+
+
+class WindowsAgentSecurityTests(unittest.TestCase):
+    def test_requires_configured_server_url(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Set JARVIS_BASE_URL"):
+                jarvis_agent.base_url_from_environment()
+
+    def test_requires_https_for_non_local_server(self):
+        with patch.dict(os.environ, {"JARVIS_BASE_URL": "http://jarvis.example.com"}):
+            with self.assertRaisesRegex(RuntimeError, "must use HTTPS"):
+                jarvis_agent.base_url_from_environment()
+
+    def test_allows_https_and_removes_trailing_slash(self):
+        with patch.dict(os.environ, {"JARVIS_BASE_URL": "https://jarvis.example.com/"}):
+            self.assertEqual(
+                jarvis_agent.base_url_from_environment(),
+                "https://jarvis.example.com",
+            )
+
+    def test_allows_http_only_for_loopback(self):
+        with patch.dict(os.environ, {"JARVIS_BASE_URL": "http://127.0.0.1:5000/"}):
+            self.assertEqual(
+                jarvis_agent.base_url_from_environment(),
+                "http://127.0.0.1:5000",
+            )
+
+    def test_rejects_url_credentials_query_and_fragment(self):
+        invalid_urls = (
+            "https://user:password@jarvis.example.com",
+            "https://jarvis.example.com?token=secret",
+            "https://jarvis.example.com#fragment",
+        )
+        for url in invalid_urls:
+            with self.subTest(url=url):
+                with patch.dict(os.environ, {"JARVIS_BASE_URL": url}):
+                    with self.assertRaisesRegex(RuntimeError, "invalid"):
+                        jarvis_agent.base_url_from_environment()
+
+    def test_remote_execution_is_opt_in(self):
+        for value in ("", "0", "false", "no", "off", "unexpected"):
+            with self.subTest(value=value):
+                with patch.dict(os.environ, {"JARVIS_ENABLE_REMOTE_EXECUTION": value}):
+                    self.assertFalse(jarvis_agent.remote_execution_opted_in())
+
+    def test_remote_execution_accepts_explicit_true_values(self):
+        for value in ("1", "true", "yes", "on"):
+            with self.subTest(value=value):
+                with patch.dict(os.environ, {"JARVIS_ENABLE_REMOTE_EXECUTION": value}):
+                    self.assertTrue(jarvis_agent.remote_execution_opted_in())
+
+
+if __name__ == "__main__":
+    unittest.main()
