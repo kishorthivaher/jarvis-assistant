@@ -144,7 +144,7 @@ class WindowsAgentCommandTests(unittest.TestCase):
         session.headers = {"Authorization": "Bearer old-token"}
         token, expiry = jarvis_agent.rotate_device_credential(
             session, "https://jarvis.example", keyring, "service",
-            "device-1", 1000000, now=1000
+            "device-1", 3_000_000, now=1000
         )
         self.assertEqual(token, "old-token")
         self.assertEqual(expiry, 1000000)
