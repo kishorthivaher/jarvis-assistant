@@ -140,6 +140,10 @@
         },
         body: JSON.stringify({message: command})
       });
+      if (response.status === 401 || response.redirected) {
+        window.location.assign('/login');
+        return;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.reply || data.error || 'Request failed');
 
