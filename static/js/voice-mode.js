@@ -131,9 +131,13 @@
     setStatus('PROCESSING', 'JARVIS is preparing your response…', 'PROCESSING YOUR REQUEST');
 
     try {
+      const csrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
       const response = await fetch('/chat', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-JARVIS-CSRF': csrfToken
+        },
         body: JSON.stringify({message: command})
       });
       const data = await response.json();
