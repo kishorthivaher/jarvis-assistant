@@ -110,11 +110,20 @@ def issue_owner_challenge(
         INSERT INTO jarvis_owner_challenges (
             challenge_id, owner_id, owner_device_id, action, target_id,
             payload_hash, expires_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        )
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (
+            SELECT 1 FROM jarvis_devices
+            WHERE owner_id = ? AND device_id = ?
+              AND platform = 'android' AND session_type = 'owner'
+              AND is_owner_device = 1 AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+        )
         """,
         (
             challenge_id, owner_id, owner_device_id, action, target_id,
             payload_hash, expires_at, issued_at,
+            owner_id, owner_device_id, issued_at,
         ),
     )
     return IssuedOwnerChallenge(challenge_id, payload, expires_at)
@@ -152,11 +161,19 @@ def consume_owner_challenge(
           AND payload_hash = ?
           AND created_at <= ?
           AND expires_at > ?
+          AND EXISTS (
+              SELECT 1 FROM jarvis_devices
+              WHERE owner_id = jarvis_owner_challenges.owner_id
+                AND device_id = jarvis_owner_challenges.owner_device_id
+                AND platform = 'android' AND session_type = 'owner'
+                AND is_owner_device = 1 AND revoked_at IS NULL
+                AND (session_expires_at IS NULL OR session_expires_at > ?)
+          )
         RETURNING challenge_id
         """,
         (
             challenge_id, owner_id, owner_device_id, action,
-            target_id, payload_hash, current, current,
+            target_id, payload_hash, current, current, current,
         ),
     ).fetchone()
     return row is not None
