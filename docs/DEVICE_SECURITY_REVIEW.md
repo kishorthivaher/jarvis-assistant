@@ -6,7 +6,7 @@ Scope: owner-approved pairing, device sessions and authorization, bearer-token l
 
 ## Review status
 
-This is a source-code review, not a penetration test. Runtime tests, CI verification, and physical Windows-device testing remain required. No production deployment or main-branch change is authorized by this document.
+This is a source-code review, not a penetration test. Runtime route tests and CI verification are now passing for the current development commit; physical Windows-device testing remains required. No production deployment or main-branch change is authorized by this document.
 
 | Area | Source evidence | Status | Follow-up |
 |---|---|---|---|
@@ -15,7 +15,7 @@ This is a source-code review, not a penetration test. Runtime tests, CI verifica
 | Token expiry | `jarvis_devices.session_expires_at` is checked, but permanent and owner sessions may have no expiry | Gap | Add a separate credential expiry/rotation lifecycle without silently changing existing sessions. |
 | Pairing replay | Pairing challenge is deleted atomically on successful claim; claim rate-limited | Implemented in source; concurrency test pending | Verify simultaneous claims cannot reuse a code and only one device wins a session slot. |
 | Command replay | Command expiry, single transition to claimed, lease expiry is terminal, ack requires claimed state | Implemented in source; concurrency test pending | Verify duplicate claim/ack, stale lease and duplicate command IDs are rejected. |
-| CSRF | Session-bound random token checked with constant-time comparison on POST/PUT/PATCH/DELETE; strict same-origin Origin and Fetch-Metadata checks retained; bearer-only device-agent routes exempt | Implemented in source; unit tests added; integration/runtime verification pending | Exercise missing, mismatched and valid tokens across login, PIN recovery, chat, voice, automation, memory, email and device mutations; verify Android WebView Origin behavior.
+| CSRF | Session-bound random token checked with constant-time comparison on POST/PUT/PATCH/DELETE; strict same-origin Origin and Fetch-Metadata checks retained; bearer-only device-agent routes exempt | Implemented; unit and Flask integration tests PASS in CI | Continue physical Android WebView Origin validation; retain negative tests for missing/mismatched tokens and cross-origin requests.
 | Unauthorized device blocking | Bearer token is HMAC-hashed; lookup requires active, unrevoked, unexpired device | Implemented in source; runtime test pending | Verify malformed, unknown, revoked and expired tokens all fail closed. |
 | Background connection | Windows agent requires HTTPS except localhost, stores token in Windows Credential Manager, disables redirects, uses bounded reconnect backoff | Source and unit-test coverage added; tests not yet executed in the repository environment; physical test pending | Verify TLS failure, redirect rejection, 401 stop/re-pair behavior, credential-store failure and reconnect recovery. |
 
@@ -93,7 +93,14 @@ The development branch now creates a random 256-bit session-bound CSRF token and
 
 The middleware exempts only `/api/device-agent/` routes because those endpoints authenticate with device bearer credentials rather than the browser cookie session. Device dashboard routes remain protected by both the CSRF token and their existing route-level same-origin checks.
 
-The login page receives an anonymous-session token; successful PIN login rotates it after clearing the anonymous session. Successful PIN reset clears the session and the frontend reloads `/login` to obtain a fresh token. First-party dashboard, device, voice, and login scripts now attach the token. Unit tests in `tests/test_csrf.py` cover matching, mismatched, missing, empty, non-string, and non-ASCII token values. All five test methods passed in an isolated Python harness using the same validator logic; the repository test file, full integration suite, CI, and Android WebView Origin behavior remain unverified.
+The login page receives an anonymous-session token; successful PIN login rotates it after clearing the anonymous session. Successful PIN reset clears the session and the frontend reloads `/login` to obtain a fresh token. First-party dashboard, device, voice, and login scripts now attach the token. Unit tests in `tests/test_csrf.py` cover matching, mismatched, missing, empty, non-string, and non-ASCII token values, plus unsafe-method scope, bearer-agent exemption, and same-origin validation. Flask route tests verify that missing or mismatched tokens are rejected and valid same-origin login requests reach normal authentication validation. The full module suite, Chromium browser tests, dependency audit, and isolated Turso integration tests passed in GitHub Actions; physical Android WebView Origin behavior remains unverified.
+
+## Latest CI verification
+
+On development commit `210bd00362f25d014441cde3a31fcee45f9bf353`:
+- JARVIS Module Tests: PASS, including frontend syntax/smoke tests, Chromium browser tests, Python module tests, dependency audit, and isolated Turso integration tests.
+- JARVIS Android CI: PASS, including Android unit tests and debug APK build/upload.
+- These are automated CI results only. Physical Android and Windows device testing has not been completed. No main-branch merge or live Render deployment was performed.
 
 ## Current review conclusion
 
