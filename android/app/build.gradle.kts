@@ -13,7 +13,7 @@ android {
         .get()
         .toBooleanStrict()
     val jarvisBaseUrl = providers.gradleProperty("jarvisBaseUrl")
-        .orElse("http://10.0.2.2:5000")
+        .orElse("https://jarvis-assistant-f5tw.onrender.com")
         .get()
         .trimEnd('/')
     require(
