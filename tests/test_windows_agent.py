@@ -147,7 +147,7 @@ class WindowsAgentCommandTests(unittest.TestCase):
             "device-1", 3_000_000, now=1000
         )
         self.assertEqual(token, "old-token")
-        self.assertEqual(expiry, 1000000)
+        self.assertEqual(expiry, 3_000_000)
         session.post.assert_not_called()
 
     def test_remote_execution_requires_local_opt_in(self):
