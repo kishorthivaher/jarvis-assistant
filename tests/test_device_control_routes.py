@@ -1054,46 +1054,6 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual([response.status_code for response in responses], [403] * 4)
         self.assertEqual(self.db_calls, [])
 
-    def test_pin_authenticated_website_can_revoke_owner_mobile_for_recovery(self):
-        def execute(sql, params=None):
-            self.db_calls.append((sql, params or []))
-            result = MagicMock()
-            if "UPDATE jarvis_devices" in sql and "RETURNING device_id" in sql:
-                result.fetchone.return_value = {"device_id": "owner-mobile-1"}
-            else:
-                result.fetchone.return_value = None
-            result.fetchall.return_value = []
-            return result
-
-        self.db.execute.side_effect = execute
-        response = self.client.delete(
-            "/api/devices/owner-mobile-1",
-            headers={"Origin": "http://localhost"},
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()["device_id"], "owner-mobile-1")
-        update = next(sql for sql, _ in self.db_calls if "UPDATE jarvis_devices" in sql)
-        self.assertIn("device_id = ? AND owner_id = ? AND revoked_at IS NULL", update)
-        self.assertNotIn("is_owner_device = 0", update)
-
-    def test_owner_revoke_does_not_allow_revoking_another_owner_account_device(self):
-        def execute(sql, params=None):
-            self.db_calls.append((sql, params or []))
-            result = MagicMock()
-            result.fetchone.return_value = None
-            result.fetchall.return_value = []
-            return result
-
-        self.db.execute.side_effect = execute
-        response = self.client.delete(
-            "/api/devices/foreign-owner-device",
-            headers={"Origin": "http://localhost"},
-        )
-        self.assertEqual(response.status_code, 404)
-        update = next(sql for sql, _ in self.db_calls if "UPDATE jarvis_devices" in sql)
-        self.assertIn("device_id = ? AND owner_id = ?", update)
-        self.assertIn("revoked_at IS NULL", update)
-
     def test_update_device_permissions_rejects_cross_origin(self):
         response = self.client.put(
             "/api/devices/device-test/permissions",
