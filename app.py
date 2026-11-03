@@ -983,6 +983,7 @@ LOGIN_PAGE = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="jarvis-csrf-token" content="{{ csrf_token }}">
 <title>JARVIS Secure Login</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 <script src="{{ url_for('static', filename='js/login.js') }}" defer></script>
