@@ -75,11 +75,14 @@ class JarvisVoiceCommandParserTest {
     }
 
     @Test
-    fun rejectsSmsWithTrailingUnrelatedText() {
-        assertNull(
-            JarvisVoiceCommandParser.parse(
-                "send message to 9876543210 saying hello and then do something else"
-            )
+    fun preservesCompleteSmsBodyThroughEndOfCommand() {
+        val action = JarvisVoiceCommandParser.parse(
+            "send message to 9876543210 saying hello and then do something else"
+        )
+        assertTrue(action is PendingAction.Sms)
+        assertEquals(
+            "hello and then do something else",
+            (action as PendingAction.Sms).body
         )
     }
 
