@@ -60,6 +60,38 @@ jobs:
             -PjarvisBaseUrl="${{ inputs.jarvis_base_url || 'https://jarvis-assistant-f5tw.onrender.com' }}" \
             :app:testDebugUnitTest :app:assembleDebug
 
+      - name: Verify release signing fails closed without secrets
+        working-directory: android
+        shell: bash
+        run: |
+          set +e
+          OUTPUT="$(gradle --no-daemon :app:assembleRelease 2>&1)"
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "Release build unexpectedly succeeded without signing credentials."
+            exit 1
+          fi
+          grep -F "Release builds are disabled until all JARVIS_RELEASE_* signing environment variables are configured." <<< "$OUTPUT"
+
+      - name: Verify partial release signing configuration is rejected
+        working-directory: android
+        shell: bash
+        env:
+          JARVIS_RELEASE_STORE_FILE: /tmp/not-a-real-keystore.jks
+        run: |
+          set +e
+          OUTPUT="$(gradle --no-daemon :app:tasks 2>&1)"
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "Partial release signing configuration was unexpectedly accepted."
+            exit 1
+          fi
+          grep -F "Incomplete JARVIS release signing configuration." <<< "$OUTPUT"
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
