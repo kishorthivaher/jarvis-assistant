@@ -2,6 +2,7 @@
   'use strict';
   const byId = id => document.getElementById(id);
   const list = byId('deviceList'), status = byId('deviceStatus');
+  const sessionList = byId('authenticatedSessionList');
   const pairButton = byId('createDevicePairing'), refreshButton = byId('refreshDevices');
   const pairingPanel = byId('devicePairingPanel'), pairingCode = byId('devicePairingCode');
   const pairingExpiry = byId('devicePairingExpiry');
@@ -34,6 +35,141 @@
     if (!response.ok || body.success === false) throw new Error(body.error || 'Device request failed.');
     return body;
   }
+  function renderAuthenticatedSessions(sessions) {
+    if (!sessionList) return;
+    sessionList.replaceChildren();
+    if (!Array.isArray(sessions) || !sessions.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No active login sessions found.';
+      sessionList.appendChild(empty);
+      return;
+    }
+    sessions.forEach(item => {
+      const card = document.createElement('article');
+      card.className = 'device-item';
+      const main = document.createElement('div');
+      main.className = 'device-copy';
+      const title = document.createElement('strong');
+      title.className = 'device-title';
+      title.textContent = item.device_name || 'Unknown device';
+      const meta = document.createElement('div');
+      meta.className = 'device-meta';
+      meta.textContent = String(item.platform || 'unknown').toUpperCase() +
+        ' · Login ' + formatDate(item.login_at) +
+        ' · Last active ' + formatDate(item.last_active_at);
+      main.append(title, meta);
+      const actions = document.createElement('div');
+      actions.className = 'device-actions';
+      const role = document.createElement('span');
+      role.className = 'device-state ' + (item.is_admin ? 'online' : 'offline');
+      role.textContent = item.is_admin ? 'ADMIN DEVICE' : 'NORMAL';
+      actions.appendChild(role);
+      if (item.is_current) {
+        const current = document.createElement('span');
+        current.className = 'device-state online';
+        current.textContent = 'THIS DEVICE';
+        actions.appendChild(current);
+        if (item.is_admin) {
+          const transfer = document.createElement('section');
+          transfer.className = 'device-permissions';
+          const heading = document.createElement('strong');
+          heading.textContent = 'Admin transfer';
+          const select = document.createElement('select');
+          select.setAttribute('aria-label', 'New Admin device');
+          const first = document.createElement('option');
+          first.value = '';
+          first.textContent = 'Select active device';
+          select.appendChild(first);
+          sessions.filter(candidate => candidate.session_ref !== item.session_ref).forEach(candidate => {
+            const option = document.createElement('option');
+            option.value = candidate.session_ref;
+            option.textContent = (candidate.device_name || 'JARVIS device') + ' · ' + (candidate.platform || 'unknown');
+            select.appendChild(option);
+          });
+          const send = document.createElement('button');
+          send.type = 'button';
+          send.className = 'device-permissions-toggle';
+          send.textContent = 'Send email code';
+          const code = document.createElement('input');
+          code.type = 'text';
+          code.inputMode = 'numeric';
+          code.autocomplete = 'one-time-code';
+          code.maxLength = 6;
+          code.placeholder = '6-digit code';
+          code.hidden = true;
+          const confirm = document.createElement('button');
+          confirm.type = 'button';
+          confirm.className = 'device-revoke';
+          confirm.textContent = 'Confirm Admin transfer';
+          confirm.hidden = true;
+          send.addEventListener('click', async () => {
+            if (!select.value) {
+              setStatus('Select an active device first.', true);
+              return;
+            }
+            send.disabled = true;
+            try {
+              await api('/api/device-management/admin-transfer/request', {
+                method: 'POST',
+                body: JSON.stringify({target_session_ref: select.value})
+              });
+              code.hidden = false;
+              confirm.hidden = false;
+              code.focus();
+              setStatus('Verification code sent to the registered recovery email.');
+            } catch (error) {
+              setStatus(error.message, true);
+              send.disabled = false;
+            }
+          });
+          confirm.addEventListener('click', async () => {
+            if (!/^[0-9]{6}$/.test(code.value.trim())) {
+              setStatus('Enter the six-digit email code.', true);
+              return;
+            }
+            confirm.disabled = true;
+            try {
+              await api('/api/device-management/admin-transfer/verify', {
+                method: 'POST',
+                body: JSON.stringify({otp: code.value.trim()})
+              });
+              setStatus('Admin role transferred. Refreshing devices.');
+              await loadDevices();
+            } catch (error) {
+              setStatus(error.message, true);
+              confirm.disabled = false;
+            }
+          });
+          transfer.append(heading, select, send, code, confirm);
+          card.appendChild(transfer);
+        }
+      } else {
+        const revoke = document.createElement('button');
+        revoke.type = 'button';
+        revoke.className = 'device-revoke';
+        revoke.textContent = item.is_admin ? 'Admin protected' : 'Revoke login';
+        revoke.disabled = Boolean(item.is_admin);
+        revoke.title = item.is_admin ? 'Transfer Admin before revoking this device.' : 'Invalidate this login session.';
+        revoke.addEventListener('click', async () => {
+          if (!window.confirm('Sign out ' + (item.device_name || 'this device') + ' from JARVIS?')) return;
+          revoke.disabled = true;
+          try {
+            await api('/api/device-management/sessions/' + encodeURIComponent(item.session_ref), {method: 'DELETE'});
+            setStatus('Device session revoked.');
+            await loadDevices();
+          } catch (error) {
+            setStatus(error.message, true);
+            revoke.disabled = false;
+          }
+        });
+        actions.appendChild(revoke);
+      }
+      card.append(main, actions);
+      sessionList.appendChild(card);
+    });
+  }
+
   function renderDevices(devices) {
     list.replaceChildren();
     if (!Array.isArray(devices) || devices.length === 0) {
@@ -309,9 +445,13 @@
   async function loadDevices() {
     refreshButton.disabled = true;
     try {
-      const result = await api('/api/devices');
+      const [result, sessionResult] = await Promise.all([
+        api('/api/devices'),
+        api('/api/device-management/sessions')
+      ]);
       renderDevices(result.devices);
-      setStatus((result.devices || []).length + ' paired device(s).');
+      renderAuthenticatedSessions(sessionResult.sessions);
+      setStatus((sessionResult.sessions || []).length + ' active login session(s) · ' + (result.devices || []).length + ' paired agent(s).');
     } catch (error) {
       setStatus(error.message, true); list.replaceChildren();
       const empty = document.createElement('div'); empty.className = 'empty-state';

@@ -334,6 +334,33 @@ def init_db():
         )
     """)
 
+    # Session inventory and single-admin ownership. Token hashes only; never persist raw tokens.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_session_metadata (
+            token_hash TEXT PRIMARY KEY,
+            device_name TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            user_agent TEXT,
+            last_active_at INTEGER NOT NULL,
+            FOREIGN KEY (token_hash) REFERENCES jarvis_sessions(token_hash)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_session_admin (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            token_hash TEXT NOT NULL,
+            assigned_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_admin_transfer_otp (
+            id INTEGER PRIMARY KEY CHECK (id = 1), code_hash TEXT NOT NULL,
+            target_token_hash TEXT NOT NULL, requester_token_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+            last_sent_at INTEGER NOT NULL
+        )
+    """)
+
     # Old sessions receive epoch 1 and are invalidated after the next PIN change.
     try:
         conn.execute("""
@@ -789,7 +816,18 @@ def is_server_session_valid(token):
             """,
             [token_hash, unix_time()],
         ).fetchone()
-        return row is not None
+        if row is not None:
+            # Throttle activity writes to at most once per minute per session.
+            get_db().execute(
+                """
+                UPDATE jarvis_session_metadata
+                SET last_active_at = ?
+                WHERE token_hash = ? AND last_active_at <= ?
+                """,
+                [unix_time(), token_hash, unix_time() - 60],
+            )
+            return True
+        return False
     except Exception as error:
         # Fail closed: a DB outage must never turn a signed cookie into
         # an authenticated session without server-side confirmation.
@@ -1019,7 +1057,41 @@ def auth_login():
             session["jarvis_authenticated"] = True
             session["jarvis_session_id"] = session_id
             session["jarvis_server_token"] = server_token
-            log_audit("login", status="success", details={"method": "pin"})
+            token_hash = _session_token_hash(server_token)
+            user_agent = request.headers.get("User-Agent", "")[:500]
+            ua_lower = user_agent.lower()
+            if "android" in ua_lower:
+                platform, device_name = "android", "Android device"
+            elif any(marker in ua_lower for marker in ("windows", "macintosh", "linux")):
+                platform, device_name = "desktop", "Desktop browser"
+            elif "iphone" in ua_lower or "ipad" in ua_lower:
+                platform, device_name = "ios", "Apple mobile device"
+            else:
+                platform, device_name = "web", "Web browser"
+            get_db().execute(
+                """
+                INSERT INTO jarvis_session_metadata (
+                    token_hash, device_name, platform, user_agent, last_active_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(token_hash) DO UPDATE SET
+                    device_name = excluded.device_name,
+                    platform = excluded.platform,
+                    user_agent = excluded.user_agent,
+                    last_active_at = excluded.last_active_at
+                """,
+                [token_hash, device_name, platform, user_agent, unix_time()],
+            )
+            # First successful login becomes the initial Admin Device. A later login
+            # can never silently replace the existing administrator.
+            get_db().execute(
+                """
+                INSERT INTO jarvis_session_admin (id, token_hash, assigned_at)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                [token_hash, unix_time()],
+            )
+            log_audit("login", status="success", details={"method": "pin", "platform": platform})
             return jsonify({"success": True, "message": "Login successful."})
 
         record_failed_login()
@@ -2620,6 +2692,178 @@ def claim_device_pairing():
         # Fail closed. Never return a token if persistence did not complete.
         print("JARVIS device claim error:", type(error).__name__)
         return jsonify({"success": False, "error": "Device pairing could not be completed."}), 503
+
+
+@app.route("/api/device-management/sessions", methods=["GET"])
+@login_required
+def list_authenticated_sessions():
+    """List every active PIN-authenticated web/app session, not only paired agents."""
+    now = unix_time()
+    current_token_hash = _session_token_hash(session.get("jarvis_server_token"))
+    rows = get_db().execute(
+        """
+        SELECT s.token_hash, s.created_at, s.expires_at,
+               COALESCE(m.device_name, 'Existing device') AS device_name,
+               COALESCE(m.platform, 'unknown') AS platform,
+               COALESCE(m.last_active_at, s.created_at) AS last_active_at,
+               CASE WHEN a.token_hash = s.token_hash THEN 1 ELSE 0 END AS is_admin,
+               CASE WHEN s.token_hash = ? THEN 1 ELSE 0 END AS is_current
+        FROM jarvis_sessions AS s
+        LEFT JOIN jarvis_session_metadata AS m ON m.token_hash = s.token_hash
+        LEFT JOIN jarvis_session_admin AS a ON a.id = 1
+        JOIN jarvis_security AS security
+          ON security.id = 1 AND security.auth_epoch = s.auth_epoch
+        WHERE s.revoked_at IS NULL AND s.expires_at > ?
+        ORDER BY is_admin DESC, s.created_at DESC
+        """,
+        [current_token_hash, now],
+    ).fetchall()
+    sessions = []
+    for row in rows:
+        sessions.append({
+            "session_ref": row["token_hash"],
+            "device_name": row["device_name"],
+            "platform": row["platform"],
+            "login_at": row["created_at"],
+            "last_active_at": row["last_active_at"],
+            "expires_at": row["expires_at"],
+            "is_admin": bool(row["is_admin"]),
+            "is_current": bool(row["is_current"]),
+            "status": "current" if row["is_current"] else "active",
+        })
+    return jsonify({"success": True, "sessions": sessions})
+
+
+@app.route("/api/device-management/sessions/<session_ref>", methods=["DELETE"])
+@login_required
+def revoke_authenticated_session(session_ref):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    if not re.fullmatch(r"[a-f0-9]{64}", session_ref):
+        return jsonify({"success": False, "error": "Invalid session reference."}), 400
+    current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    if hmac.compare_digest(current_hash, session_ref):
+        return jsonify({"success": False, "error": "This device cannot revoke its own active session here."}), 403
+    now = unix_time()
+    # Admin sessions are protected from remote revocation. Transfer Admin first.
+    result = get_db().execute(
+        """
+        UPDATE jarvis_sessions
+        SET revoked_at = ?
+        WHERE token_hash = ?
+          AND revoked_at IS NULL
+          AND expires_at > ?
+          AND NOT EXISTS (
+              SELECT 1 FROM jarvis_session_admin
+              WHERE id = 1 AND token_hash = jarvis_sessions.token_hash
+          )
+        RETURNING token_hash
+        """,
+        [now, session_ref, now],
+    ).fetchone()
+    if not result:
+        protected = get_db().execute(
+            "SELECT 1 FROM jarvis_session_admin WHERE id = 1 AND token_hash = ?",
+            [session_ref],
+        ).fetchone()
+        if protected:
+            log_audit("session_revoke_blocked", target=session_ref[:16], status="blocked", details={"reason": "admin_device_protected"})
+            return jsonify({"success": False, "error": "Admin Device is protected. Transfer Admin before revoking it."}), 403
+        return jsonify({"success": False, "error": "Session not found or already inactive."}), 404
+    get_db().execute("DELETE FROM jarvis_session_metadata WHERE token_hash = ?", [session_ref])
+    log_audit("session_revoked", target=session_ref[:16], status="success")
+    return jsonify({"success": True, "session_ref": session_ref})
+
+
+@app.route("/api/device-management/admin-transfer/request", methods=["POST"])
+@login_required
+def request_admin_transfer():
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    admin = get_db().execute("SELECT token_hash FROM jarvis_session_admin WHERE id = 1").fetchone()
+    if not admin or not hmac.compare_digest(admin["token_hash"], current_hash):
+        return jsonify({"success": False, "error": "Only the current Admin Device can transfer Admin access."}), 403
+    target_hash = str(request_json_object().get("target_session_ref", "")).strip().lower()
+    if not re.fullmatch(r"[a-f0-9]{64}", target_hash) or hmac.compare_digest(target_hash, current_hash):
+        return jsonify({"success": False, "error": "Choose another active device."}), 400
+    target = get_db().execute(
+        """SELECT COALESCE(m.device_name, 'JARVIS device') AS device_name
+           FROM jarvis_sessions s LEFT JOIN jarvis_session_metadata m ON m.token_hash=s.token_hash
+           JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+           WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?""",
+        [target_hash, unix_time()],
+    ).fetchone()
+    if not target:
+        return jsonify({"success": False, "error": "Selected device is no longer active."}), 404
+    now = unix_time()
+    previous = get_db().execute("SELECT last_sent_at FROM jarvis_admin_transfer_otp WHERE id=1").fetchone()
+    if previous and int(previous["last_sent_at"]) > now - OTP_RESEND_SECONDS:
+        return jsonify({"success": False, "error": "Please wait before requesting another code."}), 429
+    code = f"{secrets.randbelow(1000000):06d}"
+    digest = _device_secret_hash("admin-transfer-otp", code)
+    get_db().execute(
+        """INSERT INTO jarvis_admin_transfer_otp
+           (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
+           VALUES (1,?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET
+           code_hash=excluded.code_hash,target_token_hash=excluded.target_token_hash,
+           requester_token_hash=excluded.requester_token_hash,expires_at=excluded.expires_at,
+           attempts=0,last_sent_at=excluded.last_sent_at""",
+        [digest,target_hash,current_hash,now+OTP_EXPIRY_SECONDS,now],
+    )
+    try:
+        if not all((BREVO_API_KEY,BREVO_SENDER_EMAIL,BREVO_SENDER_NAME,JARVIS_RECOVERY_EMAIL)):
+            raise RuntimeError("Email service is not configured.")
+        response=requests.post(BREVO_API_URL,headers={"accept":"application/json","api-key":BREVO_API_KEY,"content-type":"application/json"},json={
+            "sender":{"name":BREVO_SENDER_NAME,"email":BREVO_SENDER_EMAIL},
+            "to":[{"email":JARVIS_RECOVERY_EMAIL}],
+            "subject":"JARVIS Admin Device transfer verification",
+            "textContent":"Transfer Admin access to "+str(target["device_name"])[:100]+". Verification code: "+code+". Expires in 5 minutes; single use."
+        },timeout=20)
+        response.raise_for_status()
+    except Exception as error:
+        print("JARVIS Admin transfer email error:",type(error).__name__)
+        get_db().execute("DELETE FROM jarvis_admin_transfer_otp WHERE id=1 AND code_hash=?",[digest])
+        log_audit("admin_transfer_otp",status="failed",details={"reason":"email_delivery_failed"})
+        return jsonify({"success":False,"error":"Verification email could not be sent. Check email configuration."}),503
+    log_audit("admin_transfer_otp",target=target_hash[:16],status="success")
+    return jsonify({"success":True,"expires_in_seconds":OTP_EXPIRY_SECONDS})
+
+
+@app.route("/api/device-management/admin-transfer/verify", methods=["POST"])
+@login_required
+def verify_admin_transfer():
+    if not _same_origin_device_request():
+        return jsonify({"success":False,"error":"Cross-origin request blocked."}),403
+    current_hash=_session_token_hash(session.get("jarvis_server_token"))
+    admin=get_db().execute("SELECT token_hash FROM jarvis_session_admin WHERE id=1").fetchone()
+    if not admin or not hmac.compare_digest(admin["token_hash"],current_hash):
+        return jsonify({"success":False,"error":"Only the current Admin Device can complete transfer."}),403
+    code=str(request_json_object().get("otp","")).strip()
+    if not re.fullmatch(r"[0-9]{6}",code):
+        return jsonify({"success":False,"error":"Enter the 6-digit code."}),400
+    now=unix_time()
+    otp=get_db().execute("SELECT * FROM jarvis_admin_transfer_otp WHERE id=1 AND expires_at>? AND attempts<?",[now,OTP_MAX_ATTEMPTS]).fetchone()
+    if not otp or not hmac.compare_digest(otp["requester_token_hash"],current_hash):
+        return jsonify({"success":False,"error":"Code expired or not valid for this Admin Device."}),401
+    supplied=_device_secret_hash("admin-transfer-otp",code)
+    if not hmac.compare_digest(otp["code_hash"],supplied):
+        get_db().execute("UPDATE jarvis_admin_transfer_otp SET attempts=attempts+1 WHERE id=1 AND code_hash=? AND attempts<?",[otp["code_hash"],OTP_MAX_ATTEMPTS])
+        log_audit("admin_transfer_otp",status="failed",details={"reason":"incorrect_code"})
+        return jsonify({"success":False,"error":"Incorrect verification code."}),401
+    changed=get_db().execute(
+        """UPDATE jarvis_session_admin SET token_hash=?,assigned_at=?
+           WHERE id=1 AND token_hash=? AND EXISTS (
+             SELECT 1 FROM jarvis_sessions s JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+             WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
+           ) RETURNING token_hash""",
+        [otp["target_token_hash"],now,current_hash,otp["target_token_hash"],now],
+    ).fetchone()
+    if not changed:
+        return jsonify({"success":False,"error":"Target device inactive or Admin role changed. Refresh and retry."}),409
+    get_db().execute("DELETE FROM jarvis_admin_transfer_otp WHERE id=1 AND requester_token_hash=?",[current_hash])
+    log_audit("admin_transfer",target=otp["target_token_hash"][:16],status="success",details={"previous_admin":current_hash[:16]})
+    return jsonify({"success":True,"message":"Admin access transferred. This device is now Normal."})
 
 
 @app.route("/api/devices", methods=["GET"])
