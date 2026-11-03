@@ -46,7 +46,7 @@ Use an asymmetric key pair generated inside Android Keystore:
 ## Laptop / Windows access
 
 - Windows is temporary-only in the normal approval UI; remove the permanent option for Windows.
-- Default proposed duration: 2 hours, configurable by the Owner Mobile within a bounded policy (maximum 12 hours unless the owner explicitly changes this policy).
+- Default proposed duration: 2 hours. The Owner Mobile may choose a temporary duration within the server's enforced 1–720 hour bound; there is no permanent Windows session option.
 - On expiry, revoke the laptop session and reject all subsequent heartbeat/command/permission requests.
 - A laptop must request approval again after expiry or revocation.
 - No laptop or Windows Agent credential can approve or reject any other device.
