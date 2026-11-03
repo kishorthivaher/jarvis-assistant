@@ -237,6 +237,10 @@ class _SQLiteAtomicAdapter:
 
     def execute_transaction(self, statements, *, require_changes=None):
         guards = require_changes or {}
+        # unittest setup uses sqlite's implicit transaction; persist that
+        # fixture state before opening the transaction under test.
+        if self.connection.in_transaction:
+            self.connection.commit()
         self.connection.execute("BEGIN IMMEDIATE")
         try:
             for index, (sql, params) in enumerate(statements):
