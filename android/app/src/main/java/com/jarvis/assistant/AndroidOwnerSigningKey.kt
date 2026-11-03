@@ -83,7 +83,7 @@ class AndroidOwnerSigningKey(
                 throw IOException("Owner Mobile signing key is incomplete; secure recovery is required.")
             }
 
-            val generated = generateKeyPair(preferStrongBox = Build.VERSION.SDK_INT >= 28)
+            val generated = generatePreferredKeyPair(preferStrongBox = Build.VERSION.SDK_INT >= 28)
             validateP256(generated)
             if (!hardwareBacked(generated.private)) {
                 deleteKey()
@@ -97,18 +97,18 @@ class AndroidOwnerSigningKey(
         }
     }
 
-    private fun generateKeyPair(preferStrongBox: Boolean): java.security.KeyPair {
+    private fun generatePreferredKeyPair(preferStrongBox: Boolean): java.security.KeyPair {
         if (preferStrongBox) {
             try {
-                return generateKeyPair(strongBox = true)
+                return generateKeyPairWithStrongBox(strongBox = true)
             } catch (_: Exception) {
                 // StrongBox is optional; retry with the device TEE-backed Keystore.
             }
         }
-        return generateKeyPair(strongBox = false)
+        return generateKeyPairWithStrongBox(strongBox = false)
     }
 
-    private fun generateKeyPair(strongBox: Boolean): java.security.KeyPair {
+    private fun generateKeyPairWithStrongBox(strongBox: Boolean): java.security.KeyPair {
         val generator = KeyPairGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_EC,
             ANDROID_KEYSTORE
