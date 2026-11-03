@@ -70,6 +70,80 @@
         current.className = 'device-state online';
         current.textContent = 'THIS DEVICE';
         actions.appendChild(current);
+        if (item.is_admin) {
+          const transfer = document.createElement('section');
+          transfer.className = 'device-permissions';
+          const heading = document.createElement('strong');
+          heading.textContent = 'Admin transfer';
+          const select = document.createElement('select');
+          select.setAttribute('aria-label', 'New Admin device');
+          const first = document.createElement('option');
+          first.value = '';
+          first.textContent = 'Select active device';
+          select.appendChild(first);
+          sessions.filter(candidate => candidate.session_ref !== item.session_ref).forEach(candidate => {
+            const option = document.createElement('option');
+            option.value = candidate.session_ref;
+            option.textContent = (candidate.device_name || 'JARVIS device') + ' · ' + (candidate.platform || 'unknown');
+            select.appendChild(option);
+          });
+          const send = document.createElement('button');
+          send.type = 'button';
+          send.className = 'device-permissions-toggle';
+          send.textContent = 'Send email code';
+          const code = document.createElement('input');
+          code.type = 'text';
+          code.inputMode = 'numeric';
+          code.autocomplete = 'one-time-code';
+          code.maxLength = 6;
+          code.placeholder = '6-digit code';
+          code.hidden = true;
+          const confirm = document.createElement('button');
+          confirm.type = 'button';
+          confirm.className = 'device-revoke';
+          confirm.textContent = 'Confirm Admin transfer';
+          confirm.hidden = true;
+          send.addEventListener('click', async () => {
+            if (!select.value) {
+              setStatus('Select an active device first.', true);
+              return;
+            }
+            send.disabled = true;
+            try {
+              await api('/api/device-management/admin-transfer/request', {
+                method: 'POST',
+                body: JSON.stringify({target_session_ref: select.value})
+              });
+              code.hidden = false;
+              confirm.hidden = false;
+              code.focus();
+              setStatus('Verification code sent to the registered recovery email.');
+            } catch (error) {
+              setStatus(error.message, true);
+              send.disabled = false;
+            }
+          });
+          confirm.addEventListener('click', async () => {
+            if (!/^[0-9]{6}$/.test(code.value.trim())) {
+              setStatus('Enter the six-digit email code.', true);
+              return;
+            }
+            confirm.disabled = true;
+            try {
+              await api('/api/device-management/admin-transfer/verify', {
+                method: 'POST',
+                body: JSON.stringify({otp: code.value.trim()})
+              });
+              setStatus('Admin role transferred. Refreshing devices.');
+              await loadDevices();
+            } catch (error) {
+              setStatus(error.message, true);
+              confirm.disabled = false;
+            }
+          });
+          transfer.append(heading, select, send, code, confirm);
+          card.appendChild(transfer);
+        }
       } else {
         const revoke = document.createElement('button');
         revoke.type = 'button';
