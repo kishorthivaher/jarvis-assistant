@@ -27,7 +27,7 @@ Use an asymmetric key pair generated inside Android Keystore:
 
 1. Exactly one active Owner Mobile per JARVIS owner account.
 2. Only a valid signature from the registered Owner Mobile key can approve or reject device/browser access requests.
-3. No website/browser session, Windows agent, or ordinary Android device can set or clear `is_owner_device`, change the owner public key, create another owner, revoke the Owner Mobile, or alter its key binding.
+3. No website/browser session, Windows agent, or ordinary Android device can set or clear `is_owner_device`, change the owner public key, create another owner, revoke the Owner Mobile, or alter its key binding. An authenticated website session may revoke any non-owner device.
 4. Ordinary device-revoke endpoints must reject attempts to target the Owner Mobile, even if the caller is authenticated as the website owner.
 5. Owner replacement is not a normal approval action. It requires a separate recovery ceremony with strong re-authentication, one-time recovery authorization, notification/audit logging, and explicit confirmation. A replacement key must not be enrolled from a normal website session alone.
 6. The Owner Mobile cannot approve itself through the normal device-approval flow.
@@ -63,7 +63,7 @@ Use an asymmetric key pair generated inside Android Keystore:
 - A new browser/device session must be pending until the Owner Mobile approves it.
 - Existing PIN login alone must not bypass the pending approval gate for a new browser identity.
 - Browser identity must use a server-issued, secure, HttpOnly session binding plus an enrollment challenge; do not rely on IP or MAC. Browser storage can be cleared or copied, so browser trust is revocable and must never have Owner privileges.
-- Website UI may request access and show status. Privileged decisions remain Owner Mobile-only.
+- Website UI may request access and show status. Approval/rejection decisions remain Owner Mobile-only. An authenticated website session may revoke non-owner devices only; server-side checks must make Owner Mobile revocation impossible.
 
 ## Required server-side enforcement
 
@@ -81,6 +81,7 @@ Use an asymmetric key pair generated inside Android Keystore:
 - Copying the Owner device ID or bearer token without the private key cannot perform privileged actions.
 - Forged, expired, replayed, cross-action, cross-device, and concurrently consumed challenges fail.
 - Browser, laptop, secondary Android, and website sessions cannot approve/reject requests or mutate/revoke/replace Owner Mobile.
+- An authenticated website session can revoke a non-owner Windows, Android, or browser device; it cannot revoke the Owner Mobile.
 - Owner Mobile can approve and reject website/browser, Windows, and secondary Android requests.
 - Rejected requests cannot claim a session or replay a pairing code.
 - Windows never receives permanent session type; expiry/revocation is enforced on every API path.
