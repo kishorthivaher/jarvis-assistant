@@ -1,0 +1,100 @@
+# JARVIS Owner Mobile and Device Approval Policy
+
+Status: approved product/security requirements; implementation pending.
+
+Branch: `feature/universal-device-control`
+
+## User-approved policy
+
+The user's own Android phone is the single protected Owner Mobile. No website session, browser, Windows laptop, or other paired device may approve, reject, revoke, replace, reset, or otherwise modify the Owner Mobile. The Owner Mobile is the sole authority for approving or rejecting access requests from every other device, including browser/website sessions.
+
+A laptop is not a permanent/trusted owner device. Windows/laptop access must be temporary by default and must not offer a permanent session option in the normal approval UI. The Owner Mobile chooses the temporary duration when approving a laptop. A later laptop login requires a fresh approval after its temporary session ends or is revoked.
+
+## Owner identity: cryptographic proof, not network identifiers
+
+Do not identify the Owner Mobile by IP address, SIM, IMEI, MAC address, user-agent, device name, or a client-supplied device ID. These are mutable, unavailable, spoofable, or privacy-restricted.
+
+Use an asymmetric key pair generated inside Android Keystore:
+- Generate an EC P-256 signing key pair (Android Keystore; StrongBox when available, otherwise hardware-backed TEE when available).
+- The private key must be non-exportable and must never leave the phone.
+- Register the public key during a one-time, tightly controlled Owner Mobile bootstrap.
+- The server stores the public key, key algorithm, key identifier, enrollment time, and hardware-backed/attestation evidence when available.
+- For privileged Owner actions, the server issues a short-lived, single-use random challenge bound to the action, request ID, owner device ID, and expiry. The Owner Mobile signs the canonical challenge; the server verifies the signature and consumes the challenge atomically.
+- Bind the owner device record to the public-key fingerprint. A bearer token alone must not authorize owner approval, rejection, recovery, or device-management actions.
+- If hardware-backed key generation or required verification is unavailable, fail closed for Owner enrollment or require an explicitly reviewed secure fallback; never silently downgrade to IP/MAC identity.
+
+## Owner Mobile invariants
+
+1. Exactly one active Owner Mobile per JARVIS owner account.
+2. Only a valid signature from the registered Owner Mobile key can approve or reject device/browser access requests.
+3. No website/browser session, Windows agent, or ordinary Android device can set or clear `is_owner_device`, change the owner public key, create another owner, revoke the Owner Mobile, or alter its key binding.
+4. Ordinary device-revoke endpoints must reject attempts to target the Owner Mobile, even if the caller is authenticated as the website owner.
+5. Owner replacement is not a normal approval action. It requires a separate recovery ceremony with strong re-authentication, one-time recovery authorization, notification/audit logging, and explicit confirmation. A replacement key must not be enrolled from a normal website session alone.
+6. The Owner Mobile cannot approve itself through the normal device-approval flow.
+7. If the Owner Mobile is lost, the system must fail closed for privileged approvals until the documented recovery ceremony is completed. Do not add a hidden admin bypass.
+
+## Other-device and website/browser access
+
+- Every new Android device, Windows laptop, and browser/website session is a separate pending access request.
+- Pending requests receive no authenticated application session or device token until approved.
+- The Owner Mobile displays request type/platform, user-supplied label, request time, and a short request fingerprint. Treat labels and IP/location as untrusted context only, never as identity proof.
+- The Owner Mobile provides explicit **Approve** and **Reject** actions. Reject must permanently consume that request ID/code, record a rejection event, and prevent replay.
+- Requests initiated from the website or another device are not self-approved by that website/device. They must be approved or rejected from the Owner Mobile.
+- Website sessions may show pending/rejected status, but must not approve, reject, revoke, or modify the Owner Mobile or its cryptographic identity.
+- A rejected request must not be able to obtain a session by retrying the same request, reusing a pairing code, changing IP/MAC, or replaying a previous response. A fresh request requires a fresh owner decision.
+
+## Laptop / Windows access
+
+- Windows is temporary-only in the normal approval UI; remove the permanent option for Windows.
+- Default proposed duration: 2 hours, configurable by the Owner Mobile within a bounded policy (maximum 12 hours unless the owner explicitly changes this policy).
+- On expiry, revoke the laptop session and reject all subsequent heartbeat/command/permission requests.
+- A laptop must request approval again after expiry or revocation.
+- No laptop or Windows Agent credential can approve or reject any other device.
+
+## Other Android devices
+
+- Each Android device requires its own pending request and separate Owner Mobile decision.
+- If approved, it receives its own device ID and independent credential.
+- The Owner Mobile can revoke an approved secondary Android device; it cannot revoke itself through ordinary device-management UI.
+
+## Browser / website sessions
+
+- A browser is a device/session class, not the Owner Mobile.
+- A new browser/device session must be pending until the Owner Mobile approves it.
+- Existing PIN login alone must not bypass the pending approval gate for a new browser identity.
+- Browser identity must use a server-issued, secure, HttpOnly session binding plus an enrollment challenge; do not rely on IP or MAC. Browser storage can be cleared or copied, so browser trust is revocable and must never have Owner privileges.
+- Website UI may request access and show status. Privileged decisions remain Owner Mobile-only.
+
+## Required server-side enforcement
+
+- Add owner public-key registration and challenge/verify endpoints with nonce expiry, one-time consumption, action/request binding, replay protection, rate limits, and audit events.
+- Use atomic conditional SQL with `RETURNING` for request approval/rejection, challenge consumption, owner-key binding, and revocation to prevent races.
+- Add a pending access-request table with opaque random request IDs, request type/platform, request metadata, expiry, state (`pending`, `approved`, `rejected`, `expired`), and timestamps. Store only hashes of one-time secrets.
+- Add explicit authorization helpers for owner-key proof. Do not use the `is_owner_device` database flag alone as proof of authority.
+- Enforce owner immutability in every owner/device management route, including website endpoints and direct API calls.
+- Keep CSRF and same-origin protections for browser routes; use signed challenges for Owner Mobile privileged actions.
+- Never log private keys, raw tokens, pairing codes, or full challenge secrets.
+
+## Required tests before release
+
+- IP, SIM, MAC, user-agent, and device-name changes do not change Owner identity.
+- Copying the Owner device ID or bearer token without the private key cannot perform privileged actions.
+- Forged, expired, replayed, cross-action, cross-device, and concurrently consumed challenges fail.
+- Browser, laptop, secondary Android, and website sessions cannot approve/reject requests or mutate/revoke/replace Owner Mobile.
+- Owner Mobile can approve and reject website/browser, Windows, and secondary Android requests.
+- Rejected requests cannot claim a session or replay a pairing code.
+- Windows never receives permanent session type; expiry/revocation is enforced on every API path.
+- Owner Mobile remains unaffected when other devices are rejected, revoked, expired, or compromised.
+- Owner recovery is tested independently, including lost phone and invalidated Keystore key.
+- Full CI, Android unit/instrumentation tests, Windows tests, and physical-device tests pass.
+
+## Rollout and safety constraints
+
+- Implement on `feature/universal-device-control` only.
+- Do not merge to `main` or deploy to the live Render service until all tests and physical-device validation pass.
+- Keep Remote Execution disabled:
+  - `JARVIS_ENABLE_REMOTE_EXECUTION=false`
+  - `JARVIS_DEVICE_COMMAND_RELAY_ENABLED=false`
+  - `JARVIS_DEVICE_EXECUTOR_ENABLED=false`
+- Do not enforce credential expiry on existing devices until server, Android, Windows, browser approval, and Owner recovery are coordinated.
+- Keep the current Owner Mobile enrollment/recovery path unchanged until the new cryptographic bootstrap and recovery flow are fully implemented and tested; avoid locking the user out.
