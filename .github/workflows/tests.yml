@@ -8,6 +8,7 @@ on:
       - main
       - feature/universal-device-control
       - feature/jarvis-admin-transfer
+      - fix/admin-device-authorization-otp-atomic
   pull_request:
     branches:
       - backup-before-modular-update
