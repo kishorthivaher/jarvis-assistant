@@ -151,42 +151,44 @@ internal fun JarvisPairingAccessScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                repeat(8) { index ->
-                    val digit = pairingCode.getOrNull(index)?.toString() ?: ""
-                    val active = index == pairingCode.length && pairingCode.length < 8
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF102238))
-                            .border(
-                                BorderStroke(
-                                    if (active) 1.5.dp else 1.dp,
-                                    if (active) JarvisCyan else Color(0xFF29445D)
-                                ),
-                                RoundedCornerShape(10.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (digit.isEmpty()) "—" else "•",
-                            color = if (digit.isEmpty()) JarvisMuted.copy(alpha = 0.55f) else JarvisCyan,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                decorationBox = { innerTextField ->
+                    Box {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            repeat(8) { index ->
+                                val hasDigit = index < pairingCode.length
+                                val active = index == pairingCode.length && pairingCode.length < 8
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF102238))
+                                        .border(
+                                            BorderStroke(
+                                                if (active) 1.5.dp else 1.dp,
+                                                if (active) JarvisCyan else Color(0xFF29445D)
+                                            ),
+                                            RoundedCornerShape(10.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (hasDigit) "•" else "—",
+                                        color = if (hasDigit) JarvisCyan else JarvisMuted.copy(alpha = 0.55f),
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        innerTextField()
                     }
                 }
-            }
+            )
 
             if (!statusMessage.isNullOrBlank()) {
                 Spacer(Modifier.height(12.dp))
