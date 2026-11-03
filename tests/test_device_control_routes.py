@@ -3,6 +3,7 @@
 import os
 import unittest
 from unittest.mock import MagicMock, patch
+from csrf_test_client import csrf_test_client
 
 with patch.dict(os.environ, {
     "SECRET_KEY": "jarvis-device-route-test-secret",
@@ -13,7 +14,7 @@ with patch.dict(os.environ, {
 
 class DevicePairingRouteTests(unittest.TestCase):
     def setUp(self):
-        self.client = jarvis_app.app.test_client()
+        self.client = csrf_test_client(jarvis_app.app)
         self.db = MagicMock()
         self.db.execute.return_value.fetchone.return_value = None
         self.db.execute.return_value.fetchall.return_value = []
@@ -290,6 +291,7 @@ class DevicePairingRouteTests(unittest.TestCase):
     def test_pairing_creation_rejects_missing_origin_header(self):
         response = self.client.post(
             "/api/devices/pairing",
+            headers={"Origin": ""},
             json={
                 "target_platform": "android",
                 "session_type": "owner",
