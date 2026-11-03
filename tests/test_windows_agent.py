@@ -52,6 +52,57 @@ class WindowsAgentCommandTests(unittest.TestCase):
         self.assertEqual(stored["device_token"], "x" * 40)
         self.assertGreater(int(stored["credential_expires_at"]), int(time.time()))
 
+    def test_repair_clears_stale_rotation_state_before_storing_new_credential(self):
+        stored = {
+            "pending_device_token": "stale-pending-token",
+            "rotation_nonce": "stale-nonce",
+        }
+        keyring = MagicMock()
+        keyring.set_password.side_effect = lambda service, key, value: stored.__setitem__(key, value)
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        keyring.delete_password.side_effect = lambda service, key: stored.pop(key, None)
+        response = MagicMock()
+        response.status_code = 200
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "success": True,
+            "device_id": "device-new",
+            "device_token": "new-token-" + ("n" * 40),
+            "credential_expires_at": int(time.time()) + 90 * 24 * 60 * 60,
+        }
+        with (
+            patch.object(jarvis_agent, "require_windows_credential_store", return_value=keyring),
+            patch.object(jarvis_agent.requests, "post", return_value=response),
+            patch.object(jarvis_agent.platform, "node", return_value="test-pc"),
+        ):
+            jarvis_agent.pair("https://jarvis.example", "12345678")
+        self.assertNotIn("pending_device_token", stored)
+        self.assertNotIn("rotation_nonce", stored)
+        self.assertEqual(stored["device_id"], "device-new")
+
+    def test_pairing_rejects_invalid_expiry_before_persisting_any_credential(self):
+        stored = {}
+        keyring = MagicMock()
+        keyring.set_password.side_effect = lambda service, key, value: stored.__setitem__(key, value)
+        keyring.get_password.side_effect = lambda service, key: stored.get(key)
+        response = MagicMock()
+        response.status_code = 200
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "success": True,
+            "device_id": "device-1",
+            "device_token": "x" * 40,
+            "credential_expires_at": None,
+        }
+        with (
+            patch.object(jarvis_agent, "require_windows_credential_store", return_value=keyring),
+            patch.object(jarvis_agent.requests, "post", return_value=response),
+            patch.object(jarvis_agent.platform, "node", return_value="test-pc"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "invalid device credential"):
+                jarvis_agent.pair("https://jarvis.example", "12345678")
+        self.assertEqual(stored, {})
+
     def test_rotation_saves_nonce_and_pending_token_before_confirmation(self):
         stored = {
             "device_id": "device-1",
