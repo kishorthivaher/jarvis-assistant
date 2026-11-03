@@ -24,7 +24,11 @@ CREATE TABLE IF NOT EXISTS jarvis_devices (
     session_type TEXT NOT NULL DEFAULT 'permanent'
         CHECK (session_type IN ('temporary', 'permanent', 'owner')),
     session_expires_at INTEGER,
-    is_owner_device INTEGER NOT NULL DEFAULT 0 CHECK (is_owner_device IN (0, 1))
+    is_owner_device INTEGER NOT NULL DEFAULT 0 CHECK (is_owner_device IN (0, 1)),
+    credential_expires_at INTEGER,
+    pending_rotation_nonce_hash TEXT,
+    pending_rotation_token_hash TEXT,
+    pending_rotation_expires_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_jarvis_devices_owner
