@@ -60,6 +60,15 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("otp.attempts<?", source)
         self.assertIn("ON CONFLICT(id) DO NOTHING", source)
 
+    def test_admin_otp_resend_controls_reenable_after_cooldown(self):
+        source = (APP_PATH.parent / "static" / "js" / "device-control.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("function scheduleOtpResend(button, label, seconds = 60)", source)
+        self.assertIn("window.setTimeout", source)
+        self.assertIn("scheduleOtpResend(send, 'Resend email code')", source)
+        self.assertIn("scheduleOtpResend(send, 'Resend verification code')", source)
+
     def test_otp_resend_cooldown_is_atomic(self):
         source = route_source("request_admin_transfer")
         self.assertIn("ON CONFLICT(id) DO UPDATE SET", source)
