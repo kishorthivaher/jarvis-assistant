@@ -442,6 +442,71 @@
       list.appendChild(card);
     });
   }
+  function renderInitialAdminClaim() {
+    if (!sessionList) return;
+    sessionList.replaceChildren();
+    const panel = document.createElement('section');
+    panel.className = 'device-item';
+    const title = document.createElement('strong');
+    title.className = 'device-title';
+    title.textContent = 'Set up the first Admin Device';
+    const note = document.createElement('p');
+    note.className = 'device-meta';
+    note.textContent = 'Verify access through the registered recovery email. Only one device can claim Admin.';
+    const send = document.createElement('button');
+    send.type = 'button';
+    send.className = 'device-permissions-toggle';
+    send.textContent = 'Send verification code';
+    const code = document.createElement('input');
+    code.type = 'text';
+    code.inputMode = 'numeric';
+    code.autocomplete = 'one-time-code';
+    code.maxLength = 6;
+    code.placeholder = '6-digit email code';
+    code.hidden = true;
+    const verify = document.createElement('button');
+    verify.type = 'button';
+    verify.className = 'device-revoke';
+    verify.textContent = 'Verify and claim Admin';
+    verify.hidden = true;
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      try {
+        await api('/api/device-management/admin-bootstrap/request', {
+          method: 'POST',
+          body: JSON.stringify({})
+        });
+        code.hidden = false;
+        verify.hidden = false;
+        code.focus();
+        setStatus('Verification code sent to the registered recovery email.');
+      } catch (error) {
+        setStatus(error.message, true);
+        send.disabled = false;
+      }
+    });
+    verify.addEventListener('click', async () => {
+      if (!/^[0-9]{6}$/.test(code.value.trim())) {
+        setStatus('Enter the six-digit email code.', true);
+        return;
+      }
+      verify.disabled = true;
+      try {
+        await api('/api/device-management/admin-bootstrap/verify', {
+          method: 'POST',
+          body: JSON.stringify({otp: code.value.trim()})
+        });
+        setStatus('This device is now the initial Admin. Refreshing sessions.');
+        await loadDevices();
+      } catch (error) {
+        setStatus(error.message, true);
+        verify.disabled = false;
+      }
+    });
+    panel.append(title, note, send, code, verify);
+    sessionList.appendChild(panel);
+  }
+
   async function loadDevices() {
     refreshButton.disabled = true;
     try {
@@ -452,14 +517,29 @@
         renderAuthenticatedSessions(sessionResult.sessions);
         setStatus((sessionResult.sessions || []).length + ' active login session(s) · ' + (result.devices || []).length + ' paired agent(s).');
       } catch (_sessionError) {
-        if (sessionList) {
-          sessionList.replaceChildren();
-          const notice = document.createElement('div');
-          notice.className = 'empty-state';
-          notice.textContent = 'Login session management is available only to the Admin Device.';
-          sessionList.appendChild(notice);
+        try {
+          const adminState = await api('/api/device-management/admin-status');
+          if (!adminState.admin_configured) {
+            renderInitialAdminClaim();
+            setStatus('Initial Admin setup required · verify the registered recovery email.');
+          } else if (sessionList) {
+            sessionList.replaceChildren();
+            const notice = document.createElement('div');
+            notice.className = 'empty-state';
+            notice.textContent = 'Login session management is available only to the Admin Device.';
+            sessionList.appendChild(notice);
+            setStatus((result.devices || []).length + ' paired agent(s).');
+          }
+        } catch (_statusError) {
+          if (sessionList) {
+            sessionList.replaceChildren();
+            const notice = document.createElement('div');
+            notice.className = 'empty-state';
+            notice.textContent = 'Login session management is available only to the Admin Device.';
+            sessionList.appendChild(notice);
+          }
+          setStatus((result.devices || []).length + ' paired agent(s).');
         }
-        setStatus((result.devices || []).length + ' paired agent(s).');
       }
     } catch (error) {
       setStatus(error.message, true); list.replaceChildren();
