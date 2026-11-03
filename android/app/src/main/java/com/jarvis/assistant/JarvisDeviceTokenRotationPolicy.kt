@@ -16,5 +16,5 @@ internal object JarvisDeviceTokenRotationPolicy {
         return credentialExpiresAt - now <= ROTATE_BEFORE_SECONDS
     }
 
-    fun isValidNonce(nonce: String): Boolean = noncePattern.matches(nonce)
+    fun isValidCredentialExpiry(expiry: Long?, now: Long): Boolean =\n        expiry != null && now >= 0L && expiry > now\n\n    fun isValidNonce(nonce: String): Boolean = noncePattern.matches(nonce)
 }
