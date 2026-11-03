@@ -40,7 +40,6 @@ class JarvisAndroidDeviceAgent(context: Context) {
         .build()
     private val baseUrl = BuildConfig.JARVIS_BASE_URL.trimEnd('/')
     private val jsonType = "application/json; charset=utf-8".toMediaType()
-    private val rotateBeforeSeconds = 14L * 24L * 60L * 60L
 
     data class SyncResult(
         val deviceId: String,
@@ -199,8 +198,9 @@ class JarvisAndroidDeviceAgent(context: Context) {
         val now = System.currentTimeMillis() / 1000L
 
         if (credential.pendingToken == null &&
-            credential.credentialExpiresAt != null &&
-            credential.credentialExpiresAt - now > rotateBeforeSeconds
+            !JarvisDeviceTokenRotationPolicy.shouldRotate(
+                credential.credentialExpiresAt, now
+            )
         ) return
 
         if (credential.pendingToken == null) {
@@ -477,8 +477,8 @@ private class AndroidDeviceCredentialStore(context: Context) {
     @Synchronized
     fun load(): Credential? {
         val deviceId = prefs.getString("device_id", null) ?: return null
-        val token = decryptPreference("token_iv", "token_ciphertext") ?: return null
         return try {
+            val token = decryptPreference("token_iv", "token_ciphertext") ?: return null
             Credential(
                 deviceId = deviceId,
                 token = token,
