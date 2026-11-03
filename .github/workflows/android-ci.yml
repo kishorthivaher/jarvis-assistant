@@ -92,7 +92,7 @@ jobs:
       - name: Run Android unit tests and build debug APK
         working-directory: android
         env:
-          JARVIS_BASE_URL: ${{ inputs.jarvis_base_url || 'http://10.0.2.2:5000' }}
+          JARVIS_BASE_URL: ${{ inputs.jarvis_base_url || 'https://jarvis-assistant-f5tw.onrender.com' }}
         run: |
           gradle --no-daemon \
             -PjarvisBaseUrl="$JARVIS_BASE_URL" \
