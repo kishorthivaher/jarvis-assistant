@@ -33,6 +33,15 @@ class JarvisDeviceTokenRotationTest {
     }
 
     @Test
+    fun credentialExpiryMustBePresentAndStrictlyInTheFuture() {
+        assertTrue(JarvisDeviceTokenRotationPolicy.isValidCredentialExpiry(1_001L, 1_000L))
+        assertFalse(JarvisDeviceTokenRotationPolicy.isValidCredentialExpiry(1_000L, 1_000L))
+        assertFalse(JarvisDeviceTokenRotationPolicy.isValidCredentialExpiry(999L, 1_000L))
+        assertFalse(JarvisDeviceTokenRotationPolicy.isValidCredentialExpiry(null, 1_000L))
+        assertFalse(JarvisDeviceTokenRotationPolicy.isValidCredentialExpiry(2_000L, -1L))
+    }
+
+    @Test
     fun acceptsBase64UrlNonceAndRejectsWeakOrMalformedNonce() {
         assertTrue(JarvisDeviceTokenRotationPolicy.isValidNonce("A".repeat(43)))
         assertFalse(JarvisDeviceTokenRotationPolicy.isValidNonce("short"))
