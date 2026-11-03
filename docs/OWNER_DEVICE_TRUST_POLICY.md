@@ -99,3 +99,32 @@ Use an asymmetric key pair generated inside Android Keystore:
   - `JARVIS_DEVICE_EXECUTOR_ENABLED=false`
 - Do not enforce credential expiry on existing devices until server, Android, Windows, browser approval, and Owner recovery are coordinated.
 - Keep the current Owner Mobile enrollment/recovery path unchanged until the new cryptographic bootstrap and recovery flow are fully implemented and tested; avoid locking the user out.
+
+
+## Implementation audit — 2026-11-03
+
+The current development-branch code has been inspected before beginning implementation.
+
+### Confirmed current behavior
+
+- The current Owner Mobile is identified by a database row with `is_owner_device = 1`, Android platform, `session_type = 'owner'`, and an active bearer token.
+- The Android agent currently stores its bearer token encrypted with Android Keystore AES-GCM. This protects token-at-rest, but it is **not** an asymmetric Owner identity key and does not prove possession of a signing key for privileged actions.
+- The current owner pairing endpoint authorizes using the bearer token only. A copied bearer token could therefore impersonate the current Owner Mobile for that endpoint.
+- The current initial Owner enrollment still uses the website-created, eight-digit, five-minute pairing code and the generic device claim endpoint. It does not register or verify a public key.
+- The current Android UI offers pairing and owner pairing-code creation, but it does not yet provide cryptographic Owner enrollment or signed approval/rejection actions.
+- The backend currently has device and pairing tables, but no dedicated Owner public-key binding, single-use signed-challenge, or pending access-request workflow.
+- The Windows permanent-session restriction and Owner-target revoke guard are present in the development branch, but they do not replace cryptographic Owner authorization.
+
+### Safe implementation order
+
+1. Add and test the Android P-256 signing-key lifecycle, including hardware security-level checks, key invalidation handling, and public-key export. Do not alter the existing bearer-token store.
+2. Implement server-side Owner bootstrap as a one-time, atomic enrollment ceremony. The bootstrap must not be repeatable using an ordinary website session or a bearer token alone; define and test its recovery and lockout behavior before enabling it.
+3. Add server-side public-key registration, short-lived action-bound challenges, signature verification, atomic one-time challenge consumption, replay protection, and audit events. Add a vetted cryptography dependency with a pinned compatible range before relying on ECDSA verification.
+4. Add pending access requests and Owner-signed approve/reject actions. A pending device must receive no application bearer token until approval.
+5. Bind every privileged owner operation to verified proof of possession, not merely the `is_owner_device` flag or device bearer token.
+6. Add Android UI, browser status/revoke-only behavior, Windows temporary-only enforcement, and automated negative/security tests.
+7. Run both CI workflows and physical Android/Windows tests. Only then consider any release or deployment.
+
+### Enrollment safety hold
+
+Do not create a new Owner Mobile row, issue an Owner pairing code, rotate credentials, revoke an existing device, or change production data as part of this code-audit stage. Do not deploy or merge this incomplete work. The existing pairing path remains unchanged until the replacement bootstrap is implemented end-to-end and independently tested.
