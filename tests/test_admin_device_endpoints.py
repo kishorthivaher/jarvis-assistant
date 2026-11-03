@@ -572,5 +572,36 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone())
 
 
+    def test_admin_can_list_active_authenticated_sessions(self):
+        self._authenticate(self.admin_token)
+        response = self.client.get("/api/device-management/sessions")
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["success"])
+        sessions = {item["session_ref"]: item for item in payload["sessions"]}
+        self.assertIn(self.admin_hash, sessions)
+        self.assertIn(self.normal_hash, sessions)
+        self.assertTrue(sessions[self.admin_hash]["is_admin"])
+        self.assertTrue(sessions[self.admin_hash]["is_current"])
+        self.assertFalse(sessions[self.normal_hash]["is_admin"])
+
+    def test_admin_cannot_revoke_its_own_active_session(self):
+        self._authenticate(self.admin_token)
+        response = self.client.delete(
+            f"/api/device-management/sessions/{self.admin_hash}",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 403)
+        row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.admin_hash],
+        ).fetchone()
+        self.assertIsNone(row["revoked_at"])
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.admin_hash)
+
+
 if __name__ == "__main__":
     unittest.main()
