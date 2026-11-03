@@ -200,7 +200,7 @@ class OwnerChallengeTests(unittest.TestCase):
             "UPDATE jarvis_devices SET revoked_at = 1001 WHERE device_id = ?",
             (self.device_id,),
         )
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(OwnerChallengeError):
             self.issue(now=1002)
         self.assertFalse(self.verify_consume(challenge, signature, now=1002))
 
