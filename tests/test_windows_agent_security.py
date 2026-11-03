@@ -44,6 +44,26 @@ class WindowsAgentSecurityTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "invalid"):
                         jarvis_agent.base_url_from_environment()
 
+    def test_redirect_responses_are_rejected(self):
+        class RedirectResponse:
+            status_code = 302
+
+            def raise_for_status(self):
+                # requests.Response.raise_for_status does not reject 3xx.
+                return None
+
+        with self.assertRaisesRegex(RuntimeError, "unexpected redirect"):
+            jarvis_agent.require_success_response(RedirectResponse())
+
+    def test_success_response_accepts_2xx(self):
+        class SuccessResponse:
+            status_code = 204
+
+            def raise_for_status(self):
+                return None
+
+        jarvis_agent.require_success_response(SuccessResponse())
+
     def test_remote_execution_is_opt_in(self):
         for value in ("", "0", "false", "no", "off", "unexpected"):
             with self.subTest(value=value):
