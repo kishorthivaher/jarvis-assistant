@@ -2,6 +2,7 @@
   'use strict';
   const byId = id => document.getElementById(id);
   const list = byId('deviceList'), status = byId('deviceStatus');
+  const sessionList = byId('authenticatedSessionList');
   const pairButton = byId('createDevicePairing'), refreshButton = byId('refreshDevices');
   const pairingPanel = byId('devicePairingPanel'), pairingCode = byId('devicePairingCode');
   const pairingExpiry = byId('devicePairingExpiry');
@@ -34,6 +35,67 @@
     if (!response.ok || body.success === false) throw new Error(body.error || 'Device request failed.');
     return body;
   }
+  function renderAuthenticatedSessions(sessions) {
+    if (!sessionList) return;
+    sessionList.replaceChildren();
+    if (!Array.isArray(sessions) || !sessions.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No active login sessions found.';
+      sessionList.appendChild(empty);
+      return;
+    }
+    sessions.forEach(item => {
+      const card = document.createElement('article');
+      card.className = 'device-item';
+      const main = document.createElement('div');
+      main.className = 'device-copy';
+      const title = document.createElement('strong');
+      title.className = 'device-title';
+      title.textContent = item.device_name || 'Unknown device';
+      const meta = document.createElement('div');
+      meta.className = 'device-meta';
+      meta.textContent = String(item.platform || 'unknown').toUpperCase() +
+        ' · Login ' + formatDate(item.login_at) +
+        ' · Last active ' + formatDate(item.last_active_at);
+      main.append(title, meta);
+      const actions = document.createElement('div');
+      actions.className = 'device-actions';
+      const role = document.createElement('span');
+      role.className = 'device-state ' + (item.is_admin ? 'online' : 'offline');
+      role.textContent = item.is_admin ? 'ADMIN DEVICE' : 'NORMAL';
+      actions.appendChild(role);
+      if (item.is_current) {
+        const current = document.createElement('span');
+        current.className = 'device-state online';
+        current.textContent = 'THIS DEVICE';
+        actions.appendChild(current);
+      } else {
+        const revoke = document.createElement('button');
+        revoke.type = 'button';
+        revoke.className = 'device-revoke';
+        revoke.textContent = item.is_admin ? 'Admin protected' : 'Revoke login';
+        revoke.disabled = Boolean(item.is_admin);
+        revoke.title = item.is_admin ? 'Transfer Admin before revoking this device.' : 'Invalidate this login session.';
+        revoke.addEventListener('click', async () => {
+          if (!window.confirm('Sign out ' + (item.device_name || 'this device') + ' from JARVIS?')) return;
+          revoke.disabled = true;
+          try {
+            await api('/api/device-management/sessions/' + encodeURIComponent(item.session_ref), {method: 'DELETE'});
+            setStatus('Device session revoked.');
+            await loadDevices();
+          } catch (error) {
+            setStatus(error.message, true);
+            revoke.disabled = false;
+          }
+        });
+        actions.appendChild(revoke);
+      }
+      card.append(main, actions);
+      sessionList.appendChild(card);
+    });
+  }
+
   function renderDevices(devices) {
     list.replaceChildren();
     if (!Array.isArray(devices) || devices.length === 0) {
@@ -309,9 +371,13 @@
   async function loadDevices() {
     refreshButton.disabled = true;
     try {
-      const result = await api('/api/devices');
+      const [result, sessionResult] = await Promise.all([
+        api('/api/devices'),
+        api('/api/device-management/sessions')
+      ]);
       renderDevices(result.devices);
-      setStatus((result.devices || []).length + ' paired device(s).');
+      renderAuthenticatedSessions(sessionResult.sessions);
+      setStatus((sessionResult.sessions || []).length + ' active login session(s) · ' + (result.devices || []).length + ' paired agent(s).');
     } catch (error) {
       setStatus(error.message, true); list.replaceChildren();
       const empty = document.createElement('div'); empty.className = 'empty-state';
