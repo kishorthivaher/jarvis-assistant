@@ -23,6 +23,7 @@ from flask import (
 )
 
 from security.auth import JarvisAuth
+from security.csrf import csrf_token_is_valid
 from device_control.permissions import (
     supported_actions, validate_operation, requires_owner_confirmation,
 )
@@ -923,17 +924,6 @@ def revoke_pin_reset_authorization(token):
         [1, _session_token_hash(token)],
     )
     return True
-
-
-def csrf_token_is_valid(expected, supplied):
-    """Validate a session-bound CSRF token without leaking comparison timing."""
-    return (
-        isinstance(expected, str)
-        and bool(expected)
-        and isinstance(supplied, str)
-        and bool(supplied)
-        and hmac.compare_digest(expected, supplied)
-    )
 
 
 def ensure_csrf_token():
