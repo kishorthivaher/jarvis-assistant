@@ -1079,6 +1079,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
 
+@unittest.skipIf(jarvis_app is None, "Flask is required for schema migration tests")
 class DeviceCredentialSchemaMigrationTests(unittest.TestCase):
     def test_rotation_columns_are_added_without_changing_existing_tokens(self):
         connection = MagicMock()
