@@ -9,7 +9,7 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-function createVoiceHarness() {
+function createVoiceHarness(fetchHandler = async () => ({status: 200, ok: true, redirected: false, async json() { return {reply: 'ok'}; }})) {
   const elements = new Map();
   const timers = new Map();
   let timerId = 0;
@@ -61,6 +61,11 @@ function createVoiceHarness() {
       if (!elements.has(id)) elements.set(id, new Element(id));
       return elements.get(id);
     },
+    querySelector(selector) {
+      return selector === 'meta[name="jarvis-csrf-token"]'
+        ? {content: 'voice-test-csrf-token'}
+        : null;
+    },
     querySelectorAll() { return []; },
     addEventListener() {},
   };
@@ -79,7 +84,8 @@ function createVoiceHarness() {
     },
     clearTimeout(id) { timers.delete(id); },
     addEventListener() {},
-    jarvisShowView() {}
+    jarvisShowView() {},
+    location: {assigned: [], assign(url) { this.assigned.push(url); }}
   };
   const navigator = {
     mediaDevices: {
@@ -91,10 +97,15 @@ function createVoiceHarness() {
     observe() {}
   }
 
+  const fetchCalls = [];
   vm.runInNewContext(source, {
     window,
     document,
     navigator,
+    fetch: async (...args) => {
+      fetchCalls.push(args);
+      return fetchHandler(...args);
+    },
     MutationObserver,
     console,
     Promise
@@ -103,9 +114,33 @@ function createVoiceHarness() {
   return {
     mic: elements.get('hudMic'),
     recognition: FakeSpeechRecognition.instance,
-    elements
+    elements,
+    window,
+    fetchCalls
   };
 }
+
+test('expired voice chat session redirects to PIN login', async () => {
+  const harness = createVoiceHarness(async () => ({
+    status: 200,
+    ok: true,
+    redirected: true,
+    async json() { throw new Error('Login HTML is not JSON'); }
+  }));
+  harness.recognition.onresult({
+    resultIndex: 0,
+    results: [{
+      isFinal: true,
+      length: 1,
+      0: {transcript: 'Hello Jarvis status'}
+    }]
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(harness.window.location.assigned, ['/login']);
+  const chatCall = harness.fetchCalls.find(([url]) => url === '/chat');
+  assert.ok(chatCall);
+  assert.equal(chatCall[1].headers['X-JARVIS-CSRF'], 'voice-test-csrf-token');
+});
 
 test('wake word does not request microphone until user opts in', () => {
   const harness = createVoiceHarness();
