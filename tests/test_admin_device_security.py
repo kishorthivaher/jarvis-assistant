@@ -36,6 +36,20 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("AND EXISTS", source)
         self.assertIn("WHERE id = 1 AND token_hash = ?", source)
 
+    def test_initial_admin_claim_requires_recovery_email_verification(self):
+        source = route_source("auth_login")
+        self.assertNotIn("INSERT INTO jarvis_session_admin", source)
+        request_source = route_source("request_initial_admin_claim")
+        self.assertIn("jarvis_admin_transfer_otp", request_source)
+        self.assertIn("NOT EXISTS (SELECT 1 FROM jarvis_session_admin", request_source)
+        verify_source = route_source("verify_initial_admin_claim")
+        self.assertIn("INSERT INTO jarvis_session_admin", verify_source)
+        self.assertIn("otp.code_hash=?", verify_source)
+        self.assertIn("otp.requester_token_hash=?", verify_source)
+        self.assertIn("otp.target_token_hash=?", verify_source)
+        self.assertIn("ON CONFLICT(id) DO NOTHING", verify_source)
+        self.assertIn("RETURNING token_hash", verify_source)
+
     def test_otp_resend_cooldown_is_atomic(self):
         source = route_source("request_admin_transfer")
         self.assertIn("ON CONFLICT(id) DO UPDATE SET", source)
