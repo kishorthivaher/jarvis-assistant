@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
         }
         runCatching { view.stopLoading() }
         runCatching { view.webChromeClient = null }
-        runCatching { view.webViewClient = null }
+        runCatching { view.webViewClient = WebViewClient() }
         runCatching { view.removeAllViews() }
         runCatching { view.destroy() }
     }
