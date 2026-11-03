@@ -96,6 +96,22 @@ class OwnerChallengeTests(unittest.TestCase):
         )
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
+        self.db.execute("""
+            CREATE TABLE jarvis_devices (
+                device_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                session_type TEXT NOT NULL,
+                is_owner_device INTEGER NOT NULL,
+                revoked_at INTEGER,
+                session_expires_at INTEGER
+            )
+        """)
+        self.db.execute("""
+            INSERT INTO jarvis_devices VALUES (
+                'owner_device_1', 'owner_1', 'android', 'owner', 1, NULL, NULL
+            )
+        """)
         create_owner_challenge_table(self.db)
         self.challenge = issue_owner_challenge(
             self.db, owner_id="owner_1", owner_device_id="owner_device_1",
