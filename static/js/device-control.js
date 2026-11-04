@@ -559,9 +559,15 @@
         code.hidden = false;
         verify.hidden = false;
         code.focus();
-        startOtpExpiry(codeExpiry, otpResult.expires_in_seconds || 300, verify);
+        const expiresIn = Number.isFinite(Number(otpResult.expires_in_seconds))
+          ? Math.max(0, Number(otpResult.expires_in_seconds))
+          : 300;
+        startOtpExpiry(codeExpiry, expiresIn, verify);
         scheduleOtpResend(send, 'Resend verification code');
-        setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
+        const expiryMinutes = Math.floor(expiresIn / 60);
+        const expirySeconds = String(expiresIn % 60).padStart(2, '0');
+        setStatus('Verification code sent to the registered recovery email. It expires in ' +
+          expiryMinutes + ':' + expirySeconds + '.');
       } catch (error) {
         setStatus(error.message, true);
         send.disabled = false;
