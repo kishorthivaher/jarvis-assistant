@@ -544,6 +544,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         agentLoop?.cancel()
+        JarvisAdminApiBridge.failAll()
         actionBridge = null
         activeJarvisWebView?.let { webView ->
             webView.stopLoading()
