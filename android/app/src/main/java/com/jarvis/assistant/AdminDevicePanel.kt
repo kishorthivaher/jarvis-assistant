@@ -55,24 +55,58 @@ private data class AdminSessionRow(
 private data class WebApiResult(val status: Int, val payload: JSONObject?)
 
 internal object JarvisAdminApiBridge {
-    private val pending = ConcurrentHashMap<String, CancellableContinuation<WebApiResult>>()
+    private data class PendingRequest(
+        val sessionId: Long,
+        val continuation: CancellableContinuation<WebApiResult>
+    )
 
-    fun register(id: String, continuation: CancellableContinuation<WebApiResult>) {
-        pending[id] = continuation
-        continuation.invokeOnCancellation { pending.remove(id, continuation) }
+    private val lock = Any()
+    private val pending = ConcurrentHashMap<String, PendingRequest>()
+    private var activeSessionId = 0L
+
+    /** Starts a distinct Activity bridge lifetime; stale Activities cannot close a newer one. */
+    fun beginSession(): Long = synchronized(lock) {
+        activeSessionId += 1L
+        activeSessionId
+    }
+
+    fun register(
+        sessionId: Long,
+        id: String,
+        continuation: CancellableContinuation<WebApiResult>
+    ) {
+        val request = PendingRequest(sessionId, continuation)
+        val accepted = synchronized(lock) {
+            if (sessionId != activeSessionId) false
+            else {
+                pending[id] = request
+                true
+            }
+        }
+        if (!accepted) {
+            if (continuation.isActive) continuation.resume(WebApiResult(0, null))
+            return
+        }
+        continuation.invokeOnCancellation { pending.remove(id, request) }
     }
 
     fun fail(id: String) {
-        val continuation = pending.remove(id) ?: return
+        val request = pending.remove(id) ?: return
+        val continuation = request.continuation
         if (continuation.isActive) continuation.resume(WebApiResult(0, null))
     }
 
-    fun failAll() {
-        val requests = pending.entries.toList()
-        requests.forEach { (id, continuation) ->
-            if (pending.remove(id, continuation) && continuation.isActive) {
-                continuation.resume(WebApiResult(0, null))
-            }
+    /** Invalidates this Activity's generation before draining it, closing the late-register race. */
+    fun failAll(sessionId: Long) {
+        val requests = synchronized(lock) {
+            if (sessionId != activeSessionId) return
+            activeSessionId += 1L
+            val matching = pending.entries.filter { it.value.sessionId == sessionId }
+            matching.forEach { (id, request) -> pending.remove(id, request) }
+            matching.map { it.value.continuation }
+        }
+        requests.forEach { continuation ->
+            if (continuation.isActive) continuation.resume(WebApiResult(0, null))
         }
     }
 
@@ -86,7 +120,8 @@ internal object JarvisAdminApiBridge {
         if (message.optString("type") != "jarvis_admin_api_result") return false
         val id = message.optString("id")
         if (id.isBlank()) return true
-        val continuation = pending.remove(id) ?: return true
+        val request = pending.remove(id) ?: return true
+        val continuation = request.continuation
         if (continuation.isActive) {
             continuation.resume(
                 WebApiResult(
@@ -100,6 +135,7 @@ internal object JarvisAdminApiBridge {
 }
 
 private suspend fun WebView.jarvisApi(
+    sessionId: Long,
     path: String,
     method: String = "GET",
     body: JSONObject? = null
@@ -108,7 +144,7 @@ private suspend fun WebView.jarvisApi(
         withTimeout(20_000L) {
             suspendCancellableCoroutine { continuation ->
                 val requestId = UUID.randomUUID().toString()
-                JarvisAdminApiBridge.register(requestId, continuation)
+                JarvisAdminApiBridge.register(sessionId, requestId, continuation)
                 val pathJson = JSONObject.quote(path)
                 val methodJson = JSONObject.quote(method)
                 val bodyJson = body?.let { JSONObject.quote(it.toString()) } ?: "null"
@@ -188,6 +224,7 @@ private fun formatAdminTimestamp(timestamp: Long): String {
 @Composable
 internal fun AdminDevicePanel(
     webView: WebView?,
+    bridgeSessionId: Long,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -215,7 +252,7 @@ internal fun AdminDevicePanel(
         refreshInFlight = true
         activeOperations += 1
         try {
-            val status = page.jarvisApi("/api/device-management/admin-status")
+            val status = page.jarvisApi(bridgeSessionId, "/api/device-management/admin-status")
             val statusBody = status.payload
             if (status.status != 200 || statusBody?.optBoolean("success") != true) {
                 configured = null
@@ -235,7 +272,7 @@ internal fun AdminDevicePanel(
                 feedback = "No Admin Device is configured yet."
                 return
             }
-            val list = page.jarvisApi("/api/device-management/sessions")
+            val list = page.jarvisApi(bridgeSessionId, "/api/device-management/sessions")
             if (list.status == 200 && list.payload?.optBoolean("success") == true) {
                 currentAdmin = true
                 feedback = "This phone is the current Admin Device."
@@ -325,7 +362,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy,
                                 onClick = {
                                     launchAdminAction {
-                                        val result = webView?.jarvisApi(
+                                        val result = webView?.jarvisApi(bridgeSessionId, 
                                             "/api/device-management/admin-bootstrap/request",
                                             "POST",
                                             JSONObject()
@@ -354,7 +391,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy && resendCooldown == 0,
                                 onClick = {
                                     launchAdminAction {
-                                        val result = webView?.jarvisApi(
+                                        val result = webView?.jarvisApi(bridgeSessionId, 
                                             "/api/device-management/admin-bootstrap/request",
                                             "POST",
                                             JSONObject()
@@ -373,7 +410,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
                                     launchAdminAction {
-                                        val result = webView?.jarvisApi(
+                                        val result = webView?.jarvisApi(bridgeSessionId, 
                                             "/api/device-management/admin-bootstrap/verify",
                                             "POST",
                                             JSONObject().put("otp", otp)
@@ -424,7 +461,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy,
                                 onClick = {
                                     launchAdminAction {
-                                        val result = webView?.jarvisApi(
+                                        val result = webView?.jarvisApi(bridgeSessionId, 
                                             "/api/device-management/admin-transfer/request",
                                             "POST",
                                             JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
@@ -453,7 +490,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy && resendCooldown == 0,
                                 onClick = {
                                     launchAdminAction {
-                                        val result = webView?.jarvisApi(
+                                        val result = webView?.jarvisApi(bridgeSessionId, 
                                             "/api/device-management/admin-transfer/request",
                                             "POST",
                                             JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
@@ -472,7 +509,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
                                     launchAdminAction {
-                                        val result = webView?.jarvisApi(
+                                        val result = webView?.jarvisApi(bridgeSessionId, 
                                             "/api/device-management/admin-transfer/verify",
                                             "POST",
                                             JSONObject().put("otp", otp)
@@ -519,7 +556,7 @@ internal fun AdminDevicePanel(
                     enabled = !busy,
                     onClick = {
                         launchAdminAction {
-                            val result = webView?.jarvisApi(
+                            val result = webView?.jarvisApi(bridgeSessionId, 
                                 "/api/device-management/sessions/" + target.sessionRef,
                                 "DELETE"
                             )
