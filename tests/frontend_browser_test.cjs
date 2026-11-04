@@ -334,6 +334,18 @@ test('Flask + Chromium rejects invalid PIN and protects private routes', async (
 test('Flask + Chromium completes real login, chat, history, and logout flow', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const pageErrors = [];
+  // Device inventory has dedicated mocked UI coverage above; keep this legacy
+  // login/chat E2E isolated from device-database setup.
+  await page.route('**/api/devices', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, devices: [] })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, sessions: [] })
+  }));
   page.on('pageerror', error => pageErrors.push(error.message));
 
   await page.goto(`${backendUrl}/login`);
