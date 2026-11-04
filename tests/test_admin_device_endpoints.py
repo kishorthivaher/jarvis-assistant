@@ -531,6 +531,49 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNotNone(requester["revoked_at"])
 
+    def test_admin_transfer_rechecks_target_session_at_atomic_update(self):
+        self._authenticate(self.admin_token)
+        now = jarvis_app.unix_time()
+        code = "123456"
+        digest = jarvis_app._device_secret_hash("admin-transfer-otp", code)
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
+               VALUES (1,?,?,?,?,0,?)""",
+            [digest,self.normal_hash,self.admin_hash,now+300,now],
+        )
+
+        original_hash_function = jarvis_app._device_secret_hash
+
+        def revoke_target_after_otp_read(purpose, value):
+            result = original_hash_function(purpose, value)
+            self.connection.execute(
+                "UPDATE jarvis_sessions SET revoked_at=? WHERE token_hash=?",
+                [jarvis_app.unix_time(), self.normal_hash],
+            )
+            return result
+
+        with patch.object(
+            jarvis_app, "_device_secret_hash",
+            side_effect=revoke_target_after_otp_read,
+        ):
+            response = self.client.post(
+                "/api/device-management/admin-transfer/verify",
+                json={"otp":code},
+                headers=self._same_origin(),
+            )
+
+        self.assertEqual(response.status_code, 409)
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id=1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.admin_hash)
+        target = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash=?",
+            [self.normal_hash],
+        ).fetchone()
+        self.assertIsNotNone(target["revoked_at"])
+
     def test_admin_transfer_is_single_use_and_resend_is_rate_limited(self):
         self._authenticate(self.admin_token)
         class MailResponse:
