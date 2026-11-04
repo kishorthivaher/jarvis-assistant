@@ -1176,6 +1176,16 @@ def block_cross_site_auth_requests():
         }), 403
 
     origin = request.headers.get("Origin")
+    if not origin:
+        # Fail closed for legacy or non-browser contexts that omit Origin and
+        # Fetch Metadata. Modern same-origin browser POSTs send Sec-Fetch-Site.
+        if fetch_site != "same-origin":
+            return jsonify({
+                "success": False,
+                "message": "Authentication request origin could not be verified."
+            }), 403
+        return None
+
     if origin:
         try:
             parsed_origin = urlsplit(origin)
