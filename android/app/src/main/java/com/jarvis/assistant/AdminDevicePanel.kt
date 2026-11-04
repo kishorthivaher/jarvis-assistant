@@ -31,6 +31,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.coroutines.resume
 
 private data class AdminSessionRow(
@@ -94,6 +97,16 @@ private suspend fun WebView.jarvisApi(
         }
     } catch (_: Exception) {
         if (continuation.isActive) continuation.resume(WebApiResult(0, null))
+    }
+}
+
+private fun formatAdminTimestamp(timestamp: Long): String {
+    if (timestamp <= 0L) return "Unknown"
+    return try {
+        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+            .format(Date(timestamp * 1000L))
+    } catch (_: Exception) {
+        "Unknown"
     }
 }
 
@@ -265,6 +278,7 @@ internal fun AdminDevicePanel(
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(item.deviceName + if (item.isCurrent) " (This phone)" else "")
                                 Text(item.platform + " • " + if (item.isAdmin) "Admin" else "Active")
+                                Text("Last active: " + formatAdminTimestamp(item.lastActive))
                                 if (!item.isCurrent) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TextButton(
