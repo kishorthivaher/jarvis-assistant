@@ -30,20 +30,6 @@ Run **Build JARVIS Android APK** manually from the Actions tab. The workflow exp
 
 The debug APK is for direct testing and is not a Play Store release. A release build will need a signing key stored securely in GitHub Actions secrets.
 
-## Admin Device security in the Android app
-
-The Android app includes a native **Admin Security** panel that uses the authenticated WebView session and the same Flask device-management APIs as the website.
-
-- The first Admin Device can be claimed from Android using a six-digit code sent to the configured recovery email.
-- The current Admin Device can view active authenticated login sessions.
-- The current Admin can transfer the Admin role to another active login after recovery-email OTP verification.
-- The current Admin can revoke other active login sessions; the current Admin session is protected by server-side authorization.
-- A non-Admin Android login can see that Admin is assigned elsewhere, but cannot list or revoke sessions or transfer Admin.
-
-These controls manage authenticated JARVIS login sessions. They are separate from owner-mobile pairing and the temporary/permanent additional-device pairing options described below. All privileged operations are enforced by the backend; hiding or changing the Android UI does not grant access.
-
-The Admin panel requires the matching backend version containing these Admin Device API routes. The current production Render service is intentionally not updated as part of this development work, so do not treat a production-connected APK as a verified test of these new controls until a matching test backend is available.
-
 ## Owner mobile setup
 
 1. Sign in to the development JARVIS website and open Devices.
