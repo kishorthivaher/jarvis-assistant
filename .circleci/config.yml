@@ -1,0 +1,56 @@
+version: 2.1
+
+jobs:
+  python-tests:
+    docker:
+      - image: cimg/python:3.11
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Compile Python sources
+          command: |
+            python -m py_compile app.py agents/windows/jarvis_agent.py agents/windows/executor.py
+      - run:
+          name: Install Python dependencies
+          command: |
+            python -m pip install --upgrade pip
+            pip install -r requirements.txt
+      - run:
+          name: Run Python unit and regression tests
+          command: |
+            python -m unittest discover -s tests -p 'test_*.py' -v
+
+  frontend-tests:
+    docker:
+      - image: cimg/node:22.12
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Check JavaScript syntax
+          command: |
+            node --check static/js/jarvis.js
+            node --check static/js/login.js
+            node --check static/js/device-control.js
+            node --check static/js/voice-mode.js
+      - run:
+          name: Run frontend smoke tests
+          command: |
+            node --test tests/voice_mode_smoke_test.cjs
+            node --test tests/frontend_smoke_test.cjs
+      - run:
+          name: Install Playwright Chromium
+          command: |
+            npm install --no-save --package-lock=false playwright
+            npx playwright install --with-deps chromium
+      - run:
+          name: Run browser tests
+          command: |
+            node --test tests/frontend_browser_test.cjs
+
+workflows:
+  jarvis-automated-tests:
+    jobs:
+      - python-tests
+      - frontend-tests
