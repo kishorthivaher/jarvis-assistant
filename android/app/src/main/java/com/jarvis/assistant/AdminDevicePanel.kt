@@ -438,6 +438,10 @@ internal fun AdminDevicePanel(
                         }
                     } else if (currentAdmin) {
                         Text("Only this Admin Device can transfer the Admin role or revoke another active login.")
+                        Text("Active login devices: " + sessions.size)
+                        if (sessions.none { !it.isCurrent }) {
+                            Text("No other active devices are currently signed in.")
+                        }
                         sessions.forEach { item ->
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(item.deviceName + if (item.isCurrent) " (This phone)" else "")
