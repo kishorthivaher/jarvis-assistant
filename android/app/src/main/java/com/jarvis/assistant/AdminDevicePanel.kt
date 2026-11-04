@@ -187,7 +187,9 @@ internal fun AdminDevicePanel(
     var mode by remember { mutableStateOf("overview") }
     var selectedTarget by remember { mutableStateOf<AdminSessionRow?>(null) }
     var feedback by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var activeOperations by remember { mutableStateOf(0) }
+    val busy = activeOperations > 0
+    var refreshInFlight by remember { mutableStateOf(false) }
     var resendCooldown by remember { mutableStateOf(0) }
     var revokeTarget by remember { mutableStateOf<AdminSessionRow?>(null) }
 
@@ -197,7 +199,9 @@ internal fun AdminDevicePanel(
             feedback = "JARVIS is still loading."
             return
         }
-        busy = true
+        if (refreshInFlight) return
+        refreshInFlight = true
+        activeOperations += 1
         try {
             val status = page.jarvisApi("/api/device-management/admin-status")
             val statusBody = status.payload
@@ -250,13 +254,14 @@ internal fun AdminDevicePanel(
                     ?: "Could not load active sessions. Try again."
             }
         } finally {
-            busy = false
+            refreshInFlight = false
+            activeOperations = (activeOperations - 1).coerceAtLeast(0)
         }
     }
 
     fun launchAdminAction(action: suspend () -> Unit) {
         scope.launch {
-            busy = true
+            activeOperations += 1
             try {
                 action()
             } catch (error: CancellationException) {
@@ -264,7 +269,7 @@ internal fun AdminDevicePanel(
             } catch (error: Exception) {
                 feedback = error.message?.take(120) ?: "The Admin action could not be completed. Try again."
             } finally {
-                busy = false
+                activeOperations = (activeOperations - 1).coerceAtLeast(0)
             }
         }
     }
