@@ -139,7 +139,7 @@ class JarvisAdminApiBridgeTest {
     @Test
     fun consumesAdminApiResponsesWithoutForwardingThemAsVoiceCommands() {
         assertTrue(
-            JarvisAdminApiBridge.complete(
+            JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), 
                 """{"type":"jarvis_admin_api_result","id":"unknown-request","status":200,"payload":{"success":true}}"""
             )
         )
@@ -148,7 +148,7 @@ class JarvisAdminApiBridgeTest {
     @Test
     fun leavesVoiceMessagesForTheExistingVoiceCommandHandler() {
         assertFalse(
-            JarvisAdminApiBridge.complete(
+            JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), 
                 """{"type":"voice_command","command":"what time is it"}"""
             )
         )
@@ -156,13 +156,13 @@ class JarvisAdminApiBridgeTest {
 
     @Test
     fun consumesMalformedJsonBridgeMessagesWithoutForwardingThem() {
-        assertTrue(JarvisAdminApiBridge.complete("{"))
-        assertTrue(JarvisAdminApiBridge.complete("["))
+        assertTrue(JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), "{"))
+        assertTrue(JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), "["))
     }
 
     @Test
     fun leavesPlainTextVoiceMessagesForTheExistingVoiceCommandHandler() {
-        assertFalse(JarvisAdminApiBridge.complete("what time is it"))
+        assertFalse(JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), "what time is it"))
     }
 }
 
@@ -194,6 +194,40 @@ class JarvisAdminApiBridgeLifecycleTest {
     }
 
     @Test
+    fun staleActivityCannotFailANewerActivityRequest() = runBlocking {
+        val oldSession = JarvisAdminApiBridge.beginSession()
+        val newSession = JarvisAdminApiBridge.beginSession()
+        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
+            JarvisAdminApiBridge.register(newSession, "new-request-survives-old-fail", continuation)
+            JarvisAdminApiBridge.fail(oldSession, "new-request-survives-old-fail")
+            JarvisAdminApiBridge.complete(newSession,
+                """{"type":"jarvis_admin_api_result","id":"new-request-survives-old-fail","status":204,"payload":{"success":true}}"""
+            )
+        }
+        assertEquals(204, result.status)
+        assertTrue(result.payload?.optBoolean("success") == true)
+        JarvisAdminApiBridge.failAll(newSession)
+    }
+
+    @Test
+    fun staleActivityCannotCompleteANewerActivityRequest() = runBlocking {
+        val oldSession = JarvisAdminApiBridge.beginSession()
+        val newSession = JarvisAdminApiBridge.beginSession()
+        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
+            JarvisAdminApiBridge.register(newSession, "new-request-stale-response", continuation)
+            JarvisAdminApiBridge.complete(oldSession,
+                """{"type":"jarvis_admin_api_result","id":"new-request-stale-response","status":500,"payload":{"success":false}}"""
+            )
+            JarvisAdminApiBridge.complete(newSession,
+                """{"type":"jarvis_admin_api_result","id":"new-request-stale-response","status":200,"payload":{"success":true}}"""
+            )
+        }
+        assertEquals(200, result.status)
+        assertTrue(result.payload?.optBoolean("success") == true)
+        JarvisAdminApiBridge.failAll(newSession)
+    }
+
+    @Test
     fun staleActivityCannotCloseANewerActivitySession() = runBlocking {
         val oldSession = JarvisAdminApiBridge.beginSession()
         val newSession = JarvisAdminApiBridge.beginSession()
@@ -202,7 +236,7 @@ class JarvisAdminApiBridgeLifecycleTest {
 
         val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
             JarvisAdminApiBridge.register(newSession, "new-session-request", continuation)
-            JarvisAdminApiBridge.complete(
+            JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), 
                 """{"type":"jarvis_admin_api_result","id":"new-session-request","status":200,"payload":{"success":true}}"""
             )
         }
