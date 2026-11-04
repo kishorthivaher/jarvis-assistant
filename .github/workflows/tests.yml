@@ -9,6 +9,7 @@ on:
       - feature/universal-device-control
       - feature/jarvis-admin-transfer
       - fix/admin-device-authorization-otp-atomic
+      - feature/website-device-admin-security-2026-11-04
   pull_request:
     branches:
       - backup-before-modular-update
@@ -49,6 +50,10 @@ jobs:
       - name: Run voice-mode smoke tests
         run: |
           node --test tests/voice_mode_smoke_test.cjs
+
+      - name: Run device management UI security contract tests
+        run: |
+          node --test tests/device_management_ui_test.cjs
 
       - name: Run frontend runtime smoke tests
         run: |
