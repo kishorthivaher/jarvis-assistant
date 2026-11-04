@@ -238,6 +238,9 @@ a{color:var(--accent)}
 .device-status{color:var(--muted);font-size:11px;margin:8px 0 14px}
 .device-status.error-text{color:var(--danger)}
 .device-list{display:grid;gap:10px}
+.device-section-title{margin:22px 0 9px;padding-bottom:8px;border-bottom:1px solid var(--line);color:var(--text);font-size:12px;font-weight:800;letter-spacing:.04em}
+.device-permissions select,.device-permissions input[aria-label*="email code"]{width:100%;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg-soft);color:var(--text);font:inherit;font-size:11px}
+.device-permissions button:disabled,.device-revoke:disabled{opacity:.55;cursor:not-allowed}
 .device-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 15px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
 .device-copy{min-width:0;display:grid;gap:6px}
 .device-title{font-size:13px;overflow-wrap:anywhere}
