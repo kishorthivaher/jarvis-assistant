@@ -67,11 +67,21 @@ internal object JarvisAdminApiBridge {
         if (continuation.isActive) continuation.resume(WebApiResult(0, null))
     }
 
+    fun failAll() {
+        val requests = pending.entries.toList()
+        requests.forEach { (id, continuation) ->
+            if (pending.remove(id, continuation) && continuation.isActive) {
+                continuation.resume(WebApiResult(0, null))
+            }
+        }
+    }
+
     fun complete(rawMessage: String): Boolean {
         val message = try {
             JSONObject(rawMessage)
         } catch (_: Exception) {
-            return false
+            // Malformed JSON bridge payloads must not fall through to voice-command handling.
+            return rawMessage.trimStart().let { it.startsWith("{") || it.startsWith("[") }
         }
         if (message.optString("type") != "jarvis_admin_api_result") return false
         val id = message.optString("id")
