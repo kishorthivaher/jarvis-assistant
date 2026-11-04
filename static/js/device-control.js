@@ -123,6 +123,9 @@
               });
               code.hidden = false;
               confirm.hidden = false;
+              // The server binds this OTP to the selected target session.
+              // Lock the selector so the UI cannot imply a different target.
+              select.disabled = true;
               code.focus();
               scheduleOtpResend(send, 'Resend email code');
               setStatus('Verification code sent to the registered recovery email. You can resend after 60 seconds.');
