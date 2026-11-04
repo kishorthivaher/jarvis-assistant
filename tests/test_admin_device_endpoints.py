@@ -153,6 +153,55 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNone(session_row["revoked_at"])
 
+    def test_admin_logout_rejects_cross_origin_request(self):
+        self._authenticate(self.admin_token)
+        response = self.client.post(
+            "/auth/logout",
+            headers={"Origin": "https://attacker.example"},
+        )
+        self.assertEqual(response.status_code, 403)
+        session_row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.admin_hash],
+        ).fetchone()
+        self.assertIsNone(session_row["revoked_at"])
+
+    def test_admin_session_revocation_rejects_cross_origin_request(self):
+        self._authenticate(self.admin_token)
+        response = self.client.delete(
+            f"/api/device-management/sessions/{self.normal_hash}",
+            headers={"Origin": "https://attacker.example"},
+        )
+        self.assertEqual(response.status_code, 403)
+        session_row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.normal_hash],
+        ).fetchone()
+        self.assertIsNone(session_row["revoked_at"])
+
+    def test_admin_transfer_request_and_verify_reject_cross_origin(self):
+        self._authenticate(self.admin_token)
+        headers = {"Origin": "https://attacker.example"}
+        request_response = self.client.post(
+            "/api/device-management/admin-transfer/request",
+            json={"target_session_ref": self.normal_hash},
+            headers=headers,
+        )
+        verify_response = self.client.post(
+            "/api/device-management/admin-transfer/verify",
+            json={"otp": "123456"},
+            headers=headers,
+        )
+        self.assertEqual(request_response.status_code, 403)
+        self.assertEqual(verify_response.status_code, 403)
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_admin_transfer_otp WHERE id=1"
+        ).fetchone())
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id=1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.admin_hash)
+
     def test_global_session_revocation_clears_stale_admin_and_transfer_otp(self):
         now = jarvis_app.unix_time()
         self.connection.execute(
