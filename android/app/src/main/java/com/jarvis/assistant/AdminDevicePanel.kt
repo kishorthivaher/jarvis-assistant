@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -186,6 +187,7 @@ internal fun AdminDevicePanel(
     var selectedTarget by remember { mutableStateOf<AdminSessionRow?>(null) }
     var feedback by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var resendCooldown by remember { mutableStateOf(0) }
     var revokeTarget by remember { mutableStateOf<AdminSessionRow?>(null) }
 
     suspend fun refresh() {
@@ -255,6 +257,13 @@ internal fun AdminDevicePanel(
         if (webView != null) refresh()
     }
 
+    LaunchedEffect(resendCooldown) {
+        if (resendCooldown > 0) {
+            delay(1_000L)
+            resendCooldown -= 1
+        }
+    }
+
     Button(
         modifier = modifier,
         enabled = !busy,
@@ -292,6 +301,7 @@ internal fun AdminDevicePanel(
                                         busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             mode = "bootstrap_otp"
+                                            resendCooldown = 60
                                             feedback = "Verification code sent. It expires in 5 minutes."
                                         } else {
                                             feedback = result?.payload?.optString("error")
@@ -310,10 +320,9 @@ internal fun AdminDevicePanel(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                             )
                             Button(
-                                enabled = !busy,
+                                enabled = !busy && resendCooldown == 0,
                                 onClick = {
                                     scope.launch {
-                                        otp = ""
                                         busy = true
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-bootstrap/request",
@@ -321,14 +330,15 @@ internal fun AdminDevicePanel(
                                             JSONObject()
                                         )
                                         busy = false
-                                        feedback = if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
-                                            "A new verification code was sent."
+                                        if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            resendCooldown = 60
+                                            feedback = "A new verification code was sent."
                                         } else {
-                                            result?.payload?.optString("error") ?: "Could not resend the code."
+                                            feedback = result?.payload?.optString("error") ?: "Could not resend the code."
                                         }
                                     }
                                 }
-                            ) { Text("RESEND EMAIL CODE") }
+                            ) { Text(if (resendCooldown > 0) "RESEND EMAIL CODE (${resendCooldown}s)" else "RESEND EMAIL CODE") }
                             Button(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
@@ -395,6 +405,7 @@ internal fun AdminDevicePanel(
                                         busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             mode = "transfer_verify"
+                                            resendCooldown = 60
                                             feedback = "Transfer code sent to the recovery email."
                                         } else {
                                             feedback = result?.payload?.optString("error")
@@ -413,10 +424,9 @@ internal fun AdminDevicePanel(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                             )
                             Button(
-                                enabled = !busy,
+                                enabled = !busy && resendCooldown == 0,
                                 onClick = {
                                     scope.launch {
-                                        otp = ""
                                         busy = true
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-transfer/request",
@@ -424,14 +434,15 @@ internal fun AdminDevicePanel(
                                             JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
                                         )
                                         busy = false
-                                        feedback = if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
-                                            "A new transfer code was sent."
+                                        if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            resendCooldown = 60
+                                            feedback = "A new transfer code was sent."
                                         } else {
-                                            result?.payload?.optString("error") ?: "Could not resend the transfer code."
+                                            feedback = result?.payload?.optString("error") ?: "Could not resend the transfer code."
                                         }
                                     }
                                 }
-                            ) { Text("RESEND TRANSFER CODE") }
+                            ) { Text(if (resendCooldown > 0) "RESEND TRANSFER CODE (${resendCooldown}s)" else "RESEND TRANSFER CODE") }
                             Button(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
