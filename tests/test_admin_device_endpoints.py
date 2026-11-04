@@ -497,7 +497,7 @@ class AdminDeviceEndpointTests(unittest.TestCase):
             """INSERT INTO jarvis_admin_transfer_otp
                (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
                VALUES (1,?,?,?,?,0,?)""",
-            [digest,self.normal_hash,self.admin_hash,self.admin_hash,now+300,now],
+            [digest,self.normal_hash,self.admin_hash,now+300,now],
         )
 
         original_hash_function = jarvis_app._device_secret_hash
