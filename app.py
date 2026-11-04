@@ -2816,14 +2816,26 @@ def request_initial_admin_claim():
            (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
            SELECT 1, ?, ?, ?, ?, 0, ?
            WHERE NOT EXISTS (SELECT 1 FROM jarvis_session_admin WHERE id=1)
+             AND EXISTS (
+               SELECT 1 FROM jarvis_sessions s
+               JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+               WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
+             )
            ON CONFLICT(id) DO UPDATE SET
            code_hash=excluded.code_hash,target_token_hash=excluded.target_token_hash,
            requester_token_hash=excluded.requester_token_hash,expires_at=excluded.expires_at,
            attempts=0,last_sent_at=excluded.last_sent_at
            WHERE jarvis_admin_transfer_otp.last_sent_at <= ?
              AND NOT EXISTS (SELECT 1 FROM jarvis_session_admin WHERE id=1)
+             AND EXISTS (
+               SELECT 1 FROM jarvis_sessions s
+               JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+               WHERE s.token_hash=excluded.requester_token_hash
+                 AND s.revoked_at IS NULL AND s.expires_at>?
+             )
            RETURNING id""",
-        [digest,current_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,now-OTP_RESEND_SECONDS],
+        [digest,current_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,
+         current_hash,now,now-OTP_RESEND_SECONDS,current_hash,now],
     ).fetchone()
     if not claimed:
         return jsonify({"success": False, "error": "An Admin may already be configured, or please wait before requesting another code."}), 409
