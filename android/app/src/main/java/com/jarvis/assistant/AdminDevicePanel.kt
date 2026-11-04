@@ -313,6 +313,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy,
                                 onClick = {
                                     scope.launch {
+                                        otp = ""
                                         busy = true
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-bootstrap/request",
@@ -415,6 +416,7 @@ internal fun AdminDevicePanel(
                                 enabled = !busy,
                                 onClick = {
                                     scope.launch {
+                                        otp = ""
                                         busy = true
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-transfer/request",
