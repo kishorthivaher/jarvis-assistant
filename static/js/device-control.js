@@ -60,16 +60,22 @@
     if (timer) window.clearInterval(timer);
     otpExpiryTimers.delete(note);
   }
-  function startOtpExpiry(note, seconds = 300) {
+  function startOtpExpiry(note, seconds = 300, verifyButton = null) {
     stopOtpExpiry(note);
+    if (verifyButton) verifyButton.disabled = false;
     let remaining = Math.max(1, Number(seconds) || 300);
     const update = () => {
+      if (!note.isConnected) {
+        stopOtpExpiry(note);
+        return;
+      }
       const minutes = Math.floor(remaining / 60);
       const secondsLeft = String(remaining % 60).padStart(2, '0');
       note.textContent = remaining > 0
         ? 'Email code expires in ' + minutes + ':' + secondsLeft + '.'
         : 'Email code expired. Request a new code before verifying.';
       if (remaining <= 0) {
+        if (verifyButton) verifyButton.disabled = true;
         const timer = otpExpiryTimers.get(note);
         if (timer) window.clearInterval(timer);
         otpExpiryTimers.delete(note);
@@ -172,7 +178,7 @@
               code.hidden = false;
               confirm.hidden = false;
               code.focus();
-              startOtpExpiry(codeExpiry, 300);
+              startOtpExpiry(codeExpiry, 300, confirm);
               scheduleOtpResend(send, 'Resend email code');
               setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
             } catch (error) {
@@ -546,7 +552,7 @@
         code.hidden = false;
         verify.hidden = false;
         code.focus();
-        startOtpExpiry(codeExpiry, 300);
+        startOtpExpiry(codeExpiry, 300, verify);
         scheduleOtpResend(send, 'Resend verification code');
         setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
       } catch (error) {
