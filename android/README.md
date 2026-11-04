@@ -42,6 +42,8 @@ The Android app includes a native **Admin Security** panel that uses the authent
 
 These controls manage authenticated JARVIS login sessions. They are separate from owner-mobile pairing and the temporary/permanent additional-device pairing options described below. All privileged operations are enforced by the backend; hiding or changing the Android UI does not grant access.
 
+The Admin panel requires the matching backend version containing these Admin Device API routes. The current production Render service is intentionally not updated as part of this development work, so do not treat a production-connected APK as a verified test of these new controls until a matching test backend is available.
+
 ## Owner mobile setup
 
 1. Sign in to the development JARVIS website and open Devices.
