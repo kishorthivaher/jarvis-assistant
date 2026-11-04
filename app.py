@@ -2934,13 +2934,48 @@ def request_admin_transfer():
     claimed = get_db().execute(
         """INSERT INTO jarvis_admin_transfer_otp
            (id,code_hash,target_token_hash,requester_token_hash,expires_at,attempts,last_sent_at)
-           VALUES (1,?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET
+           SELECT 1,?,?,?,?,0,?
+           WHERE EXISTS (
+             SELECT 1 FROM jarvis_session_admin
+             WHERE id=1 AND token_hash=?
+           )
+           AND EXISTS (
+             SELECT 1 FROM jarvis_sessions requester
+             JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=requester.auth_epoch
+             WHERE requester.token_hash=? AND requester.revoked_at IS NULL
+               AND requester.expires_at>?
+           )
+           AND EXISTS (
+             SELECT 1 FROM jarvis_sessions target
+             JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=target.auth_epoch
+             WHERE target.token_hash=? AND target.revoked_at IS NULL
+               AND target.expires_at>?
+           )
+           ON CONFLICT(id) DO UPDATE SET
            code_hash=excluded.code_hash,target_token_hash=excluded.target_token_hash,
            requester_token_hash=excluded.requester_token_hash,expires_at=excluded.expires_at,
            attempts=0,last_sent_at=excluded.last_sent_at
            WHERE jarvis_admin_transfer_otp.last_sent_at <= ?
+             AND EXISTS (
+               SELECT 1 FROM jarvis_session_admin
+               WHERE id=1 AND token_hash=excluded.requester_token_hash
+             )
+             AND EXISTS (
+               SELECT 1 FROM jarvis_sessions requester
+               JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=requester.auth_epoch
+               WHERE requester.token_hash=excluded.requester_token_hash
+                 AND requester.revoked_at IS NULL AND requester.expires_at>?
+             )
+             AND EXISTS (
+               SELECT 1 FROM jarvis_sessions target
+               JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=target.auth_epoch
+               WHERE target.token_hash=excluded.target_token_hash
+                 AND target.revoked_at IS NULL AND target.expires_at>?
+             )
            RETURNING id""",
-        [digest,target_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,now-OTP_RESEND_SECONDS],
+        [digest,target_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,
+         current_hash,current_hash,now,target_hash,now,
+         now-OTP_RESEND_SECONDS,current_hash,now,target_hash,now],
     ).fetchone()
     if not claimed:
         return jsonify({"success":False,"error":"Please wait before requesting another code."}),429
