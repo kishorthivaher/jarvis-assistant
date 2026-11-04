@@ -2975,7 +2975,7 @@ def request_admin_transfer():
            RETURNING id""",
         [digest,target_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,
          current_hash,current_hash,now,target_hash,now,
-         now-OTP_RESEND_SECONDS,current_hash,now,target_hash,now],
+         now-OTP_RESEND_SECONDS,now,now],
     ).fetchone()
     if not claimed:
         return jsonify({"success":False,"error":"Please wait before requesting another code."}),429
