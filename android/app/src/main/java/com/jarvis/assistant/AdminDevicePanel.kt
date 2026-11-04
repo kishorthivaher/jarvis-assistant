@@ -314,7 +314,7 @@ internal fun AdminDevicePanel(
                         if (mode == "bootstrap_otp") {
                             OutlinedTextField(
                                 value = otp,
-                                onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                                onValueChange = { otp = it.filter { digit -> digit in '0'..'9' }.take(6) },
                                 label = { Text("6-digit email code") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
@@ -419,7 +419,7 @@ internal fun AdminDevicePanel(
                         if (mode == "transfer_verify" && selectedTarget != null) {
                             OutlinedTextField(
                                 value = otp,
-                                onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                                onValueChange = { otp = it.filter { digit -> digit in '0'..'9' }.take(6) },
                                 label = { Text("6-digit email code") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
