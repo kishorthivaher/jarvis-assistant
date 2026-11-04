@@ -2835,7 +2835,7 @@ def request_initial_admin_claim():
              )
            RETURNING id""",
         [digest,current_hash,current_hash,now+OTP_EXPIRY_SECONDS,now,
-         current_hash,now,now-OTP_RESEND_SECONDS,current_hash,now],
+         current_hash,now,now-OTP_RESEND_SECONDS,now],
     ).fetchone()
     if not claimed:
         return jsonify({"success": False, "error": "An Admin may already be configured, or please wait before requesting another code."}), 409
