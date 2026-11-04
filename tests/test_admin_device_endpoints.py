@@ -151,6 +151,27 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNone(session_row["revoked_at"])
 
+    def test_global_session_revocation_clears_stale_admin_and_transfer_otp(self):
+        now = jarvis_app.unix_time()
+        self.connection.execute(
+            """INSERT INTO jarvis_admin_transfer_otp
+               (id, code_hash, target_token_hash, requester_token_hash,
+                expires_at, attempts, last_sent_at)
+               VALUES (1, 'otp-hash', ?, ?, ?, 0, ?)""",
+            [self.normal_hash, self.admin_hash, now + 300, now],
+        )
+        self.assertTrue(jarvis_app.revoke_all_server_sessions())
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone())
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_admin_transfer_otp WHERE id = 1"
+        ).fetchone())
+        revoked = self.connection.execute(
+            "SELECT COUNT(*) AS count FROM jarvis_sessions WHERE revoked_at IS NOT NULL"
+        ).fetchone()
+        self.assertEqual(revoked["count"], 2)
+
     def test_stale_otp_cannot_transfer_after_concurrent_replacement(self):
         self._authenticate(self.admin_token)
         now = jarvis_app.unix_time()
