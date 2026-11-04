@@ -88,6 +88,13 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("scheduleOtpResend(send, 'Resend email code')", source)
         self.assertIn("scheduleOtpResend(send, 'Resend verification code')", source)
 
+    def test_admin_transfer_target_locks_after_otp_is_issued(self):
+        source = (APP_PATH.parent / "static" / "js" / "device-control.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("select.disabled = true;", source)
+        self.assertIn("server binds this OTP to the selected target session", source)
+
     def test_otp_resend_cooldown_is_atomic(self):
         source = route_source("request_admin_transfer")
         self.assertIn("ON CONFLICT(id) DO UPDATE SET", source)
