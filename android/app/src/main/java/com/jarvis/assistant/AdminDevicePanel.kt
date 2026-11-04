@@ -255,7 +255,8 @@ internal fun AdminDevicePanel(
     }
 
     fun launchAdminAction(action: suspend () -> Unit) {
-        launchAdminAction {
+        scope.launch {
+            busy = true
             try {
                 action()
             } catch (error: CancellationException) {
@@ -263,6 +264,7 @@ internal fun AdminDevicePanel(
             } catch (error: Exception) {
                 feedback = error.message?.take(120) ?: "The Admin action could not be completed. Try again."
             } finally {
+                busy = false
             }
         }
     }
