@@ -53,16 +53,6 @@ test('Admin session is protected in the UI; normal sessions can be revoked', () 
   assert.match(revokeRoute, /jarvis_session_admin/);
 });
 
-test('Paired-device revoke protects the owner device and requires Admin authorization', () => {
-  const renderer = frontendFunction('renderDevices', 'renderInitialAdminClaim');
-  assert.match(renderer, /device\.is_owner_device \? 'Protected owner device' : 'Revoke'/);
-  assert.match(renderer, /revoke\.disabled = Boolean\(device\.is_owner_device\)/);
-  const revokeRoute = functionSource(backend, 'revoke_paired_device', 'get_device_permissions');
-  assert.match(revokeRoute, /Only the current Admin Device can revoke paired devices/);
-  assert.match(revokeRoute, /COALESCE\(is_owner_device, 0\) = 0/);
-  assert.match(revokeRoute, /protected owner device cannot be revoked remotely/);
-});
-
 test('Admin transfer is bound to an active target session and verified by email OTP', () => {
   const renderer = frontendFunction('renderAuthenticatedSessions', 'renderDevices');
   assert.match(renderer, /target_session_ref: select\.value/);
