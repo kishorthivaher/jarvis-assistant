@@ -95,6 +95,9 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("otp.target_token_hash=?", source)
         self.assertIn("otp.expires_at>?", source)
         self.assertIn("otp.attempts<?", source)
+        self.assertIn("requester.revoked_at IS NULL", source)
+        self.assertIn("requester.expires_at>?", source)
+        self.assertIn("sec.auth_epoch=requester.auth_epoch", source)
         self.assertIn("DELETE FROM jarvis_admin_transfer_otp", source)
 
 
