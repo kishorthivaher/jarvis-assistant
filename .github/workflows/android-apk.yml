@@ -1,6 +1,6 @@
 name: Build JARVIS Android APK
 on:
-  # APK generation is manual; pull-request validation runs the Android JVM tests.
+  # Build only when explicitly requested; do not generate APKs on normal commits.
   workflow_dispatch:
 permissions:
   contents: read
