@@ -3022,6 +3022,11 @@ def verify_admin_transfer():
     changed=get_db().execute(
         """UPDATE jarvis_session_admin SET token_hash=?,assigned_at=?
            WHERE id=1 AND token_hash=? AND EXISTS (
+             SELECT 1 FROM jarvis_sessions requester
+             JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=requester.auth_epoch
+             WHERE requester.token_hash=? AND requester.revoked_at IS NULL
+               AND requester.expires_at>?
+           ) AND EXISTS (
              SELECT 1 FROM jarvis_sessions s JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
              WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
            ) AND EXISTS (
@@ -3031,8 +3036,8 @@ def verify_admin_transfer():
                AND otp.target_token_hash=?
                AND otp.expires_at>? AND otp.attempts<?
            ) RETURNING token_hash""",
-        [otp["target_token_hash"],now,current_hash,otp["target_token_hash"],now,
-         supplied,current_hash,otp["target_token_hash"],now,OTP_MAX_ATTEMPTS],
+        [otp["target_token_hash"],now,current_hash,current_hash,now,
+         otp["target_token_hash"],now,supplied,current_hash,otp["target_token_hash"],now,OTP_MAX_ATTEMPTS],
     ).fetchone()
     if not changed:
         return jsonify({"success":False,"error":"Target device inactive or Admin role changed. Refresh and retry."}),409
