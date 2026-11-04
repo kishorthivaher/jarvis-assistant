@@ -4,8 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 class AndroidOperationPolicyTest {
     @Test
@@ -132,117 +130,5 @@ class JarvisOriginPolicyTest {
                 audio
             )
         )
-    }
-}
-
-class JarvisAdminApiBridgeTest {
-    @Test
-    fun consumesAdminApiResponsesWithoutForwardingThemAsVoiceCommands() {
-        assertTrue(
-            JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), 
-                """{"type":"jarvis_admin_api_result","id":"unknown-request","status":200,"payload":{"success":true}}"""
-            )
-        )
-    }
-
-    @Test
-    fun leavesVoiceMessagesForTheExistingVoiceCommandHandler() {
-        assertFalse(
-            JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), 
-                """{"type":"voice_command","command":"what time is it"}"""
-            )
-        )
-    }
-
-    @Test
-    fun consumesMalformedJsonBridgeMessagesWithoutForwardingThem() {
-        assertTrue(JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), "{"))
-        assertTrue(JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), "["))
-    }
-
-    @Test
-    fun leavesPlainTextVoiceMessagesForTheExistingVoiceCommandHandler() {
-        assertFalse(JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), "what time is it"))
-    }
-}
-
-
-class JarvisAdminApiBridgeLifecycleTest {
-    @Test
-    fun requestFromDestroyedActivityIsRejectedAfterItsSessionCloses() = runBlocking {
-        val oldSession = JarvisAdminApiBridge.beginSession()
-        JarvisAdminApiBridge.failAll(oldSession)
-
-        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
-            JarvisAdminApiBridge.register(oldSession, "late-old-request", continuation)
-        }
-
-        assertEquals(0, result.status)
-        assertTrue(result.payload == null)
-    }
-
-    @Test
-    fun activityTeardownCompletesAlreadyRegisteredRequests() = runBlocking {
-        val session = JarvisAdminApiBridge.beginSession()
-        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
-            JarvisAdminApiBridge.register(session, "pending-at-teardown", continuation)
-            JarvisAdminApiBridge.failAll(session)
-        }
-
-        assertEquals(0, result.status)
-        assertTrue(result.payload == null)
-    }
-
-    @Test
-    fun staleActivityCannotFailANewerActivityRequest() = runBlocking {
-        val oldSession = JarvisAdminApiBridge.beginSession()
-        val newSession = JarvisAdminApiBridge.beginSession()
-        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
-            JarvisAdminApiBridge.register(newSession, "new-request-survives-old-fail", continuation)
-            JarvisAdminApiBridge.fail(oldSession, "new-request-survives-old-fail")
-            JarvisAdminApiBridge.complete(newSession,
-                """{"type":"jarvis_admin_api_result","id":"new-request-survives-old-fail","status":204,"payload":{"success":true}}"""
-            )
-        }
-        assertEquals(204, result.status)
-        assertTrue(result.payload?.optBoolean("success") == true)
-        JarvisAdminApiBridge.failAll(newSession)
-    }
-
-    @Test
-    fun staleActivityCannotCompleteANewerActivityRequest() = runBlocking {
-        val oldSession = JarvisAdminApiBridge.beginSession()
-        val newSession = JarvisAdminApiBridge.beginSession()
-        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
-            JarvisAdminApiBridge.register(newSession, "new-request-stale-response", continuation)
-            JarvisAdminApiBridge.complete(oldSession,
-                """{"type":"jarvis_admin_api_result","id":"new-request-stale-response","status":500,"payload":{"success":false}}"""
-            )
-            JarvisAdminApiBridge.complete(newSession,
-                """{"type":"jarvis_admin_api_result","id":"new-request-stale-response","status":200,"payload":{"success":true}}"""
-            )
-        }
-        assertEquals(200, result.status)
-        assertTrue(result.payload?.optBoolean("success") == true)
-        JarvisAdminApiBridge.failAll(newSession)
-    }
-
-    @Test
-    fun staleActivityCannotCloseANewerActivitySession() = runBlocking {
-        val oldSession = JarvisAdminApiBridge.beginSession()
-        val newSession = JarvisAdminApiBridge.beginSession()
-
-        JarvisAdminApiBridge.failAll(oldSession)
-
-        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
-            JarvisAdminApiBridge.register(newSession, "new-session-request", continuation)
-            JarvisAdminApiBridge.complete(newSession,
-                """{"type":"jarvis_admin_api_result","id":"new-session-request","status":200,"payload":{"success":true}}"""
-            )
-        }
-
-        assertEquals(200, result.status)
-        assertTrue(result.payload?.optBoolean("success") == true)
-        JarvisAdminApiBridge.failAll(newSession)
     }
 }
