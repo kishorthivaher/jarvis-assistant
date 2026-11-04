@@ -456,6 +456,38 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(admin["token_hash"], self.admin_hash)
 
+    def test_transfer_otp_request_rechecks_admin_role_atomically(self):
+        self._authenticate(self.admin_token)
+        original_hash_function = jarvis_app._device_secret_hash
+
+        def transfer_admin_before_otp_reservation(purpose, value):
+            digest = original_hash_function(purpose, value)
+            self.connection.execute(
+                "UPDATE jarvis_session_admin SET token_hash = ? WHERE id = 1",
+                [self.normal_hash],
+            )
+            return digest
+
+        with patch.object(
+            jarvis_app, "_device_secret_hash",
+            side_effect=transfer_admin_before_otp_reservation,
+        ), patch.object(jarvis_app.requests, "post") as send:
+            response = self.client.post(
+                "/api/device-management/admin-transfer/request",
+                json={"target_session_ref": self.normal_hash},
+                headers=self._same_origin(),
+            )
+
+        self.assertEqual(response.status_code, 429)
+        send.assert_not_called()
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_admin_transfer_otp WHERE id = 1"
+        ).fetchone())
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.normal_hash)
+
     def test_admin_transfer_is_single_use_and_resend_is_rate_limited(self):
         self._authenticate(self.admin_token)
         class MailResponse:
