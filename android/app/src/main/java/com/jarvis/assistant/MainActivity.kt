@@ -119,9 +119,11 @@ class MainActivity : ComponentActivity() {
     private val permissionSummary = mutableStateOf("No device permissions synced")
     private val isOwnerMobile = mutableStateOf(false)
     private var agentLoop: Job? = null
+    private var adminApiBridgeSessionId: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        adminApiBridgeSessionId = JarvisAdminApiBridge.beginSession()
         deviceAgent = JarvisAndroidDeviceAgent(applicationContext)
         if (deviceAgent.isPaired()) JarvisDeviceSyncWorker.schedule(applicationContext)
         window.statusBarColor = AndroidColor.rgb(7, 17, 31)
@@ -316,6 +318,7 @@ class MainActivity : ComponentActivity() {
                             }
                             AdminDevicePanel(
                                 webView = activeWebView,
+                                bridgeSessionId = adminApiBridgeSessionId,
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
                             )
                         } else {
@@ -544,7 +547,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         agentLoop?.cancel()
-        JarvisAdminApiBridge.failAll()
+        JarvisAdminApiBridge.failAll(adminApiBridgeSessionId)
         actionBridge = null
         activeJarvisWebView?.let { webView ->
             webView.stopLoading()
