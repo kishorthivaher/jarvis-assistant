@@ -272,16 +272,6 @@ test('Chromium loads Device Management, protects Admin UI, and requests email tr
 test('Chromium disables initial Admin claim when the server says the OTP is already expired', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   let bootstrapRequest = false;
-  await page.route('**/api/device-management/sessions', route => route.fulfill({
-    status: 403,
-    contentType: 'application/json',
-    body: JSON.stringify({ success: false, error: 'Admin Device required.' })
-  }));
-  await page.route('**/api/device-management/admin-status', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ success: true, admin_configured: false })
-  }));
   await page.route('**/api/device-management/admin-bootstrap/request', async route => {
     bootstrapRequest = true;
     await route.fulfill({
@@ -295,6 +285,16 @@ test('Chromium disables initial Admin claim when the server says the OTP is alre
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ reply: 'unused' })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: false, error: 'Admin Device required.' })
+  }));
+  await page.route('**/api/device-management/admin-status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, admin_configured: false })
   }));
   await page.locator('[data-view="devices"]').click();
   const claim = page.locator('#authenticatedSessionList');
