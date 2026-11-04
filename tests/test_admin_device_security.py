@@ -60,6 +60,18 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("otp.attempts<?", source)
         self.assertIn("ON CONFLICT(id) DO NOTHING", source)
 
+    def test_transfer_otp_issue_rechecks_admin_and_both_sessions_atomically(self):
+        source = route_source("request_admin_transfer")
+        self.assertIn("INSERT INTO jarvis_admin_transfer_otp", source)
+        self.assertIn("WHERE EXISTS (", source)
+        self.assertIn("FROM jarvis_session_admin", source)
+        self.assertIn("token_hash=excluded.requester_token_hash", source)
+        self.assertIn("requester.revoked_at IS NULL", source)
+        self.assertIn("target.revoked_at IS NULL", source)
+        self.assertIn("sec.auth_epoch=requester.auth_epoch", source)
+        self.assertIn("sec.auth_epoch=target.auth_epoch", source)
+        self.assertIn("RETURNING id", source)
+
     def test_admin_otp_resend_controls_reenable_after_cooldown(self):
         source = (APP_PATH.parent / "static" / "js" / "device-control.js").read_text(
             encoding="utf-8"
