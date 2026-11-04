@@ -78,6 +78,7 @@ test('OTP UI communicates the resend cooldown and expiry without replacing serve
   assert.match(frontend, /function startOtpExpiry/);
   assert.match(frontend, /startOtpExpiry\(codeExpiry, 300, (?:confirm|verify)\)/);
   assert.match(frontend, /verifyButton\.disabled = true/);
+  assert.match(frontend, /otpResult\.expires_in_seconds \|\| 300/);
   assert.match(frontend, /setInterval\(update, 1000\)/);
   assert.match(backend, /OTP_EXPIRY_SECONDS = 300/);
   assert.match(backend, /OTP_RESEND_SECONDS = 60/);
