@@ -112,18 +112,15 @@ internal object JarvisOriginPolicy {
 }
 
 class MainActivity : ComponentActivity() {
-    private var activeJarvisWebView: WebView? = null
     private var actionBridge: JarvisAndroidActionBridge? = null
     private lateinit var deviceAgent: JarvisAndroidDeviceAgent
     private val agentStatus = mutableStateOf("Android device not paired")
     private val permissionSummary = mutableStateOf("No device permissions synced")
     private val isOwnerMobile = mutableStateOf(false)
     private var agentLoop: Job? = null
-    private var adminApiBridgeSessionId: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        adminApiBridgeSessionId = JarvisAdminApiBridge.beginSession()
         deviceAgent = JarvisAndroidDeviceAgent(applicationContext)
         if (deviceAgent.isPaired()) JarvisDeviceSyncWorker.schedule(applicationContext)
         window.statusBarColor = AndroidColor.rgb(7, 17, 31)
@@ -179,7 +176,6 @@ class MainActivity : ComponentActivity() {
                                 factory = { context ->
                                     WebView(context).apply {
                                         activeWebView = this
-                                        activeJarvisWebView = this
                                         setBackgroundColor(AndroidColor.rgb(7, 17, 31))
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
@@ -210,9 +206,7 @@ class MainActivity : ComponentActivity() {
                                                         sourceOrigin.toString()
                                                     )
                                                 ) {
-                                                    if (!JarvisAdminApiBridge.complete(adminApiBridgeSessionId, command)) {
-                                                        bridge.handleVoiceCommand(command)
-                                                    }
+                                                    bridge.handleVoiceCommand(command)
                                                 }
                                             }
                                         }
@@ -267,10 +261,7 @@ class MainActivity : ComponentActivity() {
                                         loadUrl(VOICE_ACCESS_URL)
                                     }
                                 },
-                                update = { view ->
-                                    activeWebView = view
-                                    activeJarvisWebView = view
-                                }
+                                update = { view -> activeWebView = view }
                             )
 
                             Column(
@@ -316,11 +307,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            AdminDevicePanel(
-                                webView = activeWebView,
-                                bridgeSessionId = adminApiBridgeSessionId,
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
-                            )
                         } else {
                             Box(
                                 modifier = Modifier
@@ -547,15 +533,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         agentLoop?.cancel()
-        JarvisAdminApiBridge.failAll(adminApiBridgeSessionId)
         actionBridge = null
-        activeJarvisWebView?.let { webView ->
-            webView.stopLoading()
-            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-            webView.removeAllViews()
-            webView.destroy()
-        }
-        activeJarvisWebView = null
+        // WebView is released by Compose when the activity is destroyed.
         super.onDestroy()
     }
 }
