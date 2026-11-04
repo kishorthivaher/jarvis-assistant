@@ -53,7 +53,9 @@ class AndroidNetworkSecurityConfigTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         match = re.search(r'Regex\("([^"]+)"\)', gradle)
         self.assertIsNotNone(match)
-        allowed = re.compile(match.group(1))
+        # Gradle Kotlin string literals escape regex backslashes once.
+        pattern = match.group(1).replace("\\\\", "\\")
+        allowed = re.compile(pattern)
         self.assertTrue(allowed.fullmatch("https://jarvis.example.com"))
         for host in ("localhost", "127.0.0.1", "10.0.2.2"):
             self.assertTrue(allowed.fullmatch("http://" + host))
