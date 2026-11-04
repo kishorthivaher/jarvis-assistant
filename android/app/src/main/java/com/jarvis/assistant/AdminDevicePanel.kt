@@ -52,7 +52,7 @@ private data class AdminSessionRow(
     val isAdmin: Boolean
 )
 
-private data class WebApiResult(val status: Int, val payload: JSONObject?)
+internal data class WebApiResult(val status: Int, val payload: JSONObject?)
 
 internal object JarvisAdminApiBridge {
     private data class PendingRequest(
