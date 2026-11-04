@@ -18,6 +18,7 @@ class AdminDeviceEndpointTests(unittest.TestCase):
     def setUp(self):
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.executescript("""
             CREATE TABLE jarvis_sessions (
                 token_hash TEXT PRIMARY KEY,
@@ -35,7 +36,8 @@ class AdminDeviceEndpointTests(unittest.TestCase):
                 device_name TEXT,
                 platform TEXT,
                 user_agent TEXT,
-                last_active_at INTEGER
+                last_active_at INTEGER,
+                FOREIGN KEY (token_hash) REFERENCES jarvis_sessions(token_hash)
             );
             CREATE TABLE jarvis_session_admin (
                 id INTEGER PRIMARY KEY,
@@ -171,6 +173,25 @@ class AdminDeviceEndpointTests(unittest.TestCase):
             "SELECT COUNT(*) AS count FROM jarvis_sessions WHERE revoked_at IS NOT NULL"
         ).fetchone()
         self.assertEqual(revoked["count"], 2)
+
+    def test_session_cleanup_deletes_metadata_before_foreign_key_parent_rows(self):
+        self.connection.execute(
+            "UPDATE jarvis_sessions SET revoked_at=? WHERE token_hash=?",
+            [jarvis_app.unix_time(), self.normal_hash],
+        )
+        self.assertTrue(jarvis_app.cleanup_server_sessions())
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_sessions WHERE token_hash=?",
+            [self.normal_hash],
+        ).fetchone())
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_session_metadata WHERE token_hash=?",
+            [self.normal_hash],
+        ).fetchone())
+        self.assertIsNotNone(self.connection.execute(
+            "SELECT 1 FROM jarvis_sessions WHERE token_hash=?",
+            [self.admin_hash],
+        ).fetchone())
 
     def test_stale_otp_cannot_transfer_after_concurrent_replacement(self):
         self._authenticate(self.admin_token)
