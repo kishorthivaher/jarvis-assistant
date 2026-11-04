@@ -249,6 +249,25 @@ internal fun AdminDevicePanel(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                             )
                             Button(
+                                enabled = !busy,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        val result = webView?.jarvisApi(
+                                            "/api/device-management/admin-bootstrap/request",
+                                            "POST",
+                                            JSONObject()
+                                        )
+                                        busy = false
+                                        feedback = if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            "A new verification code was sent."
+                                        } else {
+                                            result?.payload?.optString("error") ?: "Could not resend the code."
+                                        }
+                                    }
+                                }
+                            ) { Text("RESEND EMAIL CODE") }
+                            Button(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
                                     scope.launch {
@@ -331,6 +350,25 @@ internal fun AdminDevicePanel(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                             )
+                            Button(
+                                enabled = !busy,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        val result = webView?.jarvisApi(
+                                            "/api/device-management/admin-transfer/request",
+                                            "POST",
+                                            JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
+                                        )
+                                        busy = false
+                                        feedback = if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            "A new transfer code was sent."
+                                        } else {
+                                            result?.payload?.optString("error") ?: "Could not resend the transfer code."
+                                        }
+                                    }
+                                }
+                            ) { Text("RESEND TRANSFER CODE") }
                             Button(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
