@@ -838,7 +838,8 @@ def is_server_session_valid(token):
 def revoke_all_server_sessions():
     """Invalidate every active device session after a successful PIN reset."""
     try:
-        get_db().execute(
+        db = get_db()
+        db.execute(
             """
             UPDATE jarvis_sessions
             SET revoked_at = ?
@@ -846,6 +847,11 @@ def revoke_all_server_sessions():
             """,
             [unix_time()],
         )
+        # A PIN reset invalidates every prior session. Clear the singleton
+        # Admin pointer as well so the next verified login can bootstrap a
+        # new Admin Device instead of inheriting an unusable token hash.
+        db.execute("DELETE FROM jarvis_session_admin WHERE id = 1")
+        db.execute("DELETE FROM jarvis_admin_transfer_otp WHERE id = 1")
         return True
     except Exception as error:
         print("JARVIS all-session revocation failed:", type(error).__name__)
