@@ -93,6 +93,16 @@ test('OTP UI communicates the resend cooldown and expiry without replacing serve
   assert.match(backend, /OTP_MAX_ATTEMPTS = 5/);
 });
 
+test('Pairing-code countdown honors a zero-second server expiry without starting a timer', () => {
+  const pairing = frontendFunction('showPairingCode', 'syncSessionControls');
+  assert.match(pairing, /seconds == null \? 300 : Number\(seconds\)/);
+  assert.match(pairing, /Number\.isFinite\(parsedSeconds\)/);
+  assert.match(pairing, /Math\.max\(0, Math\.floor\(parsedSeconds\)\)/);
+  assert.match(pairing, /Pairing code expired\. Generate a new code\./);
+  assert.match(pairing, /if \(remaining > 0\) expiryTimer = window\.setInterval\(update, 1000\)/);
+  assert.doesNotMatch(pairing, /Number\(seconds\) \|\| 300/);
+});
+
 test('Initial Admin bootstrap remains recovery-email verified and single-use', () => {
   assert.match(frontend, /\/api\/device-management\/admin-bootstrap\/request/);
   assert.match(frontend, /\/api\/device-management\/admin-bootstrap\/verify/);
