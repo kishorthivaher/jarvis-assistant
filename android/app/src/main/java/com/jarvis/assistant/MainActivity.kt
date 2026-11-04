@@ -307,6 +307,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            AdminDevicePanel(
+                                webView = activeWebView,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
+                            )
                         } else {
                             Box(
                                 modifier = Modifier
