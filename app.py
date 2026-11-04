@@ -1112,6 +1112,18 @@ def auth_logout():
     was_authenticated = bool(session.get("jarvis_authenticated"))
     server_token = session.get("jarvis_server_token")
     if server_token:
+        # Never revoke the only Admin session through ordinary logout. Doing so
+        # would leave the singleton Admin record pointing at an unusable token
+        # and permanently lock out session management.
+        token_hash = _session_token_hash(server_token)
+        admin = get_db().execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        if admin and hmac.compare_digest(admin["token_hash"], token_hash):
+            return jsonify({
+                "success": False,
+                "message": "Transfer Admin access to another active device before logging out."
+            }), 403
         if not revoke_server_session(server_token):
             return jsonify({
                 "success": False,
