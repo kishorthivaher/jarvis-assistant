@@ -63,7 +63,9 @@
   function startOtpExpiry(note, seconds = 300, verifyButton = null) {
     stopOtpExpiry(note);
     if (verifyButton) verifyButton.disabled = false;
-    let remaining = Math.max(1, Number(seconds) || 300);
+    const parsedSeconds = Number(seconds);
+    let remaining = Number.isFinite(parsedSeconds) ? Math.max(0, Math.floor(parsedSeconds)) : 300;
+    note.hidden = false;
     const update = () => {
       if (!note.isConnected) {
         stopOtpExpiry(note);
@@ -71,21 +73,20 @@
       }
       const minutes = Math.floor(remaining / 60);
       const secondsLeft = String(remaining % 60).padStart(2, '0');
-      note.textContent = remaining > 0
-        ? 'Email code expires in ' + minutes + ':' + secondsLeft + '.'
-        : 'Email code expired. Request a new code before verifying.';
       if (remaining <= 0) {
+        note.textContent = 'Email code expired. Request a new code before verifying.';
         if (verifyButton) verifyButton.disabled = true;
-        const timer = otpExpiryTimers.get(note);
-        if (timer) window.clearInterval(timer);
-        otpExpiryTimers.delete(note);
+        stopOtpExpiry(note);
+        return;
       }
+      note.textContent = 'Email code expires in ' + minutes + ':' + secondsLeft + '.';
       remaining -= 1;
     };
-    note.hidden = false;
     update();
-    const timer = window.setInterval(update, 1000);
-    otpExpiryTimers.set(note, timer);
+    if (remaining > 0) {
+      const timer = window.setInterval(update, 1000);
+      otpExpiryTimers.set(note, timer);
+    }
   }
   function renderAuthenticatedSessions(sessions) {
     if (!sessionList) return;
@@ -178,9 +179,15 @@
               code.hidden = false;
               confirm.hidden = false;
               code.focus();
-              startOtpExpiry(codeExpiry, otpResult.expires_in_seconds || 300, confirm);
+              const expiresIn = Number.isFinite(Number(otpResult.expires_in_seconds))
+                ? Math.max(0, Number(otpResult.expires_in_seconds))
+                : 300;
+              startOtpExpiry(codeExpiry, expiresIn, confirm);
               scheduleOtpResend(send, 'Resend email code');
-              setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
+              const expiryMinutes = Math.floor(expiresIn / 60);
+              const expirySeconds = String(expiresIn % 60).padStart(2, '0');
+              setStatus('Verification code sent to the registered recovery email. It expires in ' +
+                expiryMinutes + ':' + expirySeconds + '.');
             } catch (error) {
               setStatus(error.message, true);
               send.disabled = false;
