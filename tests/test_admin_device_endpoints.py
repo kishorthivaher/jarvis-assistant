@@ -59,12 +59,23 @@ class AdminDeviceEndpointTests(unittest.TestCase):
                 details TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE jarvis_devices (
+                device_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                is_owner_device INTEGER NOT NULL DEFAULT 0,
+                revoked_at INTEGER
+            );
         """)
         self.connection.execute(
             "INSERT INTO jarvis_security (id, auth_epoch) VALUES (1, 1)"
         )
         self.db_patch = patch.object(jarvis_app, "get_db", return_value=self.connection)
         self.db_patch.start()
+        self.owner_id_patch = patch.object(
+            jarvis_app, "_device_owner_id", return_value="test-owner"
+        )
+        self.owner_id_patch.start()
+        self.addCleanup(self.owner_id_patch.stop)
         self.addCleanup(self.db_patch.stop)
         self.addCleanup(self.connection.close)
         self.client = jarvis_app.app.test_client()
@@ -130,6 +141,53 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         row = self.connection.execute(
             "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
             [self.normal_hash],
+        ).fetchone()
+        self.assertIsNotNone(row["revoked_at"])
+
+    def _add_paired_device(self, device_id, is_owner_device=False):
+        self.connection.execute(
+            """INSERT INTO jarvis_devices
+               (device_id, owner_id, is_owner_device, revoked_at)
+               VALUES (?, 'test-owner', ?, NULL)""",
+            [device_id, 1 if is_owner_device else 0],
+        )
+
+    def test_normal_session_cannot_revoke_paired_device(self):
+        self._add_paired_device("paired-normal")
+        self._authenticate(self.normal_token)
+        response = self.client.delete(
+            "/api/devices/paired-normal",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 403)
+        row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_devices WHERE device_id='paired-normal'"
+        ).fetchone()
+        self.assertIsNone(row["revoked_at"])
+
+    def test_admin_cannot_revoke_protected_owner_device(self):
+        self._add_paired_device("owner-device", is_owner_device=True)
+        self._authenticate(self.admin_token)
+        response = self.client.delete(
+            "/api/devices/owner-device",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 403)
+        row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_devices WHERE device_id='owner-device'"
+        ).fetchone()
+        self.assertIsNone(row["revoked_at"])
+
+    def test_admin_can_revoke_non_owner_paired_device(self):
+        self._add_paired_device("paired-normal")
+        self._authenticate(self.admin_token)
+        response = self.client.delete(
+            "/api/devices/paired-normal",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 200)
+        row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_devices WHERE device_id='paired-normal'"
         ).fetchone()
         self.assertIsNotNone(row["revoked_at"])
 
