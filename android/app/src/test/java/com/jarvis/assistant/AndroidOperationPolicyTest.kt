@@ -153,7 +153,13 @@ class JarvisAdminApiBridgeTest {
     }
 
     @Test
-    fun ignoresMalformedBridgeMessagesSafely() {
-        assertFalse(JarvisAdminApiBridge.complete("not-json"))
+    fun consumesMalformedJsonBridgeMessagesWithoutForwardingThem() {
+        assertTrue(JarvisAdminApiBridge.complete("{"))
+        assertTrue(JarvisAdminApiBridge.complete("["))
+    }
+
+    @Test
+    fun leavesPlainTextVoiceMessagesForTheExistingVoiceCommandHandler() {
+        assertFalse(JarvisAdminApiBridge.complete("what time is it"))
     }
 }
