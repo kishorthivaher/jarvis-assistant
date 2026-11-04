@@ -110,7 +110,10 @@
       const role = document.createElement('span');
       role.className = 'device-state ' + (item.is_admin ? 'online' : 'offline');
       role.textContent = item.is_admin ? 'ADMIN DEVICE' : 'NORMAL';
-      actions.appendChild(role);
+      const sessionState = document.createElement('span');
+      sessionState.className = 'device-state ' + (item.is_current ? 'online' : 'offline');
+      sessionState.textContent = item.is_current ? 'CURRENT SESSION' : 'ACTIVE SESSION';
+      actions.append(role, sessionState);
       if (item.is_current) {
         const current = document.createElement('span');
         current.className = 'device-state online';
