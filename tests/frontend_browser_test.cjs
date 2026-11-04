@@ -260,7 +260,11 @@ test('Chromium loads Device Management, protects Admin UI, and requests email tr
   assert.deepEqual(transferRequest, { target_session_ref: 'b'.repeat(64) });
 
   await adminCard.getByLabel('Six-digit Admin transfer email code').fill('123456');
+  const verifyResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-transfer/verify')
+  );
   await adminCard.getByRole('button', { name: 'Confirm Admin transfer' }).click();
+  await verifyResponse;
   assert.deepEqual(transferVerify, { otp: '123456' });
   await page.close();
 });
