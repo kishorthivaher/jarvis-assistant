@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -90,8 +91,10 @@ private suspend fun WebView.jarvisApi(
     path: String,
     method: String = "GET",
     body: JSONObject? = null
-): WebApiResult = withTimeout(20_000L) {
-    suspendCancellableCoroutine { continuation ->
+): WebApiResult {
+    return try {
+        withTimeout(20_000L) {
+            suspendCancellableCoroutine { continuation ->
         val requestId = UUID.randomUUID().toString()
         JarvisAdminApiBridge.register(requestId, continuation)
         val pathJson = JSONObject.quote(path)
@@ -151,6 +154,11 @@ private suspend fun WebView.jarvisApi(
         } catch (_: Exception) {
             JarvisAdminApiBridge.fail(requestId)
         }
+    }
+            }
+        }
+    } catch (_: TimeoutCancellationException) {
+        WebApiResult(0, null)
     }
 }
 
