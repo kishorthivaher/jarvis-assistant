@@ -206,7 +206,9 @@ class MainActivity : ComponentActivity() {
                                                         sourceOrigin.toString()
                                                     )
                                                 ) {
-                                                    bridge.handleVoiceCommand(command)
+                                                    if (!JarvisAdminApiBridge.complete(command)) {
+                                                        bridge.handleVoiceCommand(command)
+                                                    }
                                                 }
                                             }
                                         }
