@@ -236,7 +236,7 @@ class JarvisAdminApiBridgeLifecycleTest {
 
         val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
             JarvisAdminApiBridge.register(newSession, "new-session-request", continuation)
-            JarvisAdminApiBridge.complete(JarvisAdminApiBridge.beginSession(), 
+            JarvisAdminApiBridge.complete(newSession,
                 """{"type":"jarvis_admin_api_result","id":"new-session-request","status":200,"payload":{"success":true}}"""
             )
         }
