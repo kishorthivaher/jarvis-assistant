@@ -132,3 +132,28 @@ class JarvisOriginPolicyTest {
         )
     }
 }
+
+class JarvisAdminApiBridgeTest {
+    @Test
+    fun consumesAdminApiResponsesWithoutForwardingThemAsVoiceCommands() {
+        assertTrue(
+            JarvisAdminApiBridge.complete(
+                """{"type":"jarvis_admin_api_result","id":"unknown-request","status":200,"payload":{"success":true}}"""
+            )
+        )
+    }
+
+    @Test
+    fun leavesVoiceMessagesForTheExistingVoiceCommandHandler() {
+        assertFalse(
+            JarvisAdminApiBridge.complete(
+                """{"type":"voice_command","command":"what time is it"}"""
+            )
+        )
+    }
+
+    @Test
+    fun ignoresMalformedBridgeMessagesSafely() {
+        assertFalse(JarvisAdminApiBridge.complete("not-json"))
+    }
+}
