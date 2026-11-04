@@ -90,8 +90,12 @@ internal object JarvisAdminApiBridge {
         continuation.invokeOnCancellation { pending.remove(id, request) }
     }
 
-    fun fail(id: String) {
-        val request = pending.remove(id) ?: return
+    fun fail(sessionId: Long, id: String) {
+        val request = synchronized(lock) {
+            val current = pending[id] ?: return
+            if (current.sessionId != sessionId || !pending.remove(id, current)) return
+            current
+        }
         val continuation = request.continuation
         if (continuation.isActive) continuation.resume(WebApiResult(0, null))
     }
@@ -110,17 +114,21 @@ internal object JarvisAdminApiBridge {
         }
     }
 
-    fun complete(rawMessage: String): Boolean {
+    fun complete(sessionId: Long, rawMessage: String): Boolean {
         val message = try {
             JSONObject(rawMessage)
         } catch (_: Exception) {
-            // Malformed JSON bridge payloads must not fall through to voice-command handling.
             return rawMessage.trimStart().let { it.startsWith("{") || it.startsWith("[") }
         }
         if (message.optString("type") != "jarvis_admin_api_result") return false
         val id = message.optString("id")
         if (id.isBlank()) return true
-        val request = pending.remove(id) ?: return true
+        val request = synchronized(lock) {
+            if (sessionId != activeSessionId) return true
+            val current = pending[id] ?: return true
+            if (current.sessionId != sessionId || !pending.remove(id, current)) return true
+            current
+        }
         val continuation = request.continuation
         if (continuation.isActive) {
             continuation.resume(
@@ -196,13 +204,13 @@ private suspend fun WebView.jarvisApi(
                     evaluateJavascript(script) { encoded ->
                         try {
                             val result = JSONTokener(encoded ?: "null").nextValue() as? String
-                            if (result != "started") JarvisAdminApiBridge.fail(requestId)
+                            if (result != "started") JarvisAdminApiBridge.fail(sessionId, requestId)
                         } catch (_: Exception) {
-                            JarvisAdminApiBridge.fail(requestId)
+                            JarvisAdminApiBridge.fail(sessionId, requestId)
                         }
                     }
                 } catch (_: Exception) {
-                    JarvisAdminApiBridge.fail(requestId)
+                    JarvisAdminApiBridge.fail(sessionId, requestId)
                 }
             }
         }
