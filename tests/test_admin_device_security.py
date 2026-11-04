@@ -51,6 +51,13 @@ class AdminDeviceSecuritySourceTests(unittest.TestCase):
         self.assertIn("ON CONFLICT(id) DO NOTHING", verify_source)
         self.assertIn("RETURNING token_hash", verify_source)
 
+    def test_initial_admin_otp_reservation_rechecks_live_session_atomically(self):
+        source = route_source("request_initial_admin_claim")
+        self.assertIn("JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch", source)
+        self.assertIn("s.revoked_at IS NULL", source)
+        self.assertIn("s.expires_at>?", source)
+        self.assertIn("excluded.requester_token_hash", source)
+
     def test_initial_admin_claim_rechecks_live_session_and_origin_atomically(self):
         source = route_source("verify_initial_admin_claim")
         self.assertIn("_same_origin_device_request()", source)
