@@ -642,16 +642,25 @@
   }
   function showPairingCode(code, seconds) {
     pairingPanel.hidden = false; pairingCode.textContent = code;
-    let remaining = Math.max(0, Number(seconds) || 300);
     if (expiryTimer) window.clearInterval(expiryTimer);
+    expiryTimer = null;
+    const parsedSeconds = seconds == null ? 300 : Number(seconds);
+    let remaining = Number.isFinite(parsedSeconds)
+      ? Math.max(0, Math.floor(parsedSeconds))
+      : 300;
     const update = () => {
       pairingExpiry.textContent = remaining > 0
         ? 'Expires in ' + Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
         : 'Pairing code expired. Generate a new code.';
-      if (remaining <= 0) { window.clearInterval(expiryTimer); expiryTimer = null; }
+      if (remaining <= 0) {
+        if (expiryTimer) window.clearInterval(expiryTimer);
+        expiryTimer = null;
+        return;
+      }
       remaining -= 1;
     };
-    update(); expiryTimer = window.setInterval(update, 1000);
+    update();
+    if (remaining > 0) expiryTimer = window.setInterval(update, 1000);
   }
   function syncSessionControls() {
     const owner = sessionType.value === 'owner';
