@@ -130,13 +130,15 @@ private suspend fun WebView.jarvisApi(
                           const controller = new AbortController();
                           options.signal = controller.signal;
                           const timer = setTimeout(() => controller.abort(), 15000);
-                          let response;
-                          try { response = await fetch($pathJson, options); }
-                          finally { clearTimeout(timer); }
-                          const raw = await response.text();
-                          let payload = null;
-                          try { payload = JSON.parse(raw); } catch (_) {}
-                          sendResult(response.status, payload);
+                          try {
+                            const response = await fetch($pathJson, options);
+                            const raw = await response.text();
+                            let payload = null;
+                            try { payload = JSON.parse(raw); } catch (_) {}
+                            sendResult(response.status, payload);
+                          } finally {
+                            clearTimeout(timer);
+                          }
                         } catch (_) {
                           sendResult(0, null);
                         }
