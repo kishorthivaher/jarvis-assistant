@@ -207,7 +207,7 @@
           });
           const transferNote = document.createElement('p');
           transferNote.className = 'device-permission-note';
-          transferNote.textContent = 'The selected device must already be signed in. The current Admin remains protected until the email code is verified successfully.';
+          transferNote.textContent = 'Choose a device that is already signed in. Enter the recovery-email code on this current Admin Device; the selected device becomes Admin only after successful verification.';
           transfer.append(heading, transferNote, select, send, code, codeExpiry, confirm);
           card.appendChild(transfer);
         }
