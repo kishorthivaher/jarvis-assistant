@@ -307,6 +307,53 @@ test('Chromium disables initial Admin claim when the server says the OTP is alre
   await page.close();
 });
 
+test('Chromium keeps initial Admin verification disabled when a request fails after OTP expiry', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: false, error: 'Admin Device required.' })
+  }));
+  await page.route('**/api/device-management/admin-status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, admin_configured: false })
+  }));
+  await page.route('**/api/device-management/admin-bootstrap/request', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, expires_in_seconds: 1 })
+  }));
+  await page.route('**/api/device-management/admin-bootstrap/verify', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: 'Email code expired.' })
+    });
+  });
+
+  await page.locator('[data-view="devices"]').click();
+  const claim = page.locator('#authenticatedSessionList');
+  await claim.getByText('Set up the first Admin Device', { exact: true }).waitFor();
+  await claim.getByRole('button', { name: 'Send verification code' }).click();
+  const verify = claim.getByRole('button', { name: 'Verify and claim Admin' });
+  await claim.getByLabel('Six-digit initial Admin email code').fill('123456');
+  const verifyResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-bootstrap/verify')
+  );
+  await verify.click();
+  await verifyResponse;
+  await page.getByText('Email code expired. Request a new code before verifying.', { exact: true }).waitFor();
+  assert.equal(await verify.isDisabled(), true);
+  await page.close();
+});
+
 test('Chromium lets the current Admin revoke another active login session', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const sessions = [
