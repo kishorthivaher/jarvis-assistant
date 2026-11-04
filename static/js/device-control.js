@@ -209,7 +209,9 @@
               await loadDevices();
             } catch (error) {
               setStatus(error.message, true);
-              confirm.disabled = false;
+              if (!codeExpiry.textContent.startsWith('Email code expired.')) {
+                confirm.disabled = false;
+              }
             }
           });
           const transferNote = document.createElement('p');
@@ -589,7 +591,9 @@
         await loadDevices();
       } catch (error) {
         setStatus(error.message, true);
-        verify.disabled = false;
+        if (!codeExpiry.textContent.startsWith('Email code expired.')) {
+          verify.disabled = false;
+        }
       }
     });
     panel.append(title, note, send, code, codeExpiry, verify);
