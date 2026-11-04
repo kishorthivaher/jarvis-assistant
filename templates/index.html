@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261102-session1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261104-admin-security1">
 </head>
 <body>
   <div class="app-shell">
@@ -191,7 +191,7 @@
 
       <section class="view-panel" id="view-devices">
         <div class="section-card">
-          <div class="section-head"><div><div class="eyebrow">SECURE DEVICE NETWORK</div><h2>Paired devices</h2><p>Connect and manage your own Windows PC and Android phone.</p></div><span class="count-chip">OWNER CONTROL</span></div>
+          <div class="section-head"><div><div class="eyebrow">SECURE DEVICE NETWORK</div><h2>Device &amp; Admin Security</h2><p>Review active JARVIS logins, revoke other sessions, and transfer Admin ownership securely.</p></div><span class="count-chip">OWNER CONTROL</span></div>
           <div class="device-session-controls">
             <label>Device type
               <select id="deviceTargetPlatform" disabled><option value="android" selected>Owner Android mobile</option></select>
@@ -206,7 +206,8 @@
           <p class="data-note">First, pair your own Android phone as the one owner mobile. After that, create every Windows/Android pairing code from the owner mobile app itself. The owner mobile is separate from the one temporary and one permanent device slots.</p>
           <div class="device-toolbar"><button type="button" id="createDevicePairing" class="primary">＋ Pair my owner mobile</button><button type="button" id="refreshDevices">↻ Refresh devices</button></div>
           <p id="deviceStatus" class="device-status" role="status">Loading device sessions…</p>
-          <h3 class="device-section-title">Logged-in devices</h3>
+          <h3 class="device-section-title">Account login sessions</h3>
+          <p class="device-security-note">Once assigned, the Admin Device is protected from remote logout, revoke, and disable actions. Transfer Admin through recovery-email verification before moving that protection to another active device.</p>
           <div id="authenticatedSessionList" class="device-list"><div class="empty-state">Loading signed-in sessions…</div></div>
           <h3 class="device-section-title">Paired agents</h3>
           <div id="deviceList" class="device-list"><div class="empty-state">Loading paired devices…</div></div>
