@@ -166,6 +166,17 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNone(session_row["revoked_at"])
 
+    def test_auth_logout_fails_closed_when_origin_metadata_is_missing(self):
+        self._authenticate(self.admin_token)
+        response = self.client.post("/auth/logout")
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("origin could not be verified", response.get_json()["message"])
+        session_row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.admin_hash],
+        ).fetchone()
+        self.assertIsNone(session_row["revoked_at"])
+
     def test_admin_session_revocation_rejects_cross_origin_request(self):
         self._authenticate(self.admin_token)
         response = self.client.delete(
