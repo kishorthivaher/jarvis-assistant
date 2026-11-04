@@ -266,10 +266,10 @@ internal fun AdminDevicePanel(
                 configured = null
                 currentAdmin = false
                 sessions = emptyList()
-                feedback = if (status.status == 0 || statusBody == null) {
-                    "Please sign in to JARVIS before managing Admin security."
-                } else {
-                    statusBody.optString("error", "Admin status is unavailable.")
+                feedback = when {
+                    status.status == 0 -> "Could not reach JARVIS securely. Check the internet connection and Android System WebView, then try again."
+                    statusBody == null -> "JARVIS returned an unexpected response. Please sign in and try again."
+                    else -> statusBody.optString("error", "Admin status is unavailable.")
                 }
                 return
             }
