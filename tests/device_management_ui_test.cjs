@@ -81,6 +81,7 @@ test('OTP UI communicates the resend cooldown and expiry without replacing serve
   assert.match(frontend, /Math\.max\(0, Number\(otpResult\.expires_in_seconds\)\)/);
   assert.match(frontend, /Email code expired\. Request a new code before verifying\./);
   assert.match(frontend, /verifyButton\.disabled = true/);
+  assert.equal((frontend.match(/if \(!codeExpiry\.textContent\.startsWith\('Email code expired\.'\)\)/g) || []).length, 2);
   assert.match(frontend, /if \(remaining > 0\)/);
   assert.match(frontend, /Verification code sent to the registered recovery email\. It expires in/);
   assert.match(frontend, /startOtpExpiry\(codeExpiry, expiresIn, verify\)/);
