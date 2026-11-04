@@ -3028,16 +3028,45 @@ def list_paired_devices():
 def revoke_paired_device(device_id):
     if not _same_origin_device_request():
         return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    # Paired-device management is an Admin-only operation. Normal signed-in
+    # sessions must not be able to disable another device through this route.
+    current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    admin = get_db().execute(
+        "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+    ).fetchone()
+    if not admin or not hmac.compare_digest(admin["token_hash"], current_hash):
+        return jsonify({
+            "success": False,
+            "error": "Only the current Admin Device can revoke paired devices.",
+        }), 403
+
+    # The owner device is protected independently of the Admin session row.
+    # It cannot be remotely revoked from the paired-device inventory.
     result = get_db().execute(
         """
         UPDATE jarvis_devices
         SET revoked_at = ?
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND COALESCE(is_owner_device, 0) = 0
         RETURNING device_id
         """,
         [unix_time(), device_id, _device_owner_id()],
     ).fetchone()
     if not result:
+        owner_device = get_db().execute(
+            """
+            SELECT 1 FROM jarvis_devices
+            WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+              AND COALESCE(is_owner_device, 0) = 1
+            """,
+            [device_id, _device_owner_id()],
+        ).fetchone()
+        if owner_device:
+            return jsonify({
+                "success": False,
+                "error": "The protected owner device cannot be revoked remotely.",
+            }), 403
         return jsonify({"success": False, "error": "Device not found or already revoked."}), 404
     log_audit("device_revoked", target=device_id, status="success")
     return jsonify({"success": True, "device_id": device_id})
