@@ -354,6 +354,66 @@ test('Chromium keeps initial Admin verification disabled when a request fails af
   await page.close();
 });
 
+test('Chromium keeps Admin transfer verification disabled when the OTP expires during a failed request', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const sessions = [
+    {
+      session_ref: 'e'.repeat(64),
+      device_name: 'Current Admin',
+      platform: 'windows',
+      login_at: 1793779200,
+      last_active_at: 1793782800,
+      is_admin: true,
+      is_current: true
+    },
+    {
+      session_ref: 'f'.repeat(64),
+      device_name: 'Target phone',
+      platform: 'android',
+      login_at: 1793775600,
+      last_active_at: 1793781000,
+      is_admin: false,
+      is_current: false
+    }
+  ];
+  await page.route('**/api/device-management/admin-transfer/request', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, expires_in_seconds: 3 })
+  }));
+  await page.route('**/api/device-management/admin-transfer/verify', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: 'Email code expired.' })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, sessions);
+  await page.locator('[data-view="devices"]').click();
+  const adminCard = page.locator('#authenticatedSessionList .device-item')
+    .filter({ hasText: 'Current Admin' });
+  await adminCard.getByLabel('New Admin device').selectOption('f'.repeat(64));
+  await adminCard.getByRole('button', { name: 'Send email code' }).click();
+  const code = adminCard.getByLabel('Six-digit Admin transfer email code');
+  await code.waitFor({ state: 'visible' });
+  await code.fill('123456');
+  const verify = adminCard.getByRole('button', { name: 'Confirm Admin transfer' });
+  const verifyResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-transfer/verify')
+  );
+  await verify.click();
+  await verifyResponse;
+  await adminCard.getByText('Email code expired. Request a new code before verifying.', { exact: true }).waitFor();
+  assert.equal(await verify.isDisabled(), true);
+  await page.close();
+});
+
 test('Chromium lets the current Admin revoke another active login session', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const sessions = [
