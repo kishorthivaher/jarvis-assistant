@@ -112,6 +112,7 @@ internal object JarvisOriginPolicy {
 }
 
 class MainActivity : ComponentActivity() {
+    private var activeJarvisWebView: WebView? = null
     private var actionBridge: JarvisAndroidActionBridge? = null
     private lateinit var deviceAgent: JarvisAndroidDeviceAgent
     private val agentStatus = mutableStateOf("Android device not paired")
@@ -176,6 +177,7 @@ class MainActivity : ComponentActivity() {
                                 factory = { context ->
                                     WebView(context).apply {
                                         activeWebView = this
+                                        activeJarvisWebView = this
                                         setBackgroundColor(AndroidColor.rgb(7, 17, 31))
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
@@ -263,7 +265,10 @@ class MainActivity : ComponentActivity() {
                                         loadUrl(VOICE_ACCESS_URL)
                                     }
                                 },
-                                update = { view -> activeWebView = view }
+                                update = { view ->
+                                    activeWebView = view
+                                    activeJarvisWebView = view
+                                }
                             )
 
                             Column(
@@ -540,7 +545,13 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         agentLoop?.cancel()
         actionBridge = null
-        // WebView is released by Compose when the activity is destroyed.
+        activeJarvisWebView?.let { webView ->
+            webView.stopLoading()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.removeAllViews()
+            webView.destroy()
+        }
+        activeJarvisWebView = null
         super.onDestroy()
     }
 }
