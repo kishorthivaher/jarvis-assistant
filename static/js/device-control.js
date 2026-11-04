@@ -171,14 +171,14 @@
             }
             send.disabled = true;
             try {
-              await api('/api/device-management/admin-transfer/request', {
+              const otpResult = await api('/api/device-management/admin-transfer/request', {
                 method: 'POST',
                 body: JSON.stringify({target_session_ref: select.value})
               });
               code.hidden = false;
               confirm.hidden = false;
               code.focus();
-              startOtpExpiry(codeExpiry, 300, confirm);
+              startOtpExpiry(codeExpiry, otpResult.expires_in_seconds || 300, confirm);
               scheduleOtpResend(send, 'Resend email code');
               setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
             } catch (error) {
@@ -545,14 +545,14 @@
     send.addEventListener('click', async () => {
       send.disabled = true;
       try {
-        await api('/api/device-management/admin-bootstrap/request', {
+        const otpResult = await api('/api/device-management/admin-bootstrap/request', {
           method: 'POST',
           body: JSON.stringify({})
         });
         code.hidden = false;
         verify.hidden = false;
         code.focus();
-        startOtpExpiry(codeExpiry, 300, verify);
+        startOtpExpiry(codeExpiry, otpResult.expires_in_seconds || 300, verify);
         scheduleOtpResend(send, 'Resend verification code');
         setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
       } catch (error) {
