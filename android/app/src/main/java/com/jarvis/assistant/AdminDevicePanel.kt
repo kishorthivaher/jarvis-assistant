@@ -26,14 +26,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 private data class AdminSessionRow(
@@ -47,56 +51,106 @@ private data class AdminSessionRow(
 
 private data class WebApiResult(val status: Int, val payload: JSONObject?)
 
+internal object JarvisAdminApiBridge {
+    private val pending = ConcurrentHashMap<String, CancellableContinuation<WebApiResult>>()
+
+    fun register(id: String, continuation: CancellableContinuation<WebApiResult>) {
+        pending[id] = continuation
+        continuation.invokeOnCancellation { pending.remove(id, continuation) }
+    }
+
+    fun fail(id: String) {
+        val continuation = pending.remove(id) ?: return
+        if (continuation.isActive) continuation.resume(WebApiResult(0, null))
+    }
+
+    fun complete(rawMessage: String): Boolean {
+        val message = try {
+            JSONObject(rawMessage)
+        } catch (_: Exception) {
+            return false
+        }
+        if (message.optString("type") != "jarvis_admin_api_result") return false
+        val id = message.optString("id")
+        if (id.isBlank()) return true
+        val continuation = pending.remove(id) ?: return true
+        if (continuation.isActive) {
+            continuation.resume(
+                WebApiResult(
+                    status = message.optInt("status", 0),
+                    payload = message.optJSONObject("payload")
+                )
+            )
+        }
+        return true
+    }
+}
+
 private suspend fun WebView.jarvisApi(
     path: String,
     method: String = "GET",
     body: JSONObject? = null
-): WebApiResult = suspendCancellableCoroutine { continuation ->
-    val pathJson = JSONObject.quote(path)
-    val methodJson = JSONObject.quote(method)
-    val bodyJson = body?.let { JSONObject.quote(it.toString()) } ?: "null"
-    val script = """
-        (async function () {
-          try {
-            const options = {
-              method: $methodJson,
-              credentials: 'same-origin',
-              headers: {'Accept': 'application/json', 'Content-Type': 'application/json'}
-            };
-            if ($bodyJson !== null) options.body = $bodyJson;
-            const controller = new AbortController();
-            options.signal = controller.signal;
-            const timer = setTimeout(() => controller.abort(), 15000);
-            let response;
-            try { response = await fetch($pathJson, options); }
-            finally { clearTimeout(timer); }
-            const raw = await response.text();
-            let payload = null;
-            try { payload = JSON.parse(raw); } catch (_) {}
-            return JSON.stringify({status: response.status, payload: payload});
-          } catch (_) {
-            return JSON.stringify({status: 0, payload: null});
-          }
-        })()
-    """.trimIndent()
-    try {
-        evaluateJavascript(script) { encoded ->
-            if (!continuation.isActive) return@evaluateJavascript
-            try {
-                val decoded = JSONTokener(encoded ?: "null").nextValue() as? String
-                val result = decoded?.let { JSONObject(it) }
-                continuation.resume(
-                    WebApiResult(
-                        status = result?.optInt("status", 0) ?: 0,
-                        payload = result?.optJSONObject("payload")
-                    )
-                )
-            } catch (_: Exception) {
-                continuation.resume(WebApiResult(0, null))
+): WebApiResult = withTimeout(20_000L) {
+    suspendCancellableCoroutine { continuation ->
+        val requestId = UUID.randomUUID().toString()
+        JarvisAdminApiBridge.register(requestId, continuation)
+        val pathJson = JSONObject.quote(path)
+        val methodJson = JSONObject.quote(method)
+        val bodyJson = body?.let { JSONObject.quote(it.toString()) } ?: "null"
+        val idJson = JSONObject.quote(requestId)
+        val script = """
+            (function () {
+              if (!window.JarvisAndroid ||
+                  typeof window.JarvisAndroid.postMessage !== 'function') {
+                return 'bridge_unavailable';
+              }
+              const sendResult = (status, payload) => {
+                try {
+                  window.JarvisAndroid.postMessage(JSON.stringify({
+                    type: 'jarvis_admin_api_result',
+                    id: $idJson,
+                    status: status,
+                    payload: payload
+                  }));
+                } catch (_) {}
+              };
+              (async function () {
+                try {
+                  const options = {
+                    method: $methodJson,
+                    credentials: 'same-origin',
+                    headers: {'Accept': 'application/json', 'Content-Type': 'application/json'}
+                  };
+                  if ($bodyJson !== null) options.body = $bodyJson;
+                  const controller = new AbortController();
+                  options.signal = controller.signal;
+                  const timer = setTimeout(() => controller.abort(), 15000);
+                  let response;
+                  try { response = await fetch($pathJson, options); }
+                  finally { clearTimeout(timer); }
+                  const raw = await response.text();
+                  let payload = null;
+                  try { payload = JSON.parse(raw); } catch (_) {}
+                  sendResult(response.status, payload);
+                } catch (_) {
+                  sendResult(0, null);
+                }
+              })();
+              return 'started';
+            })()
+        """.trimIndent()
+        try {
+            evaluateJavascript(script) { encoded ->
+                try {
+                    val result = JSONTokener(encoded ?: "null").nextValue() as? String
+                    if (result != "started") JarvisAdminApiBridge.fail(requestId)
+                } catch (_: Exception) {
+                    JarvisAdminApiBridge.fail(requestId)
+                }
             }
+        } catch (_: Exception) {
+            JarvisAdminApiBridge.fail(requestId)
         }
-    } catch (_: Exception) {
-        if (continuation.isActive) continuation.resume(WebApiResult(0, null))
     }
 }
 
