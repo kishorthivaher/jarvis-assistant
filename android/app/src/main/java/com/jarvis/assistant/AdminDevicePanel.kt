@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -253,6 +254,19 @@ internal fun AdminDevicePanel(
         }
     }
 
+    fun launchAdminAction(action: suspend () -> Unit) {
+        launchAdminAction {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                feedback = error.message?.take(120) ?: "The Admin action could not be completed. Try again."
+            } finally {
+            }
+        }
+    }
+
     LaunchedEffect(webView) {
         if (webView != null) refresh()
     }
@@ -291,14 +305,12 @@ internal fun AdminDevicePanel(
                             Button(
                                 enabled = !busy,
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
+                                    launchAdminAction {
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-bootstrap/request",
                                             "POST",
                                             JSONObject()
                                         )
-                                        busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             mode = "bootstrap_otp"
                                             resendCooldown = 60
@@ -322,14 +334,12 @@ internal fun AdminDevicePanel(
                             Button(
                                 enabled = !busy && resendCooldown == 0,
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
+                                    launchAdminAction {
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-bootstrap/request",
                                             "POST",
                                             JSONObject()
                                         )
-                                        busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             otp = ""
                                             resendCooldown = 60
@@ -343,14 +353,12 @@ internal fun AdminDevicePanel(
                             Button(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
+                                    launchAdminAction {
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-bootstrap/verify",
                                             "POST",
                                             JSONObject().put("otp", otp)
                                         )
-                                        busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             otp = ""
                                             mode = "overview"
@@ -396,14 +404,12 @@ internal fun AdminDevicePanel(
                             Button(
                                 enabled = !busy,
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
+                                    launchAdminAction {
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-transfer/request",
                                             "POST",
                                             JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
                                         )
-                                        busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             mode = "transfer_verify"
                                             resendCooldown = 60
@@ -427,14 +433,12 @@ internal fun AdminDevicePanel(
                             Button(
                                 enabled = !busy && resendCooldown == 0,
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
+                                    launchAdminAction {
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-transfer/request",
                                             "POST",
                                             JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
                                         )
-                                        busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             otp = ""
                                             resendCooldown = 60
@@ -448,14 +452,12 @@ internal fun AdminDevicePanel(
                             Button(
                                 enabled = !busy && otp.length == 6,
                                 onClick = {
-                                    scope.launch {
-                                        busy = true
+                                    launchAdminAction {
                                         val result = webView?.jarvisApi(
                                             "/api/device-management/admin-transfer/verify",
                                             "POST",
                                             JSONObject().put("otp", otp)
                                         )
-                                        busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                             otp = ""
                                             selectedTarget = null
@@ -497,13 +499,11 @@ internal fun AdminDevicePanel(
                 TextButton(
                     enabled = !busy,
                     onClick = {
-                        scope.launch {
-                            busy = true
+                        launchAdminAction {
                             val result = webView?.jarvisApi(
                                 "/api/device-management/sessions/" + target.sessionRef,
                                 "DELETE"
                             )
-                            busy = false
                             revokeTarget = null
                             if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
                                 feedback = "The selected device was revoked."
