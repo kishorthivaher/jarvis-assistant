@@ -269,6 +269,63 @@ test('Chromium loads Device Management, protects Admin UI, and requests email tr
   await page.close();
 });
 
+test('Chromium lets the current Admin revoke another active login session', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const sessions = [
+    {
+      session_ref: 'c'.repeat(64),
+      device_name: 'Current Admin',
+      platform: 'windows',
+      login_at: 1793779200,
+      last_active_at: 1793782800,
+      is_admin: true,
+      is_current: true
+    },
+    {
+      session_ref: 'd'.repeat(64),
+      device_name: 'Old phone',
+      platform: 'android',
+      login_at: 1793775600,
+      last_active_at: 1793781000,
+      is_admin: false,
+      is_current: false
+    }
+  ];
+  let revokedSessionRef = null;
+  await page.route('**/api/device-management/sessions/*', async route => {
+    assert.equal(route.request().method(), 'DELETE');
+    revokedSessionRef = route.request().url().split('/').pop();
+    sessions.splice(1, 1);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, sessions);
+  await page.locator('[data-view="devices"]').click();
+
+  const oldPhone = page.locator('#authenticatedSessionList .device-item')
+    .filter({ hasText: 'Old phone' });
+  await oldPhone.getByRole('button', { name: 'Revoke login' }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  const revokeResponse = page.waitForResponse(response =>
+    response.url().includes('/api/device-management/sessions/') &&
+    response.request().method() === 'DELETE'
+  );
+  await oldPhone.getByRole('button', { name: 'Revoke login' }).click();
+  await revokeResponse;
+  assert.equal(revokedSessionRef, 'd'.repeat(64));
+  await page.getByText('1 active login session(s) · 0 paired agent(s).', { exact: true }).waitFor();
+  assert.equal(await page.locator('#authenticatedSessionList .device-item').count(), 1);
+  await page.close();
+});
+
 test('Chromium displays quota errors and renders hostile input as text', async () => {
   const page = await browser.newPage();
   await openDashboard(page, async route => route.fulfill({
