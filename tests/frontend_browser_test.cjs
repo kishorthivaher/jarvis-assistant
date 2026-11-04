@@ -17,6 +17,10 @@ const html = fs.readFileSync(templatePath, 'utf8')
   .replace(
     "{{ url_for('static', filename='js/jarvis.js') }}",
     '/static/js/jarvis.js'
+  )
+  .replace(
+    "{{ url_for('static', filename='js/device-control.js') }}",
+    '/static/js/device-control.js'
   );
 
 let server;
@@ -74,6 +78,7 @@ test.before(async () => {
     }
     const assets = {
       '/static/js/jarvis.js': ['static/js/jarvis.js', 'text/javascript'],
+      '/static/js/device-control.js': ['static/js/device-control.js', 'text/javascript'],
       '/static/css/jarvis.css': ['static/css/jarvis.css', 'text/css']
     };
     if (assets[pathname]) {
@@ -105,7 +110,8 @@ async function openDashboard(
   page,
   chatHandler,
   historyMessages = [],
-  simulateVoiceRecognition = false
+  simulateVoiceRecognition = false,
+  deviceSessions = []
 ) {
   await page.route('**/usage', route => route.fulfill({
     status: 200,
@@ -120,6 +126,16 @@ async function openDashboard(
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ messages: historyMessages })
+  }));
+  await page.route('**/api/devices', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, devices: [] })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, sessions: deviceSessions })
   }));
   await page.route('**/chat', chatHandler);
   // Install a deterministic speech stub before the real deferred frontend script loads.
@@ -172,6 +188,80 @@ test('Chromium loads dashboard and sends a chat message', async () => {
   assert.equal(await page.locator('#requests').textContent(), '2 / 100');
   assert.equal(await page.locator('#percentage').textContent(), '3.00%');
   assert.equal(await page.locator('#send').isDisabled(), false);
+  await page.close();
+});
+
+test('Chromium loads Device Management, protects Admin UI, and requests email transfer OTP', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const sessions = [
+    {
+      session_ref: 'a'.repeat(64),
+      device_name: 'Admin laptop',
+      platform: 'windows',
+      login_at: 1793779200,
+      last_active_at: 1793782800,
+      is_admin: true,
+      is_current: true
+    },
+    {
+      session_ref: 'b'.repeat(64),
+      device_name: 'Android phone',
+      platform: 'android',
+      login_at: 1793775600,
+      last_active_at: 1793781000,
+      is_admin: false,
+      is_current: false
+    }
+  ];
+  let transferRequest = null;
+  let transferVerify = null;
+  await page.route('**/api/device-management/admin-transfer/request', async route => {
+    transferRequest = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, expires_in_seconds: 300 })
+    });
+  });
+  await page.route('**/api/device-management/admin-transfer/verify', async route => {
+    transferVerify = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, sessions);
+
+  await page.locator('[data-view="devices"]').click();
+  const sessionCards = page.locator('#authenticatedSessionList .device-item');
+  await page.getByText('Admin laptop', { exact: true }).waitFor();
+  await page.getByText('Android phone', { exact: true }).waitFor();
+  assert.equal(await sessionCards.count(), 2);
+
+  const adminCard = sessionCards.filter({ hasText: 'Admin laptop' });
+  assert.equal(await adminCard.getByText('ADMIN DEVICE', { exact: true }).count(), 1);
+  assert.equal(await adminCard.getByText('CURRENT SESSION', { exact: true }).count(), 1);
+  assert.equal(await adminCard.getByRole('button', { name: 'Revoke login' }).count(), 0);
+
+  const normalCard = sessionCards.filter({ hasText: 'Android phone' });
+  const revoke = normalCard.getByRole('button', { name: 'Revoke login' });
+  assert.equal(await revoke.isDisabled(), false);
+
+  const target = adminCard.getByLabel('New Admin device');
+  await target.selectOption('b'.repeat(64));
+  await adminCard.getByRole('button', { name: 'Send email code' }).click();
+  await adminCard.getByLabel('Six-digit Admin transfer email code').waitFor({ state: 'visible' });
+  assert.deepEqual(transferRequest, { target_session_ref: 'b'.repeat(64) });
+
+  await adminCard.getByLabel('Six-digit Admin transfer email code').fill('123456');
+  await adminCard.getByRole('button', { name: 'Confirm Admin transfer' }).click();
+  assert.deepEqual(transferVerify, { otp: '123456' });
   await page.close();
 });
 
