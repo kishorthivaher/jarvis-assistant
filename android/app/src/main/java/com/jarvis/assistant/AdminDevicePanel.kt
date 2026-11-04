@@ -546,7 +546,7 @@ internal fun AdminDevicePanel(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { dialogOpen = false }) { Text("Close") }
+                TextButton(enabled = !busy, onClick = { dialogOpen = false }) { Text("Close") }
             },
             dismissButton = {
                 TextButton(
@@ -560,7 +560,7 @@ internal fun AdminDevicePanel(
     if (revokeTarget != null) {
         val target = revokeTarget!!
         AlertDialog(
-            onDismissRequest = { revokeTarget = null },
+            onDismissRequest = { if (!busy) revokeTarget = null },
             title = { Text("Revoke this login?") },
             text = { Text("Sign out " + target.deviceName + " from JARVIS? The current Admin Device is protected.") },
             confirmButton = {
@@ -585,7 +585,10 @@ internal fun AdminDevicePanel(
                 ) { Text("REVOKE LOGIN") }
             },
             dismissButton = {
-                TextButton(onClick = { revokeTarget = null }) { Text("Cancel") }
+                TextButton(
+                    enabled = !busy,
+                    onClick = { revokeTarget = null }
+                ) { Text("Cancel") }
             }
         )
     }
