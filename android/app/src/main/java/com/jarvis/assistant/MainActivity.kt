@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity() {
                                                         sourceOrigin.toString()
                                                     )
                                                 ) {
-                                                    if (!JarvisAdminApiBridge.complete(command)) {
+                                                    if (!JarvisAdminApiBridge.complete(adminApiBridgeSessionId, command)) {
                                                         bridge.handleVoiceCommand(command)
                                                     }
                                                 }
