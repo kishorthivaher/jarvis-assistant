@@ -95,66 +95,65 @@ private suspend fun WebView.jarvisApi(
     return try {
         withTimeout(20_000L) {
             suspendCancellableCoroutine { continuation ->
-        val requestId = UUID.randomUUID().toString()
-        JarvisAdminApiBridge.register(requestId, continuation)
-        val pathJson = JSONObject.quote(path)
-        val methodJson = JSONObject.quote(method)
-        val bodyJson = body?.let { JSONObject.quote(it.toString()) } ?: "null"
-        val idJson = JSONObject.quote(requestId)
-        val script = """
-            (function () {
-              if (!window.JarvisAndroid ||
-                  typeof window.JarvisAndroid.postMessage !== 'function') {
-                return 'bridge_unavailable';
-              }
-              const sendResult = (status, payload) => {
+                val requestId = UUID.randomUUID().toString()
+                JarvisAdminApiBridge.register(requestId, continuation)
+                val pathJson = JSONObject.quote(path)
+                val methodJson = JSONObject.quote(method)
+                val bodyJson = body?.let { JSONObject.quote(it.toString()) } ?: "null"
+                val idJson = JSONObject.quote(requestId)
+                val script = """
+                    (function () {
+                      if (!window.JarvisAndroid ||
+                          typeof window.JarvisAndroid.postMessage !== 'function') {
+                        return 'bridge_unavailable';
+                      }
+                      const sendResult = (status, payload) => {
+                        try {
+                          window.JarvisAndroid.postMessage(JSON.stringify({
+                            type: 'jarvis_admin_api_result',
+                            id: $idJson,
+                            status: status,
+                            payload: payload
+                          }));
+                        } catch (_) {}
+                      };
+                      (async function () {
+                        try {
+                          const options = {
+                            method: $methodJson,
+                            credentials: 'same-origin',
+                            headers: {'Accept': 'application/json', 'Content-Type': 'application/json'}
+                          };
+                          if ($bodyJson !== null) options.body = $bodyJson;
+                          const controller = new AbortController();
+                          options.signal = controller.signal;
+                          const timer = setTimeout(() => controller.abort(), 15000);
+                          let response;
+                          try { response = await fetch($pathJson, options); }
+                          finally { clearTimeout(timer); }
+                          const raw = await response.text();
+                          let payload = null;
+                          try { payload = JSON.parse(raw); } catch (_) {}
+                          sendResult(response.status, payload);
+                        } catch (_) {
+                          sendResult(0, null);
+                        }
+                      })();
+                      return 'started';
+                    })()
+                """.trimIndent()
                 try {
-                  window.JarvisAndroid.postMessage(JSON.stringify({
-                    type: 'jarvis_admin_api_result',
-                    id: $idJson,
-                    status: status,
-                    payload: payload
-                  }));
-                } catch (_) {}
-              };
-              (async function () {
-                try {
-                  const options = {
-                    method: $methodJson,
-                    credentials: 'same-origin',
-                    headers: {'Accept': 'application/json', 'Content-Type': 'application/json'}
-                  };
-                  if ($bodyJson !== null) options.body = $bodyJson;
-                  const controller = new AbortController();
-                  options.signal = controller.signal;
-                  const timer = setTimeout(() => controller.abort(), 15000);
-                  let response;
-                  try { response = await fetch($pathJson, options); }
-                  finally { clearTimeout(timer); }
-                  const raw = await response.text();
-                  let payload = null;
-                  try { payload = JSON.parse(raw); } catch (_) {}
-                  sendResult(response.status, payload);
-                } catch (_) {
-                  sendResult(0, null);
-                }
-              })();
-              return 'started';
-            })()
-        """.trimIndent()
-        try {
-            evaluateJavascript(script) { encoded ->
-                try {
-                    val result = JSONTokener(encoded ?: "null").nextValue() as? String
-                    if (result != "started") JarvisAdminApiBridge.fail(requestId)
+                    evaluateJavascript(script) { encoded ->
+                        try {
+                            val result = JSONTokener(encoded ?: "null").nextValue() as? String
+                            if (result != "started") JarvisAdminApiBridge.fail(requestId)
+                        } catch (_: Exception) {
+                            JarvisAdminApiBridge.fail(requestId)
+                        }
+                    }
                 } catch (_: Exception) {
                     JarvisAdminApiBridge.fail(requestId)
                 }
-            }
-        } catch (_: Exception) {
-            JarvisAdminApiBridge.fail(requestId)
-        }
-    }
             }
         }
     } catch (_: TimeoutCancellationException) {
