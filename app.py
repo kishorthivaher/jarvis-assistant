@@ -726,13 +726,27 @@ def shared_conversation_id():
 def cleanup_server_sessions():
     """Best-effort removal of expired/revoked session records only."""
     try:
-        get_db().execute(
+        db = get_db()
+        now = unix_time()
+        # Remove child metadata first: the production schema has a foreign
+        # key from session metadata to the session token hash.
+        db.execute(
+            """
+            DELETE FROM jarvis_session_metadata
+            WHERE token_hash IN (
+                SELECT token_hash FROM jarvis_sessions
+                WHERE expires_at <= ? OR revoked_at IS NOT NULL
+            )
+            """,
+            [now],
+        )
+        db.execute(
             """
             DELETE FROM jarvis_sessions
             WHERE expires_at <= ?
                OR revoked_at IS NOT NULL
             """,
-            [unix_time()],
+            [now],
         )
         return True
     except Exception as error:
