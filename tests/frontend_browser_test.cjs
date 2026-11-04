@@ -327,10 +327,10 @@ test('Chromium keeps initial Admin verification disabled when a request fails af
   await page.route('**/api/device-management/admin-bootstrap/request', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ success: true, expires_in_seconds: 1 })
+    body: JSON.stringify({ success: true, expires_in_seconds: 3 })
   }));
   await page.route('**/api/device-management/admin-bootstrap/verify', async route => {
-    await new Promise(resolve => setTimeout(resolve, 1300));
+    await new Promise(resolve => setTimeout(resolve, 3500));
     await route.fulfill({
       status: 400,
       contentType: 'application/json',
