@@ -495,14 +495,8 @@
       });
 
       const revoke = document.createElement('button');
-      revoke.type = 'button'; revoke.className = 'device-revoke';
-      revoke.textContent = device.is_owner_device ? 'Protected owner device' : 'Revoke';
-      revoke.disabled = Boolean(device.is_owner_device);
-      if (device.is_owner_device) {
-        revoke.title = 'The owner device is protected from remote revocation.';
-      }
+      revoke.type = 'button'; revoke.className = 'device-revoke'; revoke.textContent = 'Revoke';
       revoke.addEventListener('click', async () => {
-        if (device.is_owner_device) return;
         if (!window.confirm('Revoke access for ' + (device.device_name || 'this device') + '?')) return;
         revoke.disabled = true;
         try {
