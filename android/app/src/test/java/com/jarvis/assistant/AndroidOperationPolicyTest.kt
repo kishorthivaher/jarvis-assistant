@@ -178,7 +178,7 @@ class JarvisAdminApiBridgeLifecycleTest {
         }
 
         assertEquals(0, result.status)
-        assertEquals(null, result.payload)
+        assertTrue(result.payload == null)
     }
 
     @Test
@@ -196,7 +196,7 @@ class JarvisAdminApiBridgeLifecycleTest {
         }
 
         assertEquals(200, result.status)
-        assertEquals(true, result.payload?.optBoolean("success"))
+        assertTrue(result.payload?.optBoolean("success") == true)
         JarvisAdminApiBridge.failAll(newSession)
     }
 }
