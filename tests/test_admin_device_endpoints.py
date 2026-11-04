@@ -133,6 +133,24 @@ class AdminDeviceEndpointTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNotNone(row["revoked_at"])
 
+    def test_admin_cannot_logout_and_orphan_admin_ownership(self):
+        self._authenticate(self.admin_token)
+        response = self.client.post(
+            "/auth/logout",
+            headers=self._same_origin(),
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Transfer Admin access", response.get_json()["message"])
+        admin = self.connection.execute(
+            "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+        ).fetchone()
+        self.assertEqual(admin["token_hash"], self.admin_hash)
+        session_row = self.connection.execute(
+            "SELECT revoked_at FROM jarvis_sessions WHERE token_hash = ?",
+            [self.admin_hash],
+        ).fetchone()
+        self.assertIsNone(session_row["revoked_at"])
+
     def test_stale_otp_cannot_transfer_after_concurrent_replacement(self):
         self._authenticate(self.admin_token)
         now = jarvis_app.unix_time()
