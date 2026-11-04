@@ -11,6 +11,7 @@
   const durationHours = byId('deviceDurationHours');
   const durationWrap = byId('deviceDurationWrap');
   let expiryTimer = null;
+  const otpExpiryTimers = new WeakMap();
   if (!list || !pairButton || !refreshButton) return;
 
   function setStatus(message, error = false) {
@@ -36,11 +37,49 @@
     return body;
   }
   function scheduleOtpResend(button, label, seconds = 60) {
-    window.setTimeout(() => {
-      if (!button.isConnected) return;
-      button.disabled = false;
-      button.textContent = label;
-    }, Math.max(1, Number(seconds) || 60) * 1000);
+    let remaining = Math.max(1, Number(seconds) || 60);
+    button.disabled = true;
+    button.textContent = label + ' (' + remaining + 's)';
+    const timer = window.setInterval(() => {
+      if (!button.isConnected) {
+        window.clearInterval(timer);
+        return;
+      }
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        button.disabled = false;
+        button.textContent = label;
+        return;
+      }
+      button.textContent = label + ' (' + remaining + 's)';
+    }, 1000);
+  }
+  function stopOtpExpiry(note) {
+    const timer = otpExpiryTimers.get(note);
+    if (timer) window.clearInterval(timer);
+    otpExpiryTimers.delete(note);
+  }
+  function startOtpExpiry(note, seconds = 300) {
+    stopOtpExpiry(note);
+    let remaining = Math.max(1, Number(seconds) || 300);
+    const update = () => {
+      const minutes = Math.floor(remaining / 60);
+      const secondsLeft = String(remaining % 60).padStart(2, '0');
+      note.textContent = remaining > 0
+        ? 'Email code expires in ' + minutes + ':' + secondsLeft + '.'
+        : 'Email code expired. Request a new code before verifying.';
+      if (remaining <= 0) {
+        const timer = otpExpiryTimers.get(note);
+        if (timer) window.clearInterval(timer);
+        otpExpiryTimers.delete(note);
+      }
+      remaining -= 1;
+    };
+    note.hidden = false;
+    update();
+    const timer = window.setInterval(update, 1000);
+    otpExpiryTimers.set(note, timer);
   }
   function renderAuthenticatedSessions(sessions) {
     if (!sessionList) return;
@@ -104,7 +143,13 @@
           code.autocomplete = 'one-time-code';
           code.maxLength = 6;
           code.placeholder = '6-digit code';
+          code.setAttribute('aria-label', 'Six-digit Admin transfer email code');
+          code.setAttribute('pattern', '[0-9]{6}');
           code.hidden = true;
+          const codeExpiry = document.createElement('p');
+          codeExpiry.className = 'device-permission-note';
+          codeExpiry.setAttribute('role', 'status');
+          codeExpiry.hidden = true;
           const confirm = document.createElement('button');
           confirm.type = 'button';
           confirm.className = 'device-revoke';
@@ -124,8 +169,9 @@
               code.hidden = false;
               confirm.hidden = false;
               code.focus();
+              startOtpExpiry(codeExpiry, 300);
               scheduleOtpResend(send, 'Resend email code');
-              setStatus('Verification code sent to the registered recovery email. You can resend after 60 seconds.');
+              setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
             } catch (error) {
               setStatus(error.message, true);
               send.disabled = false;
@@ -142,6 +188,7 @@
                 method: 'POST',
                 body: JSON.stringify({otp: code.value.trim()})
               });
+              stopOtpExpiry(codeExpiry);
               setStatus('Admin role transferred. Refreshing devices.');
               await loadDevices();
             } catch (error) {
@@ -149,7 +196,10 @@
               confirm.disabled = false;
             }
           });
-          transfer.append(heading, select, send, code, confirm);
+          const transferNote = document.createElement('p');
+          transferNote.className = 'device-permission-note';
+          transferNote.textContent = 'The selected device must already be signed in. The current Admin remains protected until the email code is verified successfully.';
+          transfer.append(heading, transferNote, select, send, code, codeExpiry, confirm);
           card.appendChild(transfer);
         }
       } else {
@@ -471,7 +521,13 @@
     code.autocomplete = 'one-time-code';
     code.maxLength = 6;
     code.placeholder = '6-digit email code';
+    code.setAttribute('aria-label', 'Six-digit initial Admin email code');
+    code.setAttribute('pattern', '[0-9]{6}');
     code.hidden = true;
+    const codeExpiry = document.createElement('p');
+    codeExpiry.className = 'device-permission-note';
+    codeExpiry.setAttribute('role', 'status');
+    codeExpiry.hidden = true;
     const verify = document.createElement('button');
     verify.type = 'button';
     verify.className = 'device-revoke';
@@ -487,8 +543,9 @@
         code.hidden = false;
         verify.hidden = false;
         code.focus();
+        startOtpExpiry(codeExpiry, 300);
         scheduleOtpResend(send, 'Resend verification code');
-        setStatus('Verification code sent to the registered recovery email. You can resend after 60 seconds.');
+        setStatus('Verification code sent to the registered recovery email. The code expires in 5 minutes.');
       } catch (error) {
         setStatus(error.message, true);
         send.disabled = false;
@@ -505,6 +562,7 @@
           method: 'POST',
           body: JSON.stringify({otp: code.value.trim()})
         });
+        stopOtpExpiry(codeExpiry);
         setStatus('This device is now the initial Admin. Refreshing sessions.');
         await loadDevices();
       } catch (error) {
@@ -512,7 +570,7 @@
         verify.disabled = false;
       }
     });
-    panel.append(title, note, send, code, verify);
+    panel.append(title, note, send, code, codeExpiry, verify);
     sessionList.appendChild(panel);
   }
 
