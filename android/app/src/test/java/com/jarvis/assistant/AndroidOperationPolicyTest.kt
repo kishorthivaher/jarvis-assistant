@@ -182,6 +182,18 @@ class JarvisAdminApiBridgeLifecycleTest {
     }
 
     @Test
+    fun activityTeardownCompletesAlreadyRegisteredRequests() = runBlocking {
+        val session = JarvisAdminApiBridge.beginSession()
+        val result = suspendCancellableCoroutine<WebApiResult> { continuation ->
+            JarvisAdminApiBridge.register(session, "pending-at-teardown", continuation)
+            JarvisAdminApiBridge.failAll(session)
+        }
+
+        assertEquals(0, result.status)
+        assertTrue(result.payload == null)
+    }
+
+    @Test
     fun staleActivityCannotCloseANewerActivitySession() = runBlocking {
         val oldSession = JarvisAdminApiBridge.beginSession()
         val newSession = JarvisAdminApiBridge.beginSession()
