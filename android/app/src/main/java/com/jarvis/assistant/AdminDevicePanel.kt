@@ -1,0 +1,396 @@
+package com.jarvis.assistant
+
+import android.webkit.WebView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import kotlin.coroutines.resume
+
+private data class AdminSessionRow(
+    val sessionRef: String,
+    val deviceName: String,
+    val platform: String,
+    val lastActive: Long,
+    val isCurrent: Boolean,
+    val isAdmin: Boolean
+)
+
+private data class WebApiResult(val status: Int, val payload: JSONObject?)
+
+private suspend fun WebView.jarvisApi(
+    path: String,
+    method: String = "GET",
+    body: JSONObject? = null
+): WebApiResult = suspendCancellableCoroutine { continuation ->
+    val pathJson = JSONObject.quote(path)
+    val methodJson = JSONObject.quote(method)
+    val bodyJson = body?.let { JSONObject.quote(it.toString()) } ?: "null"
+    val script = """
+        (async function () {
+          try {
+            const options = {
+              method: $methodJson,
+              credentials: 'same-origin',
+              headers: {'Accept': 'application/json', 'Content-Type': 'application/json'}
+            };
+            if ($bodyJson !== null) options.body = $bodyJson;
+            const controller = new AbortController();
+            options.signal = controller.signal;
+            const timer = setTimeout(() => controller.abort(), 15000);
+            let response;
+            try { response = await fetch($pathJson, options); }
+            finally { clearTimeout(timer); }
+            const raw = await response.text();
+            let payload = null;
+            try { payload = JSON.parse(raw); } catch (_) {}
+            return JSON.stringify({status: response.status, payload: payload});
+          } catch (_) {
+            return JSON.stringify({status: 0, payload: null});
+          }
+        })()
+    """.trimIndent()
+    try {
+        evaluateJavascript(script) { encoded ->
+            if (!continuation.isActive) return@evaluateJavascript
+            try {
+                val decoded = JSONTokener(encoded ?: "null").nextValue() as? String
+                val result = decoded?.let { JSONObject(it) }
+                continuation.resume(
+                    WebApiResult(
+                        status = result?.optInt("status", 0) ?: 0,
+                        payload = result?.optJSONObject("payload")
+                    )
+                )
+            } catch (_: Exception) {
+                continuation.resume(WebApiResult(0, null))
+            }
+        }
+    } catch (_: Exception) {
+        if (continuation.isActive) continuation.resume(WebApiResult(0, null))
+    }
+}
+
+@Composable
+internal fun AdminDevicePanel(
+    webView: WebView?,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    var dialogOpen by remember { mutableStateOf(false) }
+    var configured by remember { mutableStateOf<Boolean?>(null) }
+    var currentAdmin by remember { mutableStateOf(false) }
+    var sessions by remember { mutableStateOf(emptyList<AdminSessionRow>()) }
+    var otp by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("overview") }
+    var selectedTarget by remember { mutableStateOf<AdminSessionRow?>(null) }
+    var feedback by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var revokeTarget by remember { mutableStateOf<AdminSessionRow?>(null) }
+
+    suspend fun refresh() {
+        val page = webView
+        if (page == null) {
+            feedback = "JARVIS is still loading."
+            return
+        }
+        busy = true
+        try {
+            val status = page.jarvisApi("/api/device-management/admin-status")
+            val statusBody = status.payload
+            if (status.status != 200 || statusBody?.optBoolean("success") != true) {
+                configured = null
+                currentAdmin = false
+                sessions = emptyList()
+                feedback = if (status.status == 0 || statusBody == null) {
+                    "Please sign in to JARVIS before managing Admin security."
+                } else {
+                    statusBody.optString("error", "Admin status is unavailable.")
+                }
+                return
+            }
+            configured = statusBody.optBoolean("admin_configured")
+            if (configured != true) {
+                currentAdmin = false
+                sessions = emptyList()
+                feedback = "No Admin Device is configured yet."
+                return
+            }
+            val list = page.jarvisApi("/api/device-management/sessions")
+            if (list.status == 200 && list.payload?.optBoolean("success") == true) {
+                currentAdmin = true
+                feedback = "This phone is the current Admin Device."
+                val array = list.payload.optJSONArray("sessions") ?: JSONArray()
+                val parsed = mutableListOf<AdminSessionRow>()
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val ref = item.optString("session_ref")
+                    if (!Regex("^[a-f0-9]{64}$").matches(ref)) continue
+                    parsed += AdminSessionRow(
+                        sessionRef = ref,
+                        deviceName = item.optString("device_name", "JARVIS device").take(80),
+                        platform = item.optString("platform", "unknown").take(20),
+                        lastActive = item.optLong("last_active_at", 0L),
+                        isCurrent = item.optBoolean("is_current"),
+                        isAdmin = item.optBoolean("is_admin")
+                    )
+                }
+                sessions = parsed
+            } else if (list.status == 403) {
+                currentAdmin = false
+                sessions = emptyList()
+                feedback = "Admin is assigned to another device. Only that device can transfer Admin access."
+            } else {
+                currentAdmin = false
+                sessions = emptyList()
+                feedback = list.payload?.optString("error")
+                    ?: "Could not load active sessions. Try again."
+            }
+        } finally {
+            busy = false
+        }
+    }
+
+    LaunchedEffect(webView) {
+        if (webView != null) refresh()
+    }
+
+    Button(
+        modifier = modifier,
+        enabled = !busy,
+        onClick = {
+            dialogOpen = true
+            scope.launch { refresh() }
+        }
+    ) {
+        Text("ADMIN SECURITY")
+    }
+
+    if (dialogOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) dialogOpen = false },
+            title = { Text("JARVIS Admin Device") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Text(feedback)
+                    if (configured == false) {
+                        Text("Claim the first Admin role on this phone using a one-time code sent to the configured recovery email.")
+                        if (mode == "overview") {
+                            Button(
+                                enabled = !busy,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        val result = webView?.jarvisApi(
+                                            "/api/device-management/admin-bootstrap/request",
+                                            "POST",
+                                            JSONObject()
+                                        )
+                                        busy = false
+                                        if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            mode = "bootstrap_otp"
+                                            feedback = "Verification code sent. It expires in 5 minutes."
+                                        } else {
+                                            feedback = result?.payload?.optString("error")
+                                                ?: "Could not send the verification code."
+                                        }
+                                    }
+                                }
+                            ) { Text("SEND EMAIL CODE") }
+                        }
+                        if (mode == "bootstrap_otp") {
+                            OutlinedTextField(
+                                value = otp,
+                                onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                                label = { Text("6-digit email code") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                            )
+                            Button(
+                                enabled = !busy && otp.length == 6,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        val result = webView?.jarvisApi(
+                                            "/api/device-management/admin-bootstrap/verify",
+                                            "POST",
+                                            JSONObject().put("otp", otp)
+                                        )
+                                        busy = false
+                                        if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            otp = ""
+                                            mode = "overview"
+                                            feedback = "This phone is now the Admin Device."
+                                            refresh()
+                                        } else {
+                                            feedback = result?.payload?.optString("error")
+                                                ?: "Admin verification failed."
+                                        }
+                                    }
+                                }
+                            ) { Text("VERIFY AND CLAIM ADMIN") }
+                        }
+                    } else if (currentAdmin) {
+                        Text("Only this Admin Device can transfer the Admin role or revoke another active login.")
+                        sessions.forEach { item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(item.deviceName + if (item.isCurrent) " (This phone)" else "")
+                                Text(item.platform + " • " + if (item.isAdmin) "Admin" else "Active")
+                                if (!item.isCurrent) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        TextButton(
+                                            enabled = !busy,
+                                            onClick = {
+                                                selectedTarget = item
+                                                mode = "transfer_otp"
+                                                otp = ""
+                                                feedback = "Send a recovery-email code to transfer Admin to " + item.deviceName + "."
+                                            }
+                                        ) { Text("TRANSFER ADMIN") }
+                                        TextButton(
+                                            enabled = !busy,
+                                            onClick = { revokeTarget = item }
+                                        ) { Text("REVOKE") }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        if (mode == "transfer_otp" && selectedTarget != null) {
+                            Text("Transfer target: " + selectedTarget!!.deviceName)
+                            Button(
+                                enabled = !busy,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        val result = webView?.jarvisApi(
+                                            "/api/device-management/admin-transfer/request",
+                                            "POST",
+                                            JSONObject().put("target_session_ref", selectedTarget!!.sessionRef)
+                                        )
+                                        busy = false
+                                        if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            mode = "transfer_verify"
+                                            feedback = "Transfer code sent to the recovery email."
+                                        } else {
+                                            feedback = result?.payload?.optString("error")
+                                                ?: "Could not request Admin transfer."
+                                        }
+                                    }
+                                }
+                            ) { Text("SEND TRANSFER CODE") }
+                        }
+                        if (mode == "transfer_verify" && selectedTarget != null) {
+                            OutlinedTextField(
+                                value = otp,
+                                onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                                label = { Text("6-digit email code") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                            )
+                            Button(
+                                enabled = !busy && otp.length == 6,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        val result = webView?.jarvisApi(
+                                            "/api/device-management/admin-transfer/verify",
+                                            "POST",
+                                            JSONObject().put("otp", otp)
+                                        )
+                                        busy = false
+                                        if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            otp = ""
+                                            selectedTarget = null
+                                            mode = "overview"
+                                            feedback = "Admin access transferred. This phone is now a normal device."
+                                            refresh()
+                                        } else {
+                                            feedback = result?.payload?.optString("error")
+                                                ?: "Admin transfer failed."
+                                        }
+                                    }
+                                }
+                            ) { Text("VERIFY ADMIN TRANSFER") }
+                        }
+                    } else if (configured == true) {
+                        Text("This phone is not the Admin Device. Admin-only actions are unavailable here.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { dialogOpen = false }) { Text("Close") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = { scope.launch { refresh() } }
+                ) { Text("Refresh") }
+            }
+        )
+    }
+
+    if (revokeTarget != null) {
+        val target = revokeTarget!!
+        AlertDialog(
+            onDismissRequest = { revokeTarget = null },
+            title = { Text("Revoke this login?") },
+            text = { Text("Sign out " + target.deviceName + " from JARVIS? The current Admin Device is protected.") },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val result = webView?.jarvisApi(
+                                "/api/device-management/sessions/" + target.sessionRef,
+                                "DELETE"
+                            )
+                            busy = false
+                            revokeTarget = null
+                            if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                feedback = "The selected device was revoked."
+                                refresh()
+                            } else {
+                                feedback = result?.payload?.optString("error")
+                                    ?: "Could not revoke this login."
+                            }
+                        }
+                    }
+                ) { Text("REVOKE LOGIN") }
+            },
+            dismissButton = {
+                TextButton(onClick = { revokeTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
