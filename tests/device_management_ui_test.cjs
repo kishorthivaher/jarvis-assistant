@@ -58,7 +58,7 @@ test('Admin transfer is bound to an active target session and verified by email 
   assert.match(renderer, /target_session_ref: select\.value/);
   assert.match(renderer, /\/api\/device-management\/admin-transfer\/request/);
   assert.match(renderer, /\/api\/device-management\/admin-transfer\/verify/);
-  assert.match(renderer, /The selected device must already be signed in/);
+  assert.match(renderer, /Choose a device that is already signed in/);
 
   const requestRoute = functionSource(backend, 'request_admin_transfer', 'verify_admin_transfer');
   const verifyRoute = functionSource(backend, 'verify_admin_transfer', 'list_paired_devices');
