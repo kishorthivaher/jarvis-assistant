@@ -269,6 +269,44 @@ test('Chromium loads Device Management, protects Admin UI, and requests email tr
   await page.close();
 });
 
+test('Chromium disables initial Admin claim when the server says the OTP is already expired', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  let bootstrapRequest = false;
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: false, error: 'Admin Device required.' })
+  }));
+  await page.route('**/api/device-management/admin-status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, admin_configured: false })
+  }));
+  await page.route('**/api/device-management/admin-bootstrap/request', async route => {
+    bootstrapRequest = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, expires_in_seconds: 0 })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }));
+  await page.locator('[data-view="devices"]').click();
+  const claim = page.locator('#authenticatedSessionList');
+  await claim.getByText('Set up the first Admin Device', { exact: true }).waitFor();
+  await claim.getByRole('button', { name: 'Send verification code' }).click();
+  await claim.getByLabel('Six-digit initial Admin email code').waitFor({ state: 'visible' });
+  assert.equal(bootstrapRequest, true);
+  assert.equal(await claim.getByRole('button', { name: 'Verify and claim Admin' }).isDisabled(), true);
+  await page.getByText('Email code expired. Request a new code before verifying.', { exact: true }).waitFor();
+  await page.close();
+});
+
 test('Chromium lets the current Admin revoke another active login session', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const sessions = [
