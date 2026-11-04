@@ -331,6 +331,7 @@ internal fun AdminDevicePanel(
                                         )
                                         busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            otp = ""
                                             resendCooldown = 60
                                             feedback = "A new verification code was sent."
                                         } else {
@@ -435,6 +436,7 @@ internal fun AdminDevicePanel(
                                         )
                                         busy = false
                                         if (result?.status == 200 && result.payload?.optBoolean("success") == true) {
+                                            otp = ""
                                             resendCooldown = 60
                                             feedback = "A new transfer code was sent."
                                         } else {
