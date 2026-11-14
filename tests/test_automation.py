@@ -31,7 +31,8 @@ class Database:
                 recurrence TEXT NOT NULL DEFAULT 'none',
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at INTEGER NOT NULL,
-                last_notified_at INTEGER
+                last_notified_at INTEGER,
+                completed_at INTEGER
             )
         """)
 
@@ -117,6 +118,8 @@ class AutomationManagerTests(unittest.TestCase):
         self.assertFalse(self.manager.update_status(first["task_id"], "cancel"))
         rows = {row["task_id"]: row for row in self.manager.list_tasks()}
         self.assertEqual(rows[first["task_id"]]["status"], "completed")
+        self.assertIsInstance(rows[first["task_id"]]["completed_at"], int)
+        self.assertIsNone(rows[second["task_id"]]["completed_at"])
         self.assertNotIn(second["task_id"], rows)
 
 
