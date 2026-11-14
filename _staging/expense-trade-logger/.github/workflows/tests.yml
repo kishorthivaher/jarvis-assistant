@@ -1,0 +1,96 @@
+name: JARVIS Module Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - backup-before-modular-update
+      - main
+      - feature/universal-device-control
+      - feature/jarvis-admin-transfer
+      - fix/admin-device-authorization-otp-atomic
+      - feature/website-device-admin-security-2026-11-04
+      - feature/expense-trade-logger
+  pull_request:
+    branches:
+      - backup-before-modular-update
+      - main
+      - feature/universal-device-control
+      - feature/jarvis-admin-transfer
+      - feature/expense-trade-logger
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check static/js/jarvis.js
+          node --check static/js/login.js
+
+      - name: Check device-control JavaScript syntax
+        run: |
+          node --check static/js/device-control.js
+
+      - name: Check voice-mode JavaScript syntax
+        run: |
+          node --check static/js/voice-mode.js
+
+      - name: Run voice-mode smoke tests
+        run: |
+          node --test tests/voice_mode_smoke_test.cjs
+
+      - name: Run device management UI security contract tests
+        run: |
+          node --test tests/device_management_ui_test.cjs
+
+      - name: Run frontend runtime smoke tests
+        run: |
+          node --test tests/frontend_smoke_test.cjs
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile Windows agent source
+        run: |
+          python -m py_compile app.py agents/windows/jarvis_agent.py agents/windows/executor.py
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run Chromium browser tests
+        run: |
+          node --test tests/frontend_browser_test.cjs
+
+      - name: Run module tests
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Run isolated Turso integration tests
+        env:
+          TURSO_TEST_DATABASE_URL: ${{ secrets.TURSO_TEST_DATABASE_URL }}
+          TURSO_TEST_AUTH_TOKEN: ${{ secrets.TURSO_TEST_AUTH_TOKEN }}
+        run: |
+          python -m unittest discover -s tests -p 'test_turso_live_integration.py' -v
