@@ -838,3 +838,198 @@ checkDueAutomation();
 if (typeof window.setInterval === 'function') {
   automationPollHandle = window.setInterval(checkDueAutomation, 30000);
 }
+
+
+
+/* JARVIS SMART DAILY BRIEFING — isolated dashboard feature */
+(() => {
+  // Keep the dashboard enhancement isolated from minimal/non-browser test environments.
+  if (typeof document.querySelector !== 'function') return;
+  const nav = document.querySelector('.navigation');
+  const main = document.querySelector('.main-content');
+  const footer = main && main.querySelector('.main-footer');
+  if (!nav || !main || !footer || document.getElementById('view-daily-briefing')) return;
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .briefing-layout{display:grid;gap:16px}
+    .briefing-welcome{padding:24px;border:1px solid var(--line);border-radius:16px;background:radial-gradient(ellipse at 85% 0%,#1a657055,transparent 55%),linear-gradient(145deg,var(--panel),var(--bg-soft))}
+    .briefing-welcome h2{font-size:clamp(21px,2.5vw,30px);margin:4px 0 7px;letter-spacing:-.04em}
+    .briefing-welcome p{color:var(--muted);margin:0}
+    .briefing-date{font:10px 'DM Mono',monospace;letter-spacing:.12em;color:var(--accent)}
+    .briefing-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .briefing-stat{padding:16px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+    .briefing-stat small{display:block;color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.1em}
+    .briefing-stat strong{display:block;font-size:25px;margin-top:7px}
+    .briefing-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .briefing-card{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+    .briefing-card h3{font-size:14px;margin:0 0 5px}
+    .briefing-card>p{font-size:11px;color:var(--muted);margin:0 0 13px}
+    .briefing-task{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line-soft)}
+    .briefing-task strong{display:block;font-size:12px;overflow-wrap:anywhere}
+    .briefing-task small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+    .briefing-empty{padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:11px}
+    .briefing-tag{align-self:flex-start;font:8px 'DM Mono',monospace;color:var(--accent);white-space:nowrap}
+    .briefing-actions{display:flex;gap:9px;flex-wrap:wrap}
+    .briefing-actions button{border:1px solid var(--line);border-radius:10px;padding:10px 13px;background:var(--panel-2);color:var(--text);font-size:11px;font-weight:700}
+    .briefing-actions button.primary{background:var(--accent);color:#06151b;border-color:var(--accent)}
+    @media(max-width:700px){.briefing-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.briefing-stat{padding:11px}.briefing-stat strong{font-size:20px}.briefing-columns{grid-template-columns:1fr}}
+  `;
+  document.head.appendChild(style);
+
+  const navButton = document.createElement('button');
+  navButton.type = 'button';
+  navButton.className = 'nav-item';
+  navButton.dataset.view = 'daily-briefing';
+  navButton.innerHTML = '<span aria-hidden="true">☀</span> Daily briefing';
+  const automationButton = nav.querySelector('[data-view="automation"]');
+  if (automationButton && automationButton.nextSibling) nav.insertBefore(navButton, automationButton.nextSibling);
+  else nav.appendChild(navButton);
+
+  const panel = document.createElement('section');
+  panel.className = 'view-panel';
+  panel.id = 'view-daily-briefing';
+  panel.innerHTML = `
+    <div class="briefing-layout">
+      <section class="briefing-welcome">
+        <div class="briefing-date" id="briefingDate">TODAY</div>
+        <h2 id="briefingGreeting">Good morning, Boss.</h2>
+        <p id="briefingIntro">Your day at a glance. JARVIS is getting your tasks ready.</p>
+      </section>
+      <div class="briefing-stats">
+        <article class="briefing-stat"><small>DUE TODAY</small><strong id="briefingDueCount">—</strong></article>
+        <article class="briefing-stat"><small>PENDING</small><strong id="briefingPendingCount">—</strong></article>
+        <article class="briefing-stat"><small>COMPLETED TODAY</small><strong id="briefingCompletedTodayCount">—</strong></article>
+        <article class="briefing-stat"><small>HISTORY</small><strong id="briefingCompletedCount">—</strong></article>
+      </div>
+      <div class="briefing-columns">
+        <section class="briefing-card"><h3>Today's schedule</h3><p>Reminders due on your local calendar today.</p><div id="briefingTodayList" class="briefing-empty">Loading today's schedule…</div></section>
+        <section class="briefing-card"><h3>Important pending tasks</h3><p>Overdue items are shown first, followed by upcoming tasks.</p><div id="briefingPendingList" class="briefing-empty">Loading pending tasks…</div></section>
+        <section class="briefing-card"><h3>Completed history</h3><p>Previously completed reminders, with their recorded completion date.</p><div id="briefingCompletedList" class="briefing-empty">Loading completed tasks…</div></section>
+        <section class="briefing-card"><h3>Daily progress snapshot</h3><p>Today's schedule and pending work, with completed history shown separately.</p><div id="briefingWrapup" class="briefing-empty">Preparing your summary…</div></section>
+      </div>
+      <div class="briefing-actions">
+        <button type="button" class="primary" id="briefingRefresh">↻ Refresh briefing</button>
+        <button type="button" id="briefingOpenReminders">Open reminders</button>
+      </div>
+      <p class="data-note">Today's completed count uses the saved completion timestamp. Older reminders without a recorded completion time remain in history and are not counted as completed today.</p>
+    </div>`;
+  main.insertBefore(panel, footer);
+
+  function localDayKey(date) {
+    return date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
+  }
+  function safeDate(timestamp) {
+    const date = new Date(Number(timestamp) * 1000);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  function makeTaskRow(task, now) {
+    const row = document.createElement('div');
+    row.className = 'briefing-task';
+    const copy = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = String(task.title || 'Untitled task');
+    const meta = document.createElement('small');
+    const due = safeDate(task.due_at);
+    const completedAt = task.status === 'completed' ? safeDate(task.completed_at) : null;
+    meta.textContent = task.status === 'completed'
+      ? (completedAt
+          ? 'Completed: ' + completedAt.toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})
+          : 'Completion date unavailable')
+      : (due ? due.toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}) : 'Date unavailable');
+    copy.append(title,meta);
+    const tag = document.createElement('span');
+    tag.className = 'briefing-tag';
+    tag.textContent = task.status === 'completed' ? 'DONE' :
+      (due && due.getTime() < now.getTime() && task.status === 'pending' ? 'OVERDUE' :
+      String(task.status || 'PENDING').toUpperCase());
+    row.append(copy,tag);
+    return row;
+  }
+  function fillList(targetId, tasks, emptyText, now) {
+    const target = document.getElementById(targetId);
+    target.replaceChildren();
+    if (!tasks.length) {
+      target.className = 'briefing-empty';
+      target.textContent = emptyText;
+      return;
+    }
+    target.className = '';
+    tasks.forEach(task => target.appendChild(makeTaskRow(task,now)));
+  }
+  async function loadBriefing() {
+    const refresh = document.getElementById('briefingRefresh');
+    refresh.disabled = true;
+    try {
+      const response = await apiFetch('/api/automation/tasks');
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load your reminders.');
+      const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+      const now = new Date();
+      const todayKey = localDayKey(now);
+      const today = tasks.filter(task => {
+        const due = safeDate(task.due_at);
+        return due && localDayKey(due) === todayKey;
+      }).sort((a,b) => Number(a.due_at)-Number(b.due_at));
+      const pending = tasks.filter(task => ['pending','notified'].includes(task.status))
+        .sort((a,b) => {
+          const aDue = Number(a.due_at)||0, bDue = Number(b.due_at)||0;
+          const aOver = aDue < now.getTime()/1000, bOver = bDue < now.getTime()/1000;
+          return Number(bOver)-Number(aOver) || aDue-bDue;
+        });
+      const completed = tasks.filter(task => task.status === 'completed')
+        .sort((a,b) => Number(b.completed_at || b.due_at)-Number(a.completed_at || a.due_at));
+      const completedToday = completed.filter(task => {
+        const completedDate = safeDate(task.completed_at);
+        return completedDate && localDayKey(completedDate) === todayKey;
+      });
+      const hour = now.getHours();
+      document.getElementById('briefingGreeting').textContent =
+        (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening') + ', Boss.';
+      document.getElementById('briefingDate').textContent = now.toLocaleDateString('en-IN',{
+        weekday:'long',day:'2-digit',month:'long',year:'numeric'
+      }).toUpperCase();
+      document.getElementById('briefingIntro').textContent =
+        today.length + ' reminder(s) scheduled today. ' +
+        (pending.length ? pending.length + ' task(s) still need attention.' : 'You have no pending tasks right now.');
+      document.getElementById('briefingDueCount').textContent = String(today.length);
+      document.getElementById('briefingPendingCount').textContent = String(pending.length);
+      document.getElementById('briefingCompletedTodayCount').textContent = String(completedToday.length);
+      document.getElementById('briefingCompletedCount').textContent = String(completed.length);
+      fillList('briefingTodayList',today,'Nothing scheduled for today. Enjoy the breathing room, Boss.',now);
+      fillList('briefingPendingList',pending.slice(0,8),'No pending tasks. You are all caught up.',now);
+      fillList('briefingCompletedList',completed.slice(0,8),'No completed tasks in the saved reminder history yet.',now);
+      const wrap = document.getElementById('briefingWrapup');
+      wrap.textContent = completedToday.length + ' completed today · ' + today.length +
+        ' due today · ' + pending.length + ' pending. ' +
+        (pending.length ? 'Review the pending list before you finish for the day.' : 'No pending reminders are currently open.');
+      wrap.className = '';
+    } catch (error) {
+      if (error.message !== 'Session expired') {
+        ['briefingTodayList','briefingPendingList','briefingCompletedList','briefingWrapup'].forEach(id => {
+          const target = document.getElementById(id);
+          target.className = 'briefing-empty';
+          target.textContent = error.message || 'Briefing could not be loaded.';
+        });
+      }
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+  function openBriefing() {
+    document.querySelectorAll('.view-panel').forEach(item => item.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+    panel.classList.add('active');
+    navButton.classList.add('active');
+    byId('pageTitle').textContent = 'Daily briefing.';
+    byId('pageSubtitle').textContent = 'Your schedule, priorities and progress — all in one place.';
+    byId('sidebar').classList.remove('open');
+    byId('mobileScrim').classList.remove('show');
+    loadBriefing();
+  }
+  navButton.addEventListener('click', openBriefing);
+  document.getElementById('briefingRefresh').addEventListener('click', loadBriefing);
+  document.getElementById('briefingOpenReminders').addEventListener('click', () => {
+    if (window.jarvisShowView) window.jarvisShowView('automation');
+  });
+})();
