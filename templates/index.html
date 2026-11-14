@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261102-session1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
 </head>
 <body>
   <div class="app-shell">
@@ -191,24 +191,24 @@
 
       <section class="view-panel" id="view-devices">
         <div class="section-card">
-          <div class="section-head"><div><div class="eyebrow">SECURE DEVICE NETWORK</div><h2>Paired devices</h2><p>Connect and manage your own Windows PC and Android phone.</p></div><span class="count-chip">OWNER CONTROL</span></div>
-          <div class="device-session-controls">
-            <label>Device type
-              <select id="deviceTargetPlatform" disabled><option value="android" selected>Owner Android mobile</option></select>
-            </label>
-            <label>Initial owner session
-              <select id="deviceSessionType" disabled><option value="owner" selected>Primary owner mobile</option></select>
-            </label>
-            <label id="deviceDurationWrap" hidden>Temporary duration (hours)
-              <input id="deviceDurationHours" type="number" min="1" max="720" step="1" value="2" inputmode="numeric">
-            </label>
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">ACCOUNT SECURITY</div>
+              <h2>Devices &amp; Admin Security</h2>
+              <p>See where your JARVIS account is signed in, sign out other devices, and securely transfer Admin access.</p>
+            </div>
+            <span class="count-chip">SECURE SESSIONS</span>
           </div>
-          <p class="data-note">First, pair your own Android phone as the one owner mobile. After that, create every Windows/Android pairing code from the owner mobile app itself. The owner mobile is separate from the one temporary and one permanent device slots.</p>
-          <div class="device-toolbar"><button type="button" id="createDevicePairing" class="primary">＋ Pair my owner mobile</button><button type="button" id="refreshDevices">↻ Refresh devices</button></div>
-          <p id="deviceStatus" class="device-status" role="status">Loading paired devices…</p>
-          <div id="deviceList" class="device-list"><div class="empty-state">Loading paired devices…</div></div>
-          <div id="devicePairingPanel" class="device-pairing" hidden><div class="device-pairing-label">ONE-TIME PAIRING CODE</div><div id="devicePairingCode" class="device-pairing-code">00000000</div><div id="devicePairingExpiry" class="device-pairing-expiry">Expires in 5:00</div><p class="data-note">Enter this code only in your JARVIS Windows or Android agent. Never share it with anyone. Each code works once.</p></div>
-          <div class="device-security-note">Security: network or IP address alone never grants access. Every device needs an owner-created one-time pairing code and a valid session; expired and revoked tokens are rejected on agent requests. Every operation also requires separate owner approval and a current device permission grant. Private VPN-only networking is a separate next step; the current hosted dashboard is still internet-reachable.</div>
+          <div class="device-toolbar">
+            <button type="button" id="refreshDevices">↻ Refresh login devices</button>
+          </div>
+          <p id="deviceStatus" class="device-status" role="status">Loading login devices…</p>
+          <h3 class="device-section-title">Signed-in devices</h3>
+          <p class="device-security-note">The Admin Device is protected from remote sign-out. To move Admin access, verify the registered recovery email first. The previous Admin loses protection only after the new device is successfully verified.</p>
+          <div id="authenticatedSessionList" class="device-list">
+            <div class="empty-state">Loading signed-in devices…</div>
+          </div>
+          <p class="device-security-note">Security: only the current Admin Device can manage other login sessions. Email verification codes expire after five minutes, are single-use, and have a limited number of attempts. Your login credentials and verification codes are never displayed in this device list.</p>
         </div>
       </section>
 
@@ -250,6 +250,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
   <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/device-control.js') }}?v=20261102-session1" defer></script>
+  <script src="{{ url_for('static', filename='js/device-control.js') }}?v=20261114-login-sessions1" defer></script>
 </body>
 </html>
