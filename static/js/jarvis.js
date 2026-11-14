@@ -840,7 +840,6 @@ if (typeof window.setInterval === 'function') {
 }
 
 
-
 /* JARVIS SMART DAILY BRIEFING — isolated dashboard feature */
 (() => {
   // Keep the dashboard enhancement isolated from minimal/non-browser test environments.
@@ -852,28 +851,47 @@ if (typeof window.setInterval === 'function') {
 
   const style = document.createElement('style');
   style.textContent = `
-    .briefing-layout{display:grid;gap:16px}
-    .briefing-welcome{padding:24px;border:1px solid var(--line);border-radius:16px;background:radial-gradient(ellipse at 85% 0%,#1a657055,transparent 55%),linear-gradient(145deg,var(--panel),var(--bg-soft))}
-    .briefing-welcome h2{font-size:clamp(21px,2.5vw,30px);margin:4px 0 7px;letter-spacing:-.04em}
-    .briefing-welcome p{color:var(--muted);margin:0}
-    .briefing-date{font:10px 'DM Mono',monospace;letter-spacing:.12em;color:var(--accent)}
-    .briefing-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-    .briefing-stat{padding:16px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
-    .briefing-stat small{display:block;color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.1em}
-    .briefing-stat strong{display:block;font-size:25px;margin-top:7px}
-    .briefing-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-    .briefing-card{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
-    .briefing-card h3{font-size:14px;margin:0 0 5px}
-    .briefing-card>p{font-size:11px;color:var(--muted);margin:0 0 13px}
-    .briefing-task{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line-soft)}
+    #view-daily-briefing{max-width:1320px}
+    .briefing-layout{display:grid;gap:20px}
+    .briefing-welcome{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:190px;padding:30px 34px;border:1px solid #1e7180;border-radius:20px;background:radial-gradient(circle at 83% 50%,#0a829044 0,transparent 27%),radial-gradient(ellipse at 100% 0%,#145b7955,transparent 52%),linear-gradient(125deg,#071827 0%,#0b2638 55%,#0a1a2b 100%);box-shadow:0 18px 45px #020b1470}
+    .briefing-welcome:after{content:"";position:absolute;z-index:-1;width:230px;height:230px;right:7%;top:50%;transform:translateY(-50%);border:1px solid #37d8e533;border-radius:50%;box-shadow:0 0 0 18px #37d8e00b,0 0 0 38px #37d8e008,0 0 55px #18b6c522}
+    .briefing-welcome-copy{max-width:720px}
+    .briefing-kicker{display:flex;align-items:center;gap:9px;color:#73dce7;font:10px 'DM Mono',monospace;letter-spacing:.18em;text-transform:uppercase}
+    .briefing-kicker:before{content:"";width:22px;height:1px;background:#4ed5df;box-shadow:0 0 10px #4ed5df}
+    .briefing-welcome h2{font-size:clamp(25px,3vw,38px);color:#f0fbff;margin:14px 0 8px;letter-spacing:-.045em;font-weight:750}
+    .briefing-welcome p{color:#a8c2ce;margin:0;font-size:13px;line-height:1.7}
+    .briefing-date{font:10px 'DM Mono',monospace;letter-spacing:.15em;color:#75dce7}
+    .briefing-orb{position:relative;flex:0 0 116px;width:116px;height:116px;margin:0 28px 0 20px;border:1px solid #5de5ed88;border-radius:50%;display:grid;place-items:center;color:#bafaff;font:700 42px Inter,sans-serif;text-shadow:0 0 18px #47e8f4;box-shadow:inset 0 0 28px #19b8d522,0 0 32px #20bfd52b}
+    .briefing-orb:before,.briefing-orb:after{content:"";position:absolute;inset:9px;border:1px solid #52dce655;border-radius:50%}
+    .briefing-orb:after{inset:-8px;border-color:#52dce622}
+    .briefing-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+    .briefing-stat{position:relative;overflow:hidden;min-height:112px;padding:19px 20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,var(--panel),var(--bg-soft));box-shadow:0 8px 24px #02091420}
+    .briefing-stat:after{content:"";position:absolute;width:90px;height:90px;right:-34px;bottom:-44px;border:1px solid #46d4df24;border-radius:50%;box-shadow:0 0 0 12px #46d4df08}
+    .briefing-stat-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .briefing-stat small{display:block;color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.13em}
+    .briefing-stat-icon{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:#2bbccc18;color:var(--accent);font-size:15px}
+    .briefing-stat strong{display:block;font:700 30px Inter,sans-serif;margin-top:10px;letter-spacing:-.04em}
+    .briefing-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+    .briefing-card{min-height:190px;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:0 8px 22px #02091418}
+    .briefing-card-head{display:flex;align-items:center;gap:11px;margin-bottom:5px}
+    .briefing-card-icon{width:34px;height:34px;flex:0 0 34px;border-radius:11px;display:grid;place-items:center;background:#29b8c51a;color:var(--accent);font-size:16px}
+    .briefing-card h3{font-size:14px;margin:0 0 3px;font-weight:700}
+    .briefing-card>p{font-size:11px;color:var(--muted);margin:0 0 16px 45px;line-height:1.5}
+    .briefing-task{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 2px;border-top:1px solid var(--line-soft)}
     .briefing-task strong{display:block;font-size:12px;overflow-wrap:anywhere}
-    .briefing-task small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
-    .briefing-empty{padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:11px}
-    .briefing-tag{align-self:flex-start;font:8px 'DM Mono',monospace;color:var(--accent);white-space:nowrap}
-    .briefing-actions{display:flex;gap:9px;flex-wrap:wrap}
-    .briefing-actions button{border:1px solid var(--line);border-radius:10px;padding:10px 13px;background:var(--panel-2);color:var(--text);font-size:11px;font-weight:700}
-    .briefing-actions button.primary{background:var(--accent);color:#06151b;border-color:var(--accent)}
-    @media(max-width:700px){.briefing-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.briefing-stat{padding:11px}.briefing-stat strong{font-size:20px}.briefing-columns{grid-template-columns:1fr}}
+    .briefing-task small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
+    .briefing-empty{display:flex;align-items:center;gap:11px;padding:16px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:11px;line-height:1.55;background:var(--bg-soft)}
+    .briefing-empty:before{content:"✓";display:grid;place-items:center;flex:0 0 27px;width:27px;height:27px;border-radius:50%;background:#28b98b1a;color:#46d6a7;font-size:14px;font-weight:800}
+    .briefing-tag{align-self:flex-start;padding:5px 8px;border-radius:7px;background:#2bbccc16;color:var(--accent);font:8px 'DM Mono',monospace;white-space:nowrap;letter-spacing:.08em}
+    .briefing-actions{display:flex;gap:10px;flex-wrap:wrap}
+    .briefing-actions button{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:11px 15px;background:var(--panel-2);color:var(--text);font-size:11px;font-weight:700;transition:transform .18s,border-color .18s}
+    .briefing-actions button:hover{transform:translateY(-1px);border-color:var(--accent)}
+    .briefing-actions button.primary{background:linear-gradient(135deg,#39d0d9,#21aab8);color:#041820;border-color:#39d0d9;box-shadow:0 7px 20px #20b8c52b}
+    .briefing-actions button:disabled{opacity:.55;cursor:wait}
+    #view-daily-briefing>.briefing-layout>.data-note{padding:12px 14px;border-left:2px solid var(--accent);background:var(--bg-soft);border-radius:0 9px 9px 0}
+    @media(max-width:900px){.briefing-welcome{padding:25px}.briefing-orb{margin-right:10px}}
+    @media(max-width:700px){.briefing-welcome{min-height:160px;padding:21px}.briefing-orb{flex-basis:72px;width:72px;height:72px;margin:0 4px 0 12px;font-size:27px}.briefing-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.briefing-stat{min-height:98px;padding:13px}.briefing-stat strong{font-size:25px}.briefing-columns{grid-template-columns:1fr;gap:11px}.briefing-card{padding:16px}.briefing-card>p{margin-left:0}}
+    @media(max-width:420px){.briefing-orb{display:none}.briefing-welcome{padding:20px}.briefing-welcome h2{font-size:25px}}
   `;
   document.head.appendChild(style);
 
@@ -892,21 +910,25 @@ if (typeof window.setInterval === 'function') {
   panel.innerHTML = `
     <div class="briefing-layout">
       <section class="briefing-welcome">
-        <div class="briefing-date" id="briefingDate">TODAY</div>
-        <h2 id="briefingGreeting">Good morning, Boss.</h2>
-        <p id="briefingIntro">Your day at a glance. JARVIS is getting your tasks ready.</p>
+        <div class="briefing-welcome-copy">
+          <div class="briefing-kicker">JARVIS DAILY INTELLIGENCE</div>
+          <div class="briefing-date" id="briefingDate">TODAY</div>
+          <h2 id="briefingGreeting">Good morning, Boss.</h2>
+          <p id="briefingIntro">Your day at a glance. JARVIS is getting your tasks ready.</p>
+        </div>
+        <div class="briefing-orb" aria-hidden="true">J</div>
       </section>
       <div class="briefing-stats">
-        <article class="briefing-stat"><small>DUE TODAY</small><strong id="briefingDueCount">—</strong></article>
-        <article class="briefing-stat"><small>PENDING</small><strong id="briefingPendingCount">—</strong></article>
-        <article class="briefing-stat"><small>COMPLETED TODAY</small><strong id="briefingCompletedTodayCount">—</strong></article>
-        <article class="briefing-stat"><small>HISTORY</small><strong id="briefingCompletedCount">—</strong></article>
+        <article class="briefing-stat"><div class="briefing-stat-head"><small>DUE TODAY</small><span class="briefing-stat-icon">◷</span></div><strong id="briefingDueCount">—</strong></article>
+        <article class="briefing-stat"><div class="briefing-stat-head"><small>PENDING</small><span class="briefing-stat-icon">⌁</span></div><strong id="briefingPendingCount">—</strong></article>
+        <article class="briefing-stat"><div class="briefing-stat-head"><small>COMPLETED TODAY</small><span class="briefing-stat-icon">✓</span></div><strong id="briefingCompletedTodayCount">—</strong></article>
+        <article class="briefing-stat"><div class="briefing-stat-head"><small>HISTORY</small><span class="briefing-stat-icon">▤</span></div><strong id="briefingCompletedCount">—</strong></article>
       </div>
       <div class="briefing-columns">
-        <section class="briefing-card"><h3>Today's schedule</h3><p>Reminders due on your local calendar today.</p><div id="briefingTodayList" class="briefing-empty">Loading today's schedule…</div></section>
-        <section class="briefing-card"><h3>Important pending tasks</h3><p>Overdue items are shown first, followed by upcoming tasks.</p><div id="briefingPendingList" class="briefing-empty">Loading pending tasks…</div></section>
-        <section class="briefing-card"><h3>Completed history</h3><p>Previously completed reminders, with their recorded completion date.</p><div id="briefingCompletedList" class="briefing-empty">Loading completed tasks…</div></section>
-        <section class="briefing-card"><h3>Daily progress snapshot</h3><p>Today's schedule and pending work, with completed history shown separately.</p><div id="briefingWrapup" class="briefing-empty">Preparing your summary…</div></section>
+        <section class="briefing-card"><div class="briefing-card-head"><span class="briefing-card-icon">◷</span><h3>Today's schedule</h3></div><p>Reminders due on your local calendar today.</p><div id="briefingTodayList" class="briefing-empty">Loading today's schedule…</div></section>
+        <section class="briefing-card"><div class="briefing-card-head"><span class="briefing-card-icon">⌁</span><h3>Important pending tasks</h3></div><p>Overdue items are shown first, followed by upcoming tasks.</p><div id="briefingPendingList" class="briefing-empty">Loading pending tasks…</div></section>
+        <section class="briefing-card"><div class="briefing-card-head"><span class="briefing-card-icon">✓</span><h3>Completed history</h3></div><p>Previously completed reminders, with their recorded completion date.</p><div id="briefingCompletedList" class="briefing-empty">Loading completed tasks…</div></section>
+        <section class="briefing-card"><div class="briefing-card-head"><span class="briefing-card-icon">▥</span><h3>Daily progress snapshot</h3></div><p>Today's schedule and pending work, with completed history shown separately.</p><div id="briefingWrapup" class="briefing-empty">Preparing your summary…</div></section>
       </div>
       <div class="briefing-actions">
         <button type="button" class="primary" id="briefingRefresh">↻ Refresh briefing</button>
