@@ -175,6 +175,173 @@ def current_time():
 def today_string():
     return current_time().strftime("%Y-%m-%d")
 
+def _contains_finance_term(text_value, terms):
+    """Match complete words/phrases so 'window' cannot match 'win'."""
+    return any(
+        re.search(r"(?<![a-z])" + re.escape(term) + r"(?![a-z])", text_value)
+        for term in terms
+    )
+
+
+def parse_finance_entry(message):
+    """Parse only clear, amount-bearing expense or trading statements."""
+    text_value = str(message or "").strip()
+    lowered = text_value.lower()
+    amount_match = re.search(
+        r"(?:₹\s*|rs\.?\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+        lowered,
+        re.IGNORECASE,
+    )
+    if not amount_match:
+        return None
+    # A negative amount must never be silently converted into a positive
+    # expense or trading entry by the unsigned numeric capture group.
+    number_start = amount_match.start(1)
+    if number_start > 0 and lowered[number_start - 1] in {"-", "−"}:
+        return None
+
+    try:
+        amount = float(amount_match.group(1).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+    if not (0 < amount <= 1000000000):
+        return None
+
+    trade_profit_terms = ("profit", "profit-a", "profit ah", "gain", "win")
+    trade_loss_terms = ("loss", "loss-a", "loss ah", "stoploss", "stop loss")
+    trade_terms = (
+        "trade", "trading", "stock", "share", "crypto", "bought",
+        "buy", "sell", "sold", "intraday", "swing trade",
+    )
+    expense_terms = (
+        "expense", "spent", "spend", "paid", "cost", "petrol", "diesel",
+        "food", "lunch", "dinner", "breakfast", "tea", "coffee", "rent",
+        "bill", "bills", "travel", "bus", "train", "auto", "shopping", "selavu",
+        "vaanginen", "saapadu",
+    )
+
+    if _contains_finance_term(lowered, trade_profit_terms):
+        entry_type = "trade_profit"
+        category = "Trading profit"
+    elif _contains_finance_term(lowered, trade_loss_terms):
+        entry_type = "trade_loss"
+        category = "Trading loss"
+    elif _contains_finance_term(lowered, trade_terms):
+        entry_type = "trade"
+        category = "Trading"
+        if _contains_finance_term(lowered, ("buy", "bought", "sell", "sold")):
+            amounts = list(re.finditer(
+                r"(?:₹\s*|rs\.?\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+                lowered,
+                re.IGNORECASE,
+            ))
+            if len(amounts) > 1:
+                final_amount = amounts[-1]
+                final_start = final_amount.start(1)
+                if final_start > 0 and lowered[final_start - 1] in {"-", "−"}:
+                    return None
+                amount = float(final_amount.group(1).replace(",", ""))
+                if not (0 < amount <= 1000000000):
+                    return None
+    elif _contains_finance_term(lowered, expense_terms):
+        entry_type = "expense"
+        category = next(
+            (label for term, label in (
+                ("petrol", "Petrol"), ("diesel", "Diesel"),
+                ("food", "Food"), ("lunch", "Food"),
+                ("dinner", "Food"), ("breakfast", "Food"),
+                ("tea", "Food"), ("coffee", "Food"),
+                ("rent", "Rent"), ("bill", "Bills"), ("bills", "Bills"),
+                ("travel", "Travel"), ("bus", "Travel"),
+                ("train", "Travel"), ("auto", "Travel"),
+                ("shopping", "Shopping"),
+            ) if _contains_finance_term(lowered, (term,))),
+            "Other expense",
+        )
+    else:
+        return None
+
+    entry_date = current_time().strftime("%Y-%m-%d")
+    if "yesterday" in lowered or "netru" in lowered:
+        entry_date = (current_time() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    return {
+        "entry_type": entry_type,
+        "amount": amount,
+        "category": category,
+        "note": text_value[:200],
+        "entry_date": entry_date,
+    }
+
+
+def parse_finance_entries(message):
+    """Split clear multi-entry chat statements such as '500 petrol, 2000 profit'."""
+    text_value = str(message or "").strip()
+    if not text_value:
+        return []
+    segments = [
+        part.strip(" .")
+        for part in re.split(r";|,\s+|\band\b", text_value, flags=re.IGNORECASE)
+        if part.strip(" .")
+    ]
+    if len(segments) <= 1:
+        entry = parse_finance_entry(text_value)
+        return [entry] if entry else []
+
+    lowered = text_value.lower()
+    inherited_date = (
+        "yesterday " if "yesterday" in lowered or "netru" in lowered
+        else "today " if "today" in lowered or "innaikku" in lowered
+        else ""
+    )
+    entries = []
+    for segment in segments:
+        candidate = segment
+        if inherited_date and not any(
+            marker in candidate.lower()
+            for marker in ("today", "yesterday", "innaikku", "netru")
+        ):
+            candidate = inherited_date + candidate
+        parsed = parse_finance_entry(candidate)
+        if parsed:
+            entries.append(parsed)
+    return entries
+
+
+def save_finance_entries(entries):
+    """Insert a parsed message's entries with one atomic SQL statement."""
+    if not entries:
+        return []
+
+    owner_id = _device_owner_id()
+    created_at = current_time().isoformat()
+    entry_ids = [secrets.token_urlsafe(18) for _ in entries]
+    row_placeholder = "(" + ", ".join(["?"] * 8) + ")"
+    values_sql = ", ".join([row_placeholder] * len(entries))
+    params = []
+    for entry_id, entry in zip(entry_ids, entries):
+        params.extend([
+            entry_id, owner_id, entry["entry_type"], entry["amount"],
+            entry["category"], entry["note"], entry["entry_date"], created_at,
+        ])
+
+    get_db().execute(
+        """
+        INSERT INTO jarvis_finance_entries
+            (entry_id, owner_id, entry_type, amount, category, note, entry_date, created_at)
+        VALUES
+        """ + values_sql,
+        params,
+    )
+    return entry_ids
+
+
+def save_finance_entry(entry):
+    return save_finance_entries([entry])[0]
+
+
+
+
 
 def unix_time():
     return int(datetime.now().timestamp())
@@ -275,6 +442,27 @@ def init_db():
     except Exception as error:
         if "duplicate column" not in str(error).lower():
             raise
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_finance_entries (
+            entry_id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            entry_type TEXT NOT NULL CHECK (
+                entry_type IN ('expense', 'trade_profit', 'trade_loss', 'trade')
+            ),
+            amount REAL NOT NULL CHECK (amount > 0),
+            category TEXT NOT NULL,
+            note TEXT NOT NULL,
+            entry_date TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_jarvis_finance_owner_date
+        ON jarvis_finance_entries(owner_id, entry_date, created_at)
+    """)
+
+
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_security (
@@ -3374,6 +3562,46 @@ def chat():
     session_id = get_session_id()
     save_message(session_id, "user", user_message)
 
+    # 1. Automatically log clear expense and trading statements.
+    finance_entries = parse_finance_entries(user_message)
+    if finance_entries:
+        try:
+            save_finance_entries(finance_entries)
+            summaries = []
+            for finance_entry in finance_entries:
+                amount_text = f"₹{finance_entry['amount']:,.2f}".rstrip("0").rstrip(".")
+                label = {
+                    "expense": finance_entry["category"] + " expense",
+                    "trade_profit": "Trading profit",
+                    "trade_loss": "Trading loss",
+                    "trade": "Trading entry",
+                }.get(finance_entry["entry_type"], "Finance entry")
+                summaries.append(f"{amount_text} {label}")
+            reply = (
+                "Saved Boss! " + " + ".join(summaries)
+                + f" logged for {finance_entries[0]['entry_date']}. "
+                "Finance Tracker-la paarkalaam."
+            )
+            save_message(session_id, "assistant", reply)
+            log_audit(
+                "finance_entry_create",
+                target="multiple" if len(finance_entries) > 1 else finance_entries[0]["entry_type"],
+                status="success",
+                details={"entry_count": len(finance_entries)},
+            )
+            return jsonify({
+                "reply": reply,
+                "finance_entry_saved": True,
+                "finance_entries_saved": len(finance_entries),
+            })
+        except Exception as error:
+            print("JARVIS finance entry save failed:", type(error).__name__)
+            log_audit("finance_entry_create", status="failed")
+            reply = "Boss, finance entry save aagala. Please try once more."
+            save_message(session_id, "assistant", reply)
+            return jsonify({"reply": reply}), 503
+
+
     # 1. Save a specific preference.
     extracted = extract_preference(user_message)
     if extracted:
@@ -3535,6 +3763,71 @@ def dashboard_memories():
         status="success" if deleted else "failed"
     )
     return jsonify({"success": deleted, "deleted": deleted})
+
+
+# =========================================================
+# EXPENSE & TRADE LOGGER (AUTHENTICATED)
+# =========================================================
+
+@app.route("/api/finance/entries", methods=["GET"])
+@login_required
+def finance_entries():
+    owner_id = _device_owner_id()
+    rows = get_db().execute(
+        """
+        SELECT entry_id, entry_type, amount, category, note, entry_date, created_at
+        FROM jarvis_finance_entries
+        WHERE owner_id = ?
+        ORDER BY entry_date DESC, created_at DESC
+        LIMIT 200
+        """,
+        [owner_id],
+    ).fetchall()
+    entries = [dict(row) for row in rows]
+    # Dashboard totals must cover the owner's full history, not only the
+    # latest 200 rows returned for the visible activity list.
+    aggregate = get_db().execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN entry_type = 'expense' THEN amount ELSE 0 END), 0) AS expenses,
+            COALESCE(SUM(CASE WHEN entry_type = 'trade_profit' THEN amount ELSE 0 END), 0) AS trade_profit,
+            COALESCE(SUM(CASE WHEN entry_type = 'trade_loss' THEN amount ELSE 0 END), 0) AS trade_loss
+        FROM jarvis_finance_entries
+        WHERE owner_id = ?
+        """,
+        [owner_id],
+    ).fetchone()
+    totals = {
+        "expenses": round(float(aggregate["expenses"] or 0), 2),
+        "trade_profit": round(float(aggregate["trade_profit"] or 0), 2),
+        "trade_loss": round(float(aggregate["trade_loss"] or 0), 2),
+    }
+    totals["net_trade"] = round(
+        totals["trade_profit"] - totals["trade_loss"], 2
+    )
+    return jsonify({"success": True, "entries": entries, "totals": totals})
+
+
+@app.route("/api/finance/entries/<entry_id>", methods=["DELETE"])
+@login_required
+def delete_finance_entry(entry_id):
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    if not entry_id or len(entry_id) > 80:
+        return jsonify({"success": False, "error": "Invalid entry."}), 400
+    deleted = get_db().execute(
+        """
+        DELETE FROM jarvis_finance_entries
+        WHERE entry_id = ? AND owner_id = ?
+        RETURNING entry_id
+        """,
+        [entry_id, _device_owner_id()],
+    ).fetchone()
+    if not deleted:
+        return jsonify({"success": False, "error": "Entry not found."}), 404
+    log_audit("finance_entry_delete", target=entry_id, status="success")
+    return jsonify({"success": True, "deleted": True})
+
 
 
 # =========================================================

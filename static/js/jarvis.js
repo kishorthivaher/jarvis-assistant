@@ -23,6 +23,7 @@ let isListening = false;
 let historyMessages = [];
 let toastHandle = null;
 let automationTasks = [];
+let financeEntries = [];
 let automationPollHandle = null;
 let pushRegistration = null;
 let voiceInputLanguage = 'ta-IN';
@@ -47,6 +48,104 @@ function goToLogin() {
   if (chat) chat.replaceChildren();
   window.location.replace('/login');
 }
+
+function financeCurrency(value) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency', currency: 'INR', maximumFractionDigits: 2
+  }).format(Number(value) || 0);
+}
+
+function renderFinanceEntries(entries) {
+  const list = byId('financeList');
+  if (!list) return;
+  list.replaceChildren();
+  byId('financeCount').textContent = entries.length + ' ENTRIES';
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'No finance entries yet. Chat-la expense or profit type pannunga.';
+    list.appendChild(empty);
+    return;
+  }
+
+  entries.forEach(entry => {
+    const row = document.createElement('article');
+    row.className = 'finance-entry';
+    const info = document.createElement('div');
+    info.className = 'finance-entry-info';
+    const title = document.createElement('strong');
+    title.textContent = entry.category || 'Finance entry';
+    const note = document.createElement('span');
+    note.textContent = entry.note || '';
+    const date = document.createElement('small');
+    date.textContent = entry.entry_date || '';
+    info.append(title, note, date);
+
+    const amount = document.createElement('strong');
+    amount.className = 'finance-entry-amount ' + (
+      entry.entry_type === 'expense' || entry.entry_type === 'trade_loss'
+        ? 'negative' : 'positive'
+    );
+    const sign = entry.entry_type === 'expense' || entry.entry_type === 'trade_loss'
+      ? '−' : '+';
+    amount.textContent = sign + financeCurrency(entry.amount);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'finance-delete';
+    remove.textContent = 'Delete';
+    remove.setAttribute('aria-label', 'Delete finance entry');
+    remove.dataset.deleteEntry = entry.entry_id;
+    row.append(info, amount, remove);
+    list.appendChild(row);
+  });
+}
+
+async function loadFinanceEntries() {
+  const list = byId('financeList');
+  if (!list) return;
+  try {
+    const response = await apiFetch('/api/finance/entries');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Finance entries unavailable.');
+    financeEntries = Array.isArray(data.entries) ? data.entries : [];
+    const totals = data.totals || {};
+    byId('financeExpenses').textContent = financeCurrency(totals.expenses);
+    byId('financeProfit').textContent = financeCurrency(totals.trade_profit);
+    byId('financeLoss').textContent = financeCurrency(totals.trade_loss);
+    byId('financeNet').textContent = financeCurrency(totals.net_trade);
+    renderFinanceEntries(financeEntries);
+  } catch (error) {
+    if (error.message !== 'Session expired') {
+      list.textContent = error.message || 'Could not load finance entries.';
+    }
+  }
+}
+
+async function deleteFinanceEntry(entryId, button) {
+  if (!entryId || !button || button.disabled) return;
+  if (!window.confirm('Boss, indha finance entry delete pannalama?')) return;
+
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const response = await apiFetch('/api/finance/entries/' + encodeURIComponent(entryId), {
+      method: 'DELETE'
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not delete entry.');
+    showToast('Finance entry deleted.');
+    await loadFinanceEntries();
+  } catch (error) {
+    if (error.message !== 'Session expired') showToast(error.message || 'Delete failed.');
+  } finally {
+    if (button.isConnected) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
 
 function formatNumber(value) {
   value = Number(value);
@@ -649,7 +748,7 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'devices', 'downloads'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'finance', 'devices', 'downloads'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
@@ -663,6 +762,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
     memory: ['Memory bank.', 'Your preferences and facts, remembered securely.'],
     usage: ['System analytics.', 'A clear view of today’s AI usage.'],
     automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.'],
+    finance: ['Expense & Trade Logger.', 'Track daily expenses and trading results from chat.'],
     devices: ['Paired devices.', 'Manage your secure Windows and Android connections.'],
     downloads: ['JARVIS downloads.', 'Official Android and Windows companion apps.']
   };
@@ -672,6 +772,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
   if (name === 'history') renderHistoryList(historyMessages);
   if (name === 'usage') loadUsage();
   if (name === 'automation') loadAutomationTasks();
+  if (name === 'finance') loadFinanceEntries();
   if (name === 'devices' && window.jarvisLoadDevices) window.jarvisLoadDevices();
   byId('sidebar').classList.remove('open');
   byId('mobileScrim').classList.remove('show');
@@ -697,6 +798,11 @@ byId('mobileScrim').addEventListener('click', () => {
 byId('historySearch').addEventListener('input', () => renderHistoryList(historyMessages));
 byId('memoryForm').addEventListener('submit', saveMemory);
 byId('automationForm').addEventListener('submit', saveAutomationTask);
+byId('financeRefresh').addEventListener('click', loadFinanceEntries);
+byId('financeList').addEventListener('click', event => {
+  const button = event.target.closest('[data-delete-entry]');
+  if (button) deleteFinanceEntry(button.dataset.deleteEntry, button);
+});
 byId('pushToggle').addEventListener('click', togglePushNotifications);
 
 form.addEventListener('submit', event => {

@@ -7,6 +7,7 @@ on:
       - backup-before-modular-update
       - main
       - feature/universal-device-control
+      - feature/expense-trade-logger-integration
   pull_request:
     branches:
       - backup-before-modular-update
