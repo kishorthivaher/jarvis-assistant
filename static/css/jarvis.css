@@ -360,3 +360,16 @@ a{color:var(--accent)}
     @media(max-width:900px){.briefing-welcome{padding:25px}.briefing-orb{margin-right:10px}}
     @media(max-width:700px){.briefing-welcome{min-height:160px;padding:21px}.briefing-orb{flex-basis:72px;width:72px;height:72px;margin:0 4px 0 12px;font-size:27px}.briefing-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.briefing-stat{min-height:98px;padding:13px}.briefing-stat strong{font-size:25px}.briefing-columns{grid-template-columns:1fr;gap:11px}.briefing-card{padding:16px}.briefing-card>p{margin-left:0}}
     @media(max-width:420px){.briefing-orb{display:none}.briefing-welcome{padding:20px}.briefing-welcome h2{font-size:25px}}
+
+
+/* Daily Briefing quick task creation */
+.briefing-create-form{margin:0 0 18px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);display:grid;grid-template-columns:minmax(180px,1.2fr) minmax(180px,1fr) minmax(120px,.65fr);gap:12px;align-items:end}
+.briefing-create-form[hidden]{display:none}
+.briefing-create-heading{grid-column:1/-1;display:grid;gap:4px}
+.briefing-create-heading strong{font-size:15px;color:var(--text)}
+.briefing-create-heading span{font-size:12px;color:var(--muted)}
+.briefing-create-form label{display:grid;gap:7px;font-size:11px;color:var(--muted)}
+.briefing-create-form input,.briefing-create-form select{width:100%;min-width:0}
+.briefing-create-actions{grid-column:1/-1;display:flex;gap:9px;flex-wrap:wrap}
+.briefing-create-actions button{min-height:40px}
+@media(max-width:700px){.briefing-create-form{grid-template-columns:1fr}.briefing-create-heading,.briefing-create-actions{grid-column:1}}
