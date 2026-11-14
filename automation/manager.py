@@ -54,13 +54,14 @@ class AutomationManager:
             "due_at": due_timestamp,
             "recurrence": recurrence,
             "status": "pending",
+            "completed_at": None,
         }
 
     def list_tasks(self, limit=100):
         rows = self.db.execute(
             """
             SELECT task_id, title, due_at, recurrence, status,
-                   created_at, last_notified_at
+                   created_at, last_notified_at, completed_at
             FROM jarvis_automation_tasks
             WHERE status != 'cancelled'
             ORDER BY
@@ -78,15 +79,19 @@ class AutomationManager:
         if action not in {"complete", "cancel"}:
             raise ValueError("Unsupported task action.")
         status = "completed" if action == "complete" else "cancelled"
+        completed_at = (
+            int(datetime.now(timezone.utc).timestamp())
+            if action == "complete" else None
+        )
         row = self.db.execute(
             """
             UPDATE jarvis_automation_tasks
-            SET status = ?
+            SET status = ?, completed_at = ?
             WHERE task_id = ?
               AND status IN ('pending', 'notified')
             RETURNING task_id
             """,
-            (status, task_id),
+            (status, completed_at, task_id),
         ).fetchone()
         return row is not None
 
