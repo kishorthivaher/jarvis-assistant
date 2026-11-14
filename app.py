@@ -374,6 +374,15 @@ def init_db():
             last_notified_at INTEGER
         )
     """)
+    # Additive migration: preserve existing reminder rows while recording completion dates.
+    try:
+        conn.execute("""
+            ALTER TABLE jarvis_automation_tasks
+            ADD COLUMN completed_at INTEGER
+        """)
+    except Exception as error:
+        if "duplicate column" not in str(error).lower():
+            raise
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_jarvis_automation_due
         ON jarvis_automation_tasks(status, due_at)
