@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-finance2-briefing-csp1">
 </head>
 <body>
   <div class="app-shell">
@@ -26,6 +26,7 @@
         <button class="nav-item" data-view="memory"><span>⌘</span> Memory bank</button>
         <button class="nav-item" data-view="usage"><span>▥</span> Usage analytics</button>
         <button class="nav-item" data-view="automation"><span>◷</span> Automation</button>
+        <button class="nav-item" data-view="finance"><span>₹</span> Finance Tracker</button>
         <button class="nav-item" data-view="devices"><span>▣</span> Devices</button>
         <button class="nav-item" data-view="downloads"><span>⇩</span> Downloads</button>
       </nav>
@@ -186,6 +187,34 @@
           </form>
           <div id="automationList" class="automation-list"><div class="empty-state">Loading reminders…</div></div>
           <p class="data-note">Background alerts require browser permission and an enabled push subscription on each device. Delivery is checked by the scheduled server dispatcher; timing depends on the scheduler interval and hosting availability.</p>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-finance">
+        <div class="section-card">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">DAILY LIFE &amp; SMART TRACKING</div>
+              <h2>Expense &amp; Trade Logger</h2>
+              <p>Chat-la “Innaikku 500 petrol, 2000 profit” nu type pannunga. JARVIS automatic-ah save pannum.</p>
+            </div>
+            <button type="button" class="tool-button" id="financeRefresh">↻ Refresh</button>
+          </div>
+          <div class="finance-summary">
+            <article class="analytics-tile"><small>TOTAL EXPENSES</small><strong id="financeExpenses">₹0</strong><span>Saved expense entries</span></article>
+            <article class="analytics-tile"><small>TRADING PROFIT</small><strong id="financeProfit">₹0</strong><span>Recorded profit</span></article>
+            <article class="analytics-tile"><small>TRADING LOSS</small><strong id="financeLoss">₹0</strong><span>Recorded loss</span></article>
+            <article class="analytics-tile"><small>NET TRADING</small><strong id="financeNet">₹0</strong><span>Profit minus loss</span></article>
+          </div>
+          <div class="finance-examples">
+            <strong>Try in chat</strong>
+            <span>“Innaikku 500 petrol”</span>
+            <span>“Today 250 lunch expense”</span>
+            <span>“2000 profit” · “500 loss”</span>
+          </div>
+          <div class="finance-list-head"><h3>Recent entries</h3><span class="count-chip" id="financeCount">0 ENTRIES</span></div>
+          <div id="financeList" class="finance-list" aria-live="polite"><div class="empty-state">Loading finance entries…</div></div>
+          <p class="data-note">Entries are stored in your private JARVIS Turso database and shared across your signed-in devices. Currency: INR. Google Sheets sync is not connected yet.</p>
         </div>
       </section>
 
