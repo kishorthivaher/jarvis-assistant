@@ -281,7 +281,7 @@ def parse_finance_entries(message):
         return []
     segments = [
         part.strip(" .")
-        for part in re.split(r";|,\s+|\band\b", text_value, flags=re.IGNORECASE)
+        for part in re.split(r";|(?:(?<!\d),(?!\d)|(?<=\D),(?=\d))\s*|\band\b", text_value, flags=re.IGNORECASE)
         if part.strip(" .")
     ]
     if len(segments) <= 1:
