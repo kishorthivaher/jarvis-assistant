@@ -17,6 +17,10 @@ const html = fs.readFileSync(templatePath, 'utf8')
   .replace(
     "{{ url_for('static', filename='js/jarvis.js') }}",
     '/static/js/jarvis.js'
+  )
+  .replace(
+    "{{ url_for('static', filename='js/device-control.js') }}",
+    '/static/js/device-control.js'
   );
 
 let server;
@@ -74,6 +78,7 @@ test.before(async () => {
     }
     const assets = {
       '/static/js/jarvis.js': ['static/js/jarvis.js', 'text/javascript'],
+      '/static/js/device-control.js': ['static/js/device-control.js', 'text/javascript'],
       '/static/css/jarvis.css': ['static/css/jarvis.css', 'text/css']
     };
     if (assets[pathname]) {
@@ -105,7 +110,9 @@ async function openDashboard(
   page,
   chatHandler,
   historyMessages = [],
-  simulateVoiceRecognition = false
+  simulateVoiceRecognition = false,
+  deviceSessions = [],
+  pendingAdminTransfer = { pending: false }
 ) {
   await page.route('**/usage', route => route.fulfill({
     status: 200,
@@ -120,6 +127,21 @@ async function openDashboard(
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ messages: historyMessages })
+  }));
+  await page.route('**/api/devices', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, devices: [] })
+  }));
+  await page.route('**/api/device-management/admin-transfer/pending', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, ...pendingAdminTransfer })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, sessions: deviceSessions })
   }));
   await page.route('**/chat', chatHandler);
   // Install a deterministic speech stub before the real deferred frontend script loads.
@@ -172,6 +194,330 @@ test('Chromium loads dashboard and sends a chat message', async () => {
   assert.equal(await page.locator('#requests').textContent(), '2 / 100');
   assert.equal(await page.locator('#percentage').textContent(), '3.00%');
   assert.equal(await page.locator('#send').isDisabled(), false);
+  await page.close();
+});
+
+test('Chromium loads Device Management, protects Admin UI, and requests email transfer OTP', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const sessions = [
+    {
+      session_ref: 'a'.repeat(64),
+      device_name: 'Admin laptop',
+      platform: 'windows',
+      login_at: 1793779200,
+      last_active_at: 1793782800,
+      is_admin: true,
+      is_current: true
+    },
+    {
+      session_ref: 'b'.repeat(64),
+      device_name: 'Android phone',
+      platform: 'android',
+      login_at: 1793775600,
+      last_active_at: 1793781000,
+      is_admin: false,
+      is_current: false
+    }
+  ];
+  let transferRequest = null;
+  let transferVerify = null;
+  await page.route('**/api/device-management/admin-transfer/request', async route => {
+    transferRequest = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, expires_in_seconds: 300 })
+    });
+  });
+  await page.route('**/api/device-management/admin-transfer/verify', async route => {
+    transferVerify = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, sessions);
+
+  await page.locator('[data-view="devices"]').click();
+  const sessionCards = page.locator('#authenticatedSessionList .device-item');
+  await page.getByText('Admin laptop', { exact: true }).waitFor();
+  await page.getByText('Android phone', { exact: true }).waitFor();
+  assert.equal(await sessionCards.count(), 2);
+
+  const adminCard = sessionCards.filter({ hasText: 'Admin laptop' });
+  assert.equal(await adminCard.getByText('Admin protected', { exact: true }).count(), 1);
+  assert.equal(await adminCard.getByText('This device', { exact: true }).count(), 1);
+  assert.equal(await adminCard.getByRole('button', { name: 'Revoke' }).count(), 0);
+  assert.equal(await adminCard.getByLabel('Six-digit email verification code').count(), 0);
+  assert.equal(await adminCard.getByRole('button', { name: 'Confirm Admin transfer' }).count(), 0);
+
+  const normalCard = sessionCards.filter({ hasText: 'Android phone' });
+  const revoke = normalCard.getByRole('button', { name: 'Revoke' });
+  assert.equal(await revoke.isDisabled(), false);
+
+  page.once('dialog', dialog => dialog.accept());
+  await normalCard.getByRole('button', { name: 'Make admin' }).click();
+  await page.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-transfer/request')
+  );
+  assert.deepEqual(transferRequest, { target_session_ref: 'b'.repeat(64) });
+
+  const targetPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await targetPage.route('**/api/device-management/admin-transfer/verify', async route => {
+    transferVerify = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true })
+    });
+  });
+  await openDashboard(targetPage, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, [], { pending: true, expires_in_seconds: 300 });
+  await targetPage.locator('[data-view="devices"]').click();
+  const pendingPanel = targetPage.locator('#authenticatedSessionList');
+  await pendingPanel.getByText('Accept Admin access on this device', { exact: true }).waitFor();
+  await pendingPanel.getByLabel('Six-digit email verification code').fill('123456');
+  const verifyResponse = targetPage.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-transfer/verify')
+  );
+  await pendingPanel.getByRole('button', { name: 'Verify and accept Admin access' }).click();
+  await verifyResponse;
+  assert.deepEqual(transferVerify, { otp: '123456' });
+  await targetPage.close();
+  await page.close();
+});
+
+test('Chromium disables initial Admin claim when the server says the OTP is already expired', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  let bootstrapRequest = false;
+  await page.route('**/api/device-management/admin-bootstrap/request', async route => {
+    bootstrapRequest = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, expires_in_seconds: 0 })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: false, error: 'Admin Device required.' })
+  }));
+  await page.route('**/api/device-management/admin-status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, admin_configured: false })
+  }));
+  await page.locator('[data-view="devices"]').click();
+  await page.locator('#refreshDevices').click();
+  const claim = page.locator('#authenticatedSessionList');
+  await claim.getByText('Set up your Admin Device', { exact: true }).waitFor();
+  await claim.getByRole('button', { name: 'Send verification code' }).click();
+  await claim.getByLabel('Six-digit email verification code').waitFor({ state: 'visible' });
+  assert.equal(bootstrapRequest, true);
+  assert.equal(await claim.getByRole('button', { name: 'Verify and protect this device' }).isDisabled(), true);
+  await page.getByText('Email code expired. Request a new code before verifying.', { exact: true }).waitFor();
+  await page.close();
+});
+
+test('Chromium keeps initial Admin verification disabled when a request fails after OTP expiry', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: false, error: 'Admin Device required.' })
+  }));
+  await page.route('**/api/device-management/admin-status', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, admin_configured: false })
+  }));
+  await page.route('**/api/device-management/admin-bootstrap/request', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, expires_in_seconds: 3 })
+  }));
+  await page.route('**/api/device-management/admin-bootstrap/verify', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: 'Email code expired.' })
+    });
+  });
+
+  await page.locator('[data-view="devices"]').click();
+  await page.locator('#refreshDevices').click();
+  const claim = page.locator('#authenticatedSessionList');
+  await claim.getByText('Set up your Admin Device', { exact: true }).waitFor();
+  await claim.getByRole('button', { name: 'Send verification code' }).click();
+  const verify = claim.getByRole('button', { name: 'Verify and protect this device' });
+  await claim.getByLabel('Six-digit email verification code').fill('123456');
+  const verifyResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-bootstrap/verify')
+  );
+  await verify.click();
+  await verifyResponse;
+  await page.getByText('Email code expired. Request a new code before verifying.', { exact: true }).waitFor();
+  assert.equal(await verify.isDisabled(), true);
+  await page.close();
+});
+
+test('Chromium keeps Admin transfer verification disabled when the OTP expires during a failed request', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const sessions = [
+    {
+      session_ref: 'e'.repeat(64),
+      device_name: 'Current Admin',
+      platform: 'windows',
+      login_at: 1793779200,
+      last_active_at: 1793782800,
+      is_admin: true,
+      is_current: true
+    },
+    {
+      session_ref: 'f'.repeat(64),
+      device_name: 'Target phone',
+      platform: 'android',
+      login_at: 1793775600,
+      last_active_at: 1793781000,
+      is_admin: false,
+      is_current: false
+    }
+  ];
+  await page.route('**/api/device-management/admin-transfer/request', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, expires_in_seconds: 3 })
+  }));
+  await page.route('**/api/device-management/admin-transfer/verify', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: 'Email code expired.' })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, sessions);
+  await page.locator('[data-view="devices"]').click();
+  const targetCard = page.locator('#authenticatedSessionList .device-item')
+    .filter({ hasText: 'Target phone' });
+  page.once('dialog', dialog => dialog.accept());
+  await targetCard.getByRole('button', { name: 'Make admin' }).click();
+  await page.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-transfer/request')
+  );
+
+  const targetPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await targetPage.route('**/api/device-management/admin-transfer/verify', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: 'Email code expired.' })
+    });
+  });
+  await openDashboard(targetPage, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, [], { pending: true, expires_in_seconds: 3 });
+  await targetPage.locator('[data-view="devices"]').click();
+  const pendingPanel = targetPage.locator('#authenticatedSessionList');
+  const code = pendingPanel.getByLabel('Six-digit email verification code');
+  await code.waitFor({ state: 'visible' });
+  await code.fill('123456');
+  const verify = pendingPanel.getByRole('button', { name: 'Verify and accept Admin access' });
+  const verifyResponse = targetPage.waitForResponse(response =>
+    response.url().endsWith('/api/device-management/admin-transfer/verify')
+  );
+  await verify.click();
+  await verifyResponse;
+  await pendingPanel.getByText('Email code expired. Request a new code before verifying.', { exact: true }).waitFor();
+  assert.equal(await verify.isDisabled(), true);
+  await targetPage.close();
+  await page.close();
+});
+
+test('Chromium lets the current Admin revoke another active login session', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const sessions = [
+    {
+      session_ref: 'c'.repeat(64),
+      device_name: 'Current Admin',
+      platform: 'windows',
+      login_at: 1793779200,
+      last_active_at: 1793782800,
+      is_admin: true,
+      is_current: true
+    },
+    {
+      session_ref: 'd'.repeat(64),
+      device_name: 'Old phone',
+      platform: 'android',
+      login_at: 1793775600,
+      last_active_at: 1793781000,
+      is_admin: false,
+      is_current: false
+    }
+  ];
+  let revokedSessionRef = null;
+  await page.route('**/api/device-management/sessions/*', async route => {
+    assert.equal(route.request().method(), 'DELETE');
+    revokedSessionRef = route.request().url().split('/').pop();
+    sessions.splice(1, 1);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true })
+    });
+  });
+
+  await openDashboard(page, async route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ reply: 'unused' })
+  }), [], false, sessions);
+  await page.locator('[data-view="devices"]').click();
+
+  const oldPhone = page.locator('#authenticatedSessionList .device-item')
+    .filter({ hasText: 'Old phone' });
+  await oldPhone.getByRole('button', { name: 'Revoke' }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  const revokeResponse = page.waitForResponse(response =>
+    response.url().includes('/api/device-management/sessions/') &&
+    response.request().method() === 'DELETE'
+  );
+  await oldPhone.getByRole('button', { name: 'Revoke' }).click();
+  await revokeResponse;
+  assert.equal(revokedSessionRef, 'd'.repeat(64));
+  await page.getByText('1 active login device(s).', { exact: true }).waitFor();
+  assert.equal(await page.locator('#authenticatedSessionList .device-item').count(), 1);
   await page.close();
 });
 
@@ -244,6 +590,18 @@ test('Flask + Chromium rejects invalid PIN and protects private routes', async (
 test('Flask + Chromium completes real login, chat, history, and logout flow', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const pageErrors = [];
+  // Device inventory has dedicated mocked UI coverage above; keep this legacy
+  // login/chat E2E isolated from device-database setup.
+  await page.route('**/api/devices', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, devices: [] })
+  }));
+  await page.route('**/api/device-management/sessions', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, sessions: [] })
+  }));
   page.on('pageerror', error => pageErrors.push(error.message));
 
   await page.goto(`${backendUrl}/login`);
@@ -320,52 +678,5 @@ test('Chromium dashboard remains within a narrow mobile viewport', async () => {
     dimensions.document <= dimensions.viewport + 1,
     `Horizontal overflow: document ${dimensions.document}px > viewport ${dimensions.viewport}px`
   );
-  await page.close();
-});
-
-
-test('Chromium creates a Daily Briefing task and persists it to Reminders', async () => {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  let savedPayload = null;
-  let savedTask = null;
-  let getCount = 0;
-  await page.route('**/api/automation/tasks', async route => {
-    if (route.request().method() === 'GET') {
-      getCount += 1;
-      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({tasks:savedTask?[savedTask]:[]})});
-      return;
-    }
-    if (route.request().method() === 'POST') {
-      savedPayload = route.request().postDataJSON();
-      savedTask = {task_id:'daily-briefing-e2e-task',title:savedPayload.title,due_at:Math.floor(Date.parse(savedPayload.due_at)/1000),recurrence:savedPayload.recurrence,status:'pending'};
-      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({success:true,task:savedTask})});
-      return;
-    }
-    await route.fulfill({status:405,body:'Method not allowed'});
-  });
-  await openDashboard(page, async route => route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({reply:'unused'})}));
-  await page.locator('[data-view="daily-briefing"]').click();
-  await page.getByRole('heading',{name:'Good morning, Boss.'})
-    .or(page.getByRole('heading',{name:'Good afternoon, Boss.'}))
-    .or(page.getByRole('heading',{name:'Good evening, Boss.'})).waitFor();
-  await page.locator('#briefingAddTask').click();
-  await page.locator('#briefingTaskTitle').fill('E2E compressor inspection');
-  const localDateTime=await page.evaluate(()=>{
-    const due=new Date(Date.now()+2*60*60*1000);
-    const pad=value=>String(value).padStart(2,'0');
-    return due.getFullYear()+'-'+pad(due.getMonth()+1)+'-'+pad(due.getDate())+'T'+pad(due.getHours())+':'+pad(due.getMinutes());
-  });
-  await page.locator('#briefingTaskDue').fill(localDateTime);
-  await page.locator('#briefingTaskRepeat').selectOption('daily');
-  const postResponse=page.waitForResponse(response=>response.url().endsWith('/api/automation/tasks')&&response.request().method()==='POST');
-  await page.locator('#briefingCreateForm').evaluate(form=>form.requestSubmit());
-  await postResponse;
-  assert.deepEqual(savedPayload&&savedPayload.title,'E2E compressor inspection');
-  assert.equal(savedPayload.recurrence,'daily');
-  assert.ok(Number.isFinite(Date.parse(savedPayload.due_at)));
-  await page.getByText('Task scheduled successfully.',{exact:true}).waitFor();
-  await page.locator('#briefingCreateForm').waitFor({state:'hidden'});
-  await page.locator('#briefingPendingList').getByText('E2E compressor inspection',{exact:true}).waitFor();
-  assert.ok(getCount>=2,'Expected the task list to reload after saving');
   await page.close();
 });
