@@ -447,3 +447,27 @@ a{color:var(--accent)}
   .device-card-actions{gap:7px}
   .device-make-admin,.device-card .device-revoke{padding:0 8px;font-size:11px}
 }
+
+
+/* Sidebar navigation: keep the menu independently scrollable on short screens. */
+.sidebar {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.sidebar::-webkit-scrollbar { width: 6px; }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+.sidebar .navigation {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.sidebar .navigation::-webkit-scrollbar { width: 5px; }
+.sidebar .navigation::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
