@@ -59,7 +59,7 @@ if not SECRET_KEY:
 
 app.secret_key = SECRET_KEY
 
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=1)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 # Bound incoming payloads before Flask parses JSON or form data. 64 KiB
 # comfortably accommodates the 10,000-character chat limit, including UTF-8.
@@ -1003,28 +1003,38 @@ def create_server_session(session_id, expected_auth_epoch=None):
 def is_server_session_valid(token):
     try:
         token_hash = _session_token_hash(token)
+        now = unix_time()
+        # Sliding one-hour inactivity timeout: every authenticated request
+        # extends the server-side expiry; one hour without a request logs out.
         row = get_db().execute(
             """
-            SELECT sessions.token_hash
-            FROM jarvis_sessions AS sessions
-            JOIN jarvis_security AS security
-              ON security.id = 1
-             AND sessions.auth_epoch = security.auth_epoch
-            WHERE sessions.token_hash = ?
-              AND sessions.expires_at > ?
-              AND sessions.revoked_at IS NULL
+            UPDATE jarvis_sessions
+            SET expires_at = ?
+            WHERE token_hash = ?
+              AND expires_at > ?
+              AND revoked_at IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM jarvis_security AS security
+                  WHERE security.id = 1
+                    AND security.auth_epoch = jarvis_sessions.auth_epoch
+              )
+            RETURNING token_hash
             """,
-            [token_hash, unix_time()],
+            [
+                now + int(app.permanent_session_lifetime.total_seconds()),
+                token_hash,
+                now,
+            ],
         ).fetchone()
         if row is not None:
-            # Throttle device activity writes to at most once per minute.
+            # Throttle device activity metadata writes to at most once per minute.
             get_db().execute(
                 """
                 UPDATE jarvis_session_metadata
                 SET last_active_at = ?
                 WHERE token_hash = ? AND last_active_at <= ?
                 """,
-                [unix_time(), token_hash, unix_time() - 60],
+                [now, token_hash, now - 60],
             )
             return True
         return False
