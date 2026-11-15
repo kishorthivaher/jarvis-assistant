@@ -1156,3 +1156,29 @@ if (typeof window.setInterval === 'function') {
     if (window.jarvisShowView) window.jarvisShowView('automation');
   });
 })();
+
+// JARVIS Focus Mode: expand chat and hide secondary panels without changing
+// chat data, permissions, or device-security behavior.
+(() => {
+  const toggle = document.getElementById('focusModeToggle');
+  const body = document.body;
+  if (!toggle || !body || !body.classList) return;
+  const storageKey = 'jarvis-focus-mode';
+  const apply = enabled => {
+    body.classList.toggle('focus-mode', enabled);
+    toggle.setAttribute('aria-pressed', String(enabled));
+    toggle.textContent = enabled ? '✕ Exit focus' : '◎ Focus mode';
+  };
+  try {
+    apply(window.localStorage.getItem(storageKey) === 'on');
+  } catch (_error) {
+    apply(false);
+  }
+  toggle.addEventListener('click', () => {
+    const enabled = !body.classList.contains('focus-mode');
+    apply(enabled);
+    try {
+      window.localStorage.setItem(storageKey, enabled ? 'on' : 'off');
+    } catch (_error) {}
+  });
+})();
