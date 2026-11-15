@@ -551,6 +551,41 @@ def init_db():
             last_sent_at INTEGER NOT NULL
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_admin_recovery_otp (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            code_hash TEXT NOT NULL,
+            target_token_hash TEXT NOT NULL,
+            previous_admin_token_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_sent_at INTEGER NOT NULL
+        )
+    """)
+
+    # Recovery ownership transfer and former-session revocation must commit
+    # together. This trigger runs inside the same SQLite statement/transaction
+    # as the Admin ownership UPDATE, but only for a verified recovery OTP.
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS jarvis_recovery_revoke_previous_admin
+        AFTER UPDATE OF token_hash ON jarvis_session_admin
+        WHEN OLD.token_hash <> NEW.token_hash
+          AND EXISTS (
+              SELECT 1 FROM jarvis_admin_recovery_otp r
+              WHERE r.id = 1
+                AND r.previous_admin_token_hash = OLD.token_hash
+                AND r.target_token_hash = NEW.token_hash
+                AND r.expires_at > NEW.assigned_at
+                AND r.attempts < 5
+          )
+        BEGIN
+            UPDATE jarvis_sessions
+            SET revoked_at = NEW.assigned_at
+            WHERE token_hash = OLD.token_hash AND revoked_at IS NULL;
+            DELETE FROM jarvis_session_metadata
+            WHERE token_hash = OLD.token_hash;
+        END
+    """)
 
     # Old sessions receive epoch 1 and are invalidated after the next PIN change.
     try:
@@ -1132,6 +1167,13 @@ def login_required(function):
             or not is_server_session_valid(token)
         ):
             session.clear()
+            # API and JSON callers need a machine-readable authentication
+            # failure; redirecting them to HTML hides the real 401 status.
+            if request.path.startswith("/api/") or request.path == "/chat" or request.is_json:
+                return jsonify({
+                    "success": False,
+                    "error": "Authentication required. Please log in again.",
+                }), 401
             return redirect(url_for("login_page"))
         return function(*args, **kwargs)
     return wrapper
@@ -3344,6 +3386,193 @@ def verify_admin_transfer():
                        "verified_by_target_device":True})
     return jsonify({"success":True,"message":"Admin access verified and transferred to this device."})
 
+
+
+
+@app.route("/api/device-management/admin-recovery/request", methods=["POST"])
+@login_required
+def request_emergency_admin_recovery():
+    """Let a newly authenticated device recover Admin when the old Admin device is unavailable."""
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    admin = get_db().execute(
+        "SELECT token_hash FROM jarvis_session_admin WHERE id = 1"
+    ).fetchone()
+    if not admin:
+        return jsonify({"success": False, "error": "No Admin Device is registered yet. Use initial Admin setup."}), 409
+    previous_admin_hash = admin["token_hash"]
+    if hmac.compare_digest(previous_admin_hash, current_hash):
+        return jsonify({"success": False, "error": "This device is already the Admin Device."}), 409
+    if not all((BREVO_API_KEY, BREVO_SENDER_EMAIL, BREVO_SENDER_NAME, JARVIS_RECOVERY_EMAIL)):
+        return jsonify({"success": False, "error": "Recovery email is not configured."}), 503
+
+    now = unix_time()
+    active = get_db().execute(
+        """SELECT 1 FROM jarvis_sessions s
+           JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+           WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?""",
+        [current_hash, now],
+    ).fetchone()
+    if not active:
+        return jsonify({"success": False, "error": "This login session is no longer active. Sign in again."}), 401
+
+    code = f"{secrets.randbelow(1000000):06d}"
+    digest = _device_secret_hash("admin-recovery-otp", code)
+    claimed = get_db().execute(
+        """INSERT INTO jarvis_admin_recovery_otp
+           (id, code_hash, target_token_hash, previous_admin_token_hash,
+            expires_at, attempts, last_sent_at)
+           SELECT 1, ?, ?, ?, ?, 0, ?
+           WHERE EXISTS (
+             SELECT 1 FROM jarvis_session_admin
+             WHERE id=1 AND token_hash=?
+           )
+           AND EXISTS (
+             SELECT 1 FROM jarvis_sessions s
+             JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+             WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
+           )
+           ON CONFLICT(id) DO UPDATE SET
+             code_hash=excluded.code_hash,
+             target_token_hash=excluded.target_token_hash,
+             previous_admin_token_hash=excluded.previous_admin_token_hash,
+             expires_at=excluded.expires_at,
+             attempts=0,
+             last_sent_at=excluded.last_sent_at
+           WHERE jarvis_admin_recovery_otp.last_sent_at <= ?
+             AND EXISTS (
+               SELECT 1 FROM jarvis_session_admin
+               WHERE id=1 AND token_hash=excluded.previous_admin_token_hash
+             )
+             AND EXISTS (
+               SELECT 1 FROM jarvis_sessions s
+               JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+               WHERE s.token_hash=excluded.target_token_hash
+                 AND s.revoked_at IS NULL AND s.expires_at>?
+             )
+           RETURNING id""",
+        [digest, current_hash, previous_admin_hash, now + OTP_EXPIRY_SECONDS,
+         now, previous_admin_hash, current_hash, now, now - OTP_RESEND_SECONDS,
+         now],
+    ).fetchone()
+    if not claimed:
+        return jsonify({"success": False, "error": "Please wait before requesting another recovery code, then retry."}), 429
+
+    try:
+        response = requests.post(
+            BREVO_API_URL,
+            headers={"accept": "application/json", "api-key": BREVO_API_KEY,
+                     "content-type": "application/json"},
+            json={
+                "sender": {"name": BREVO_SENDER_NAME, "email": BREVO_SENDER_EMAIL},
+                "to": [{"email": JARVIS_RECOVERY_EMAIL}],
+                "subject": "JARVIS Emergency Admin recovery verification",
+                "textContent": (
+                    "An authenticated JARVIS device requested Emergency Admin recovery. "
+                    "Verification code: " + code +
+                    ". It expires in 5 minutes and can be used once. "
+                    "If you did not request this, ignore this email and secure your account."
+                ),
+            },
+            timeout=20,
+        )
+        response.raise_for_status()
+    except Exception as error:
+        print("JARVIS emergency Admin recovery email error:", type(error).__name__)
+        get_db().execute(
+            "DELETE FROM jarvis_admin_recovery_otp WHERE id=1 AND code_hash=?",
+            [digest],
+        )
+        log_audit("admin_recovery_otp", status="failed",
+                  details={"reason": "email_delivery_failed"})
+        return jsonify({"success": False, "error": "Recovery email could not be sent. Check email configuration."}), 503
+
+    log_audit("admin_recovery_otp", target=current_hash[:16], status="success")
+    return jsonify({"success": True, "expires_in_seconds": OTP_EXPIRY_SECONDS})
+
+
+@app.route("/api/device-management/admin-recovery/verify", methods=["POST"])
+@login_required
+def verify_emergency_admin_recovery():
+    """Atomically move Admin to this device and revoke the unavailable former Admin session."""
+    if not _same_origin_device_request():
+        return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+
+    current_hash = _session_token_hash(session.get("jarvis_server_token"))
+    code = str(request_json_object().get("otp", "")).strip()
+    if not re.fullmatch(r"[0-9]{6}", code):
+        return jsonify({"success": False, "error": "Enter the 6-digit recovery code."}), 400
+
+    now = unix_time()
+    otp = get_db().execute(
+        """SELECT * FROM jarvis_admin_recovery_otp
+           WHERE id=1 AND target_token_hash=? AND expires_at>? AND attempts<?""",
+        [current_hash, now, OTP_MAX_ATTEMPTS],
+    ).fetchone()
+    if not otp:
+        return jsonify({"success": False, "error": "No active recovery code is waiting for this device. Request a new code."}), 404
+
+    admin = get_db().execute(
+        "SELECT token_hash FROM jarvis_session_admin WHERE id=1"
+    ).fetchone()
+    if not admin or not hmac.compare_digest(
+        admin["token_hash"], otp["previous_admin_token_hash"]
+    ):
+        return jsonify({"success": False, "error": "Admin ownership changed. This recovery code is no longer valid."}), 409
+
+    supplied = _device_secret_hash("admin-recovery-otp", code)
+    if not hmac.compare_digest(otp["code_hash"], supplied):
+        get_db().execute(
+            """UPDATE jarvis_admin_recovery_otp SET attempts=attempts+1
+               WHERE id=1 AND code_hash=? AND target_token_hash=? AND attempts<?""",
+            [otp["code_hash"], current_hash, OTP_MAX_ATTEMPTS],
+        )
+        log_audit("admin_recovery_otp", status="failed",
+                  details={"reason": "incorrect_code"})
+        return jsonify({"success": False, "error": "Incorrect recovery code."}), 401
+
+    changed = get_db().execute(
+        """UPDATE jarvis_session_admin
+           SET token_hash=?, assigned_at=?
+           WHERE id=1 AND token_hash=?
+             AND EXISTS (
+               SELECT 1 FROM jarvis_sessions s
+               JOIN jarvis_security sec ON sec.id=1 AND sec.auth_epoch=s.auth_epoch
+               WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
+             )
+             AND EXISTS (
+               SELECT 1 FROM jarvis_admin_recovery_otp r
+               WHERE r.id=1 AND r.code_hash=? AND r.target_token_hash=?
+                 AND r.previous_admin_token_hash=? AND r.expires_at>? AND r.attempts<?
+             )
+           RETURNING token_hash""",
+        [current_hash, now, otp["previous_admin_token_hash"],
+         current_hash, now, supplied, current_hash,
+         otp["previous_admin_token_hash"], now, OTP_MAX_ATTEMPTS],
+    ).fetchone()
+    if not changed:
+        return jsonify({"success": False, "error": "Recovery could not be completed. The login or recovery request may have expired."}), 409
+
+    # The database trigger above revoked the former Admin session and removed
+    # its device metadata in the same atomic ownership UPDATE.
+    get_db().execute("DELETE FROM jarvis_admin_transfer_otp WHERE id=1")
+    get_db().execute(
+        "DELETE FROM jarvis_admin_recovery_otp WHERE id=1 AND code_hash=? AND target_token_hash=?",
+        [supplied, current_hash],
+    )
+    log_audit(
+        "admin_recovery",
+        target=current_hash[:16],
+        status="success",
+        details={"previous_admin_session_revoked": True,
+                 "verified_by_recovery_email": True},
+    )
+    return jsonify({
+        "success": True,
+        "message": "Emergency recovery verified. This device is now Admin and the former Admin session was signed out."
+    })
 
 
 @app.route("/api/devices", methods=["GET"])
