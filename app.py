@@ -563,6 +563,28 @@ def init_db():
         )
     """)
 
+    # Recovery ownership transfer and former-session revocation must commit
+    # together. This trigger runs inside the same SQLite statement/transaction
+    # as the Admin ownership UPDATE, but only for a verified recovery OTP.
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS jarvis_recovery_revoke_previous_admin
+        AFTER UPDATE OF token_hash ON jarvis_session_admin
+        WHEN OLD.token_hash <> NEW.token_hash
+          AND EXISTS (
+              SELECT 1 FROM jarvis_admin_recovery_otp r
+              WHERE r.id = 1
+                AND r.previous_admin_token_hash = OLD.token_hash
+                AND r.target_token_hash = NEW.token_hash
+          )
+        BEGIN
+            UPDATE jarvis_sessions
+            SET revoked_at = NEW.assigned_at
+            WHERE token_hash = OLD.token_hash AND revoked_at IS NULL;
+            DELETE FROM jarvis_session_metadata
+            WHERE token_hash = OLD.token_hash;
+        END
+    """)
+
     # Old sessions receive epoch 1 and are invalidated after the next PIN change.
     try:
         conn.execute("""
@@ -3524,14 +3546,8 @@ def verify_emergency_admin_recovery():
     if not changed:
         return jsonify({"success": False, "error": "Recovery could not be completed. The login or recovery request may have expired."}), 409
 
-    # The former Admin device is signed out, not merely downgraded.
-    get_db().execute(
-        """UPDATE jarvis_sessions SET revoked_at=?
-           WHERE token_hash=? AND token_hash<>? AND revoked_at IS NULL""",
-        [now, otp["previous_admin_token_hash"], current_hash],
-    )
-    get_db().execute("DELETE FROM jarvis_session_metadata WHERE token_hash=?",
-                     [otp["previous_admin_token_hash"]])
+    # The database trigger above revoked the former Admin session and removed
+    # its device metadata in the same atomic ownership UPDATE.
     get_db().execute("DELETE FROM jarvis_admin_transfer_otp WHERE id=1")
     get_db().execute(
         "DELETE FROM jarvis_admin_recovery_otp WHERE id=1 AND code_hash=? AND target_token_hash=?",
