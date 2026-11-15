@@ -575,6 +575,8 @@ def init_db():
               WHERE r.id = 1
                 AND r.previous_admin_token_hash = OLD.token_hash
                 AND r.target_token_hash = NEW.token_hash
+                AND r.expires_at > NEW.assigned_at
+                AND r.attempts < 5
           )
         BEGIN
             UPDATE jarvis_sessions
@@ -1165,6 +1167,13 @@ def login_required(function):
             or not is_server_session_valid(token)
         ):
             session.clear()
+            # API and JSON callers need a machine-readable authentication
+            # failure; redirecting them to HTML hides the real 401 status.
+            if request.path.startswith("/api/") or request.path == "/chat" or request.is_json:
+                return jsonify({
+                    "success": False,
+                    "error": "Authentication required. Please log in again.",
+                }), 401
             return redirect(url_for("login_page"))
         return function(*args, **kwargs)
     return wrapper
