@@ -96,9 +96,21 @@
               <div class="msg bot">Vanakkam Boss! Naan JARVIS. Sollunga, enna help venum?</div>
             </div>
             <form id="form" class="composer">
+              <button type="button" id="imageUploadButton" class="image-upload-button" aria-label="Attach an image" title="Upload a photo or screenshot">＋</button>
+              <input id="imageUpload" type="file" accept="image/jpeg,image/png,image/webp" hidden>
               <input id="message" autocomplete="off" maxlength="10000" placeholder="Message JARVIS… (English / Tamil / Tanglish)" aria-label="Message">
               <button id="send" type="submit"><span>➤</span><b>Send</b></button>
             </form>
+            <div class="composer-options">
+              <label class="persona-picker">JARVIS MODE
+                <select id="personaMode" aria-label="JARVIS response mode">
+                  <option value="casual">Casual</option>
+                  <option value="coding">Coding</option>
+                  <option value="language_tutor">Language Tutor</option>
+                </select>
+              </label>
+              <span class="image-upload-note" id="imageUploadNote">Image analysis is awaiting free-tier billing verification; uploads stay disabled until enabled.</span>
+            </div>
             <div class="composer-footer">
               <div class="voice-controls">
                 <button type="button" id="voice" class="tool-button"><span>◉</span> Voice input</button>

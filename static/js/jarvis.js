@@ -646,7 +646,8 @@ async function togglePushNotifications() {
   }
 }
 
-if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+if (typeof navigator !== 'undefined' && navigator.serviceWorker &&
+    typeof navigator.serviceWorker.addEventListener === 'function') {
   navigator.serviceWorker.addEventListener('message', event => {
     if (!event.data || event.data.type !== 'JARVIS_REMINDER') return;
     const title = event.data.payload && event.data.payload.title || 'Reminder';
@@ -677,22 +678,34 @@ async function checkDueAutomation() {
 
 async function sendMessage(text) {
   text = (text || '').trim();
-  if (!text || send.disabled) return;
+  const imageInput = byId('imageUpload');
+  const selectedImage = imageInput && imageInput.files ? imageInput.files[0] : null;
+  if ((!text && !selectedImage) || send.disabled) return;
   if (window.JarvisVoiceMode) window.JarvisVoiceMode.stop();
   if (recognition && isListening) {
     try { recognition.stop(); } catch (_) { isListening = false; }
   }
   if (window.JarvisVoice) window.JarvisVoice.stop();
-  addMessage(text, 'user');
+  const mode = byId('personaMode') ? byId('personaMode').value : 'casual';
+  addMessage(selectedImage ? ('Image: ' + selectedImage.name + '\n' + (text || 'Please analyse this image.')) : text, 'user');
   input.value = '';
   send.disabled = true;
   setVoiceState('JARVIS PROCESSING', true);
   try {
-    const response = await apiFetch('/chat', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({message: text})
-    });
+    let response;
+    if (selectedImage) {
+      const body = new FormData();
+      body.append('image', selectedImage);
+      body.append('question', text);
+      body.append('mode', mode);
+      response = await apiFetch('/api/vision', {method: 'POST', body});
+    } else {
+      response = await apiFetch('/chat', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: text, mode})
+      });
+    }
     let data = {};
     try { data = await response.json(); } catch (_error) {}
     if (!response.ok) {
@@ -714,6 +727,7 @@ async function sendMessage(text) {
     }
     console.error('Chat error:', error);
   } finally {
+    if (imageInput) imageInput.value = '';
     send.disabled = false;
     input.focus();
     if (!window.JarvisVoice || !window.JarvisVoice.isSpeaking()) {
@@ -785,27 +799,52 @@ document.querySelectorAll('.nav-item').forEach(button => {
   button.addEventListener('click', () => showView(button.dataset.view));
 });
 
-byId('themeToggle').addEventListener('click', toggleTheme);
-byId('mobileThemeToggle').addEventListener('click', toggleTheme);
-byId('menuToggle').addEventListener('click', () => {
+byId('themeToggle')?.addEventListener('click', toggleTheme);
+byId('mobileThemeToggle')?.addEventListener('click', toggleTheme);
+byId('menuToggle')?.addEventListener('click', () => {
   byId('sidebar').classList.toggle('open');
   byId('mobileScrim').classList.toggle('show');
 });
-byId('mobileScrim').addEventListener('click', () => {
+byId('mobileScrim')?.addEventListener('click', () => {
   byId('sidebar').classList.remove('open');
   byId('mobileScrim').classList.remove('show');
 });
-byId('historySearch').addEventListener('input', () => renderHistoryList(historyMessages));
-byId('memoryForm').addEventListener('submit', saveMemory);
-byId('automationForm').addEventListener('submit', saveAutomationTask);
-byId('financeRefresh').addEventListener('click', loadFinanceEntries);
-byId('financeList').addEventListener('click', event => {
+byId('historySearch')?.addEventListener('input', () => renderHistoryList(historyMessages));
+byId('memoryForm')?.addEventListener('submit', saveMemory);
+byId('automationForm')?.addEventListener('submit', saveAutomationTask);
+byId('financeRefresh')?.addEventListener('click', loadFinanceEntries);
+byId('financeList')?.addEventListener('click', event => {
   const button = event.target.closest('[data-delete-entry]');
   if (button) deleteFinanceEntry(button.dataset.deleteEntry, button);
 });
-byId('pushToggle').addEventListener('click', togglePushNotifications);
+byId('pushToggle')?.addEventListener('click', togglePushNotifications);
 
-form.addEventListener('submit', event => {
+const personaSelect = byId('personaMode');
+if (personaSelect) {
+  try {
+    const savedMode = localStorage.getItem('jarvis-persona-mode');
+    if (['casual', 'coding', 'language_tutor'].includes(savedMode)) personaSelect.value = savedMode;
+  } catch (_error) {}
+  personaSelect.addEventListener('change', () => {
+    try { localStorage.setItem('jarvis-persona-mode', personaSelect.value); } catch (_error) {}
+    showToast('JARVIS mode changed.');
+  });
+}
+const imageUploadButton = byId('imageUploadButton');
+const imageUploadInput = byId('imageUpload');
+if (imageUploadButton && imageUploadInput) {
+  imageUploadButton.addEventListener('click', () => imageUploadInput.click());
+  imageUploadInput.addEventListener('change', () => {
+    const file = imageUploadInput.files && imageUploadInput.files[0];
+    if (file) {
+      const note = byId('imageUploadNote');
+      if (note) note.textContent = 'Selected: ' + file.name + ' — type your question and press Send.';
+      input.focus();
+    }
+  });
+}
+
+form?.addEventListener('submit', event => {
   event.preventDefault();
   sendMessage(input.value);
 });
@@ -813,7 +852,7 @@ document.querySelectorAll('[data-msg]').forEach(button => {
   button.addEventListener('click', () => sendMessage(button.dataset.msg));
 });
 
-logoutButton.addEventListener('click', async () => {
+logoutButton?.addEventListener('click', async () => {
   if (!window.confirm('Boss, JARVIS-la irundhu logout pannalama?')) return;
   logoutButton.disabled = true;
   logoutButton.textContent = 'Signing out…';
@@ -888,7 +927,7 @@ if (SpeechRecognition) {
       setVoiceState('JARVIS STANDING BY', false);
     }
   };
-  voiceButton.addEventListener('click', () => {
+  voiceButton?.addEventListener('click', () => {
     if (window.JarvisVoiceMode) window.JarvisVoiceMode.stop();
     if (isListening) {
       try { recognition.stop(); } catch (error) {
@@ -914,7 +953,7 @@ if (SpeechRecognition) {
   voiceButton.title = 'Voice recognition is not supported in this browser';
 }
 
-stopVoiceButton.addEventListener('click', () => {
+stopVoiceButton?.addEventListener('click', () => {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   if (recognition && isListening) {
     try { recognition.stop(); } catch (error) {
@@ -1112,17 +1151,19 @@ if (typeof window.setInterval === 'function') {
     loadBriefing();
   }
   navButton.addEventListener('click', openBriefing);
-  document.getElementById('briefingRefresh').addEventListener('click', loadBriefing);
+  document.getElementById('briefingRefresh')?.addEventListener('click', loadBriefing);
   const createForm = document.getElementById('briefingCreateForm');
-  document.getElementById('briefingAddTask').addEventListener('click', () => {
+  document.getElementById('briefingAddTask')?.addEventListener('click', () => {
+    if (!createForm) return;
     createForm.hidden = !createForm.hidden;
-    if (!createForm.hidden) document.getElementById('briefingTaskTitle').focus();
+    if (!createForm.hidden) document.getElementById('briefingTaskTitle')?.focus();
   });
-  document.getElementById('briefingTaskCancel').addEventListener('click', () => {
+  document.getElementById('briefingTaskCancel')?.addEventListener('click', () => {
+    if (!createForm) return;
     createForm.reset();
     createForm.hidden = true;
   });
-  createForm.addEventListener('submit', async event => {
+  createForm?.addEventListener('submit', async event => {
     event.preventDefault();
     const title = document.getElementById('briefingTaskTitle').value.trim();
     const localDue = document.getElementById('briefingTaskDue').value;
@@ -1152,7 +1193,7 @@ if (typeof window.setInterval === 'function') {
       save.disabled = false;
     }
   });
-  document.getElementById('briefingOpenReminders').addEventListener('click', () => {
+  document.getElementById('briefingOpenReminders')?.addEventListener('click', () => {
     if (window.jarvisShowView) window.jarvisShowView('automation');
   });
 })();
