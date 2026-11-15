@@ -29,6 +29,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.client = jarvis_app.app.test_client()
         self.patches = {
+            "get_db": patch.object(jarvis_app, "get_db", return_value=MagicMock()),
             "save_message": patch.object(jarvis_app, "save_message"),
             "shared_conversation_id": patch.object(
                 jarvis_app, "shared_conversation_id",
@@ -211,12 +212,12 @@ class ChatRouteIntegrationTests(unittest.TestCase):
         with patch.object(jarvis_app, "get_db", return_value=db), \
              patch.object(jarvis_app, "unix_time", return_value=1234):
             self.assertTrue(jarvis_app.is_server_session_valid("opaque-token"))
-        sql, params = db.execute.call_args.args
+        sql, params = db.execute.call_args_list[0].args
         self.assertIn("expires_at > ?", sql)
         self.assertIn("revoked_at IS NULL", sql)
-        self.assertIn("sessions.auth_epoch = security.auth_epoch", sql)
+        self.assertIn("security.auth_epoch = jarvis_sessions.auth_epoch", sql)
         self.assertNotEqual(params[0], "opaque-token")
-        self.assertEqual(params[1], 1234)
+        self.assertEqual(params[2], 1234)
 
     def test_server_session_is_invalidated_when_pin_auth_epoch_changes(self):
         self.patches["is_server_session_valid"].stop()
@@ -237,6 +238,12 @@ class ChatRouteIntegrationTests(unittest.TestCase):
                 expires_at INTEGER NOT NULL,
                 revoked_at INTEGER,
                 auth_epoch INTEGER NOT NULL
+            )
+        """)
+        database.execute("""
+            CREATE TABLE jarvis_session_metadata (
+                token_hash TEXT PRIMARY KEY,
+                last_active_at INTEGER NOT NULL
             )
         """)
         token = "session-from-old-pin"
@@ -469,8 +476,11 @@ class ChatRouteIntegrationTests(unittest.TestCase):
     def test_chat_requires_authentication(self):
         client = jarvis_app.app.test_client()
         response = client.post("/chat", json={"message": "Hello"})
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("/login", response.headers.get("Location", ""))
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json(), {
+            "success": False,
+            "error": "Authentication required. Please log in again.",
+        })
 
     def test_public_health_endpoint_returns_minimal_status_only(self):
         with patch.object(
