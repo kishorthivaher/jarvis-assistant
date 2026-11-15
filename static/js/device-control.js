@@ -242,6 +242,12 @@
       const actions = document.createElement('div');
       actions.className = 'device-actions device-card-actions';
       if (item.is_current) {
+        if (item.is_admin) {
+          const protectedBadge = document.createElement('span');
+          protectedBadge.className = 'device-current-badge';
+          protectedBadge.textContent = 'Admin protected';
+          actions.appendChild(protectedBadge);
+        }
         const current = document.createElement('span');
         current.className = 'device-current-badge';
         current.textContent = 'This device';
