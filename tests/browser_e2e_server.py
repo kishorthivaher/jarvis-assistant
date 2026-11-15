@@ -19,6 +19,24 @@ os.environ.pop("BREVO_API_KEY", None)
 
 import app as jarvis
 
+
+class BrowserTestCursor:
+    """Minimal cursor for isolated browser tests; never touches real storage."""
+    def fetchone(self):
+        return None
+
+    def fetchall(self):
+        return []
+
+
+class BrowserTestDatabase:
+    """No-op persistence adapter used only by the local E2E Flask process."""
+    def execute(self, _sql, _params=None):
+        return BrowserTestCursor()
+
+
+jarvis.get_db = lambda: BrowserTestDatabase()
+
 conversation = []
 
 
