@@ -352,6 +352,30 @@
     setStatus('Admin transfer is waiting for verification on this device.');
   }
 
+  function renderEmergencyAdminRecovery() {
+    sessionList.replaceChildren();
+    const panel = document.createElement('section');
+    panel.className = 'device-item';
+    const copy = document.createElement('div');
+    copy.className = 'device-copy';
+    const title = document.createElement('strong');
+    title.className = 'device-title';
+    title.textContent = 'Recover Admin access';
+    const note = document.createElement('p');
+    note.className = 'device-meta';
+    note.textContent = 'If your previous Admin device is lost, stolen, or unavailable, verify the registered recovery email to make this signed-in device the new Admin Device. The former Admin session will be signed out.';
+    copy.append(title, note);
+    const controls = createOtpControls({
+      requestUrl: '/api/device-management/admin-recovery/request',
+      verifyUrl: '/api/device-management/admin-recovery/verify',
+      requestLabel: 'Send recovery code',
+      verifyLabel: 'Verify and recover Admin',
+      onVerified: loadDevices
+    });
+    panel.append(copy, controls);
+    sessionList.appendChild(panel);
+  }
+
   async function loadDevices() {
     refreshButton.disabled = true;
     try {
@@ -370,12 +394,8 @@
           renderInitialAdminClaim();
           setStatus('Initial Admin setup required · verify the registered recovery email.');
         } else {
-          sessionList.replaceChildren();
-          const notice = document.createElement('div');
-          notice.className = 'empty-state';
-          notice.textContent = 'Only the current Admin Device can view and manage signed-in devices.';
-          sessionList.appendChild(notice);
-          setStatus('Admin Device access is required to manage login sessions.', true);
+          renderEmergencyAdminRecovery();
+          setStatus('Admin Device unavailable? Verify the registered recovery email to recover Admin access.', true);
         }
       } catch (_statusError) {
         sessionList.replaceChildren();
