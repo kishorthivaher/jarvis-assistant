@@ -396,3 +396,54 @@ a{color:var(--accent)}
 .briefing-create-actions{grid-column:1/-1;display:flex;gap:9px;flex-wrap:wrap}
 .briefing-create-actions button{min-height:40px}
 @media(max-width:700px){.briefing-create-form{grid-template-columns:1fr}.briefing-create-heading,.briefing-create-actions{grid-column:1}}
+
+/* Admin device cards — visual treatment aligned with the supplied Figma screen */
+.device-card{
+  min-height:140px;
+  padding:20px 18px;
+  border:1px solid #244253;
+  border-radius:16px;
+  background:#081522;
+  align-items:center;
+}
+.device-identity{display:flex;align-items:center;gap:18px;min-width:0;flex:1}
+.device-icon-tile{
+  width:56px;height:56px;flex:0 0 56px;display:grid;place-items:center;
+  border-radius:12px;background:#102a3b;color:#40d8d3;
+  font:600 22px Inter,sans-serif;
+}
+.device-card .device-copy{gap:5px}
+.device-card .device-title{color:#e0eaf4;font:600 18px Inter,sans-serif}
+.device-card .device-meta{color:#9ab0c2;font:400 13px Inter,sans-serif;letter-spacing:0}
+.device-last-active{color:#42d7c9;font:400 12px Inter,sans-serif}
+.device-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.device-current-badge{
+  display:inline-flex;align-items:center;justify-content:center;min-height:34px;
+  padding:0 15px;border-radius:18px;background:#103831;color:#67e0cf;
+  font:500 12px Inter,sans-serif;white-space:nowrap;
+}
+.device-make-admin,.device-card .device-revoke{
+  min-height:44px;min-width:112px;padding:0 13px;border-radius:10px;
+  font:500 12px Inter,sans-serif;white-space:nowrap;
+}
+.device-make-admin{
+  border:1px solid #27717b;background:#0e3038;color:#73e7df;
+}
+.device-card .device-revoke{
+  border:1px solid #854454;background:#2a1822;color:#ffa9b5;
+}
+.device-make-admin:hover:not(:disabled){background:#12434a}
+.device-card .device-revoke:hover:not(:disabled){background:#3a202c}
+.device-make-admin:disabled,.device-card .device-revoke:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:760px){
+  .device-card{align-items:flex-start;flex-direction:column;gap:16px}
+  .device-card-actions{width:100%;justify-content:flex-start}
+  .device-make-admin,.device-card .device-revoke{flex:1;min-width:0}
+}
+@media(max-width:420px){
+  .device-identity{align-items:flex-start;gap:12px}
+  .device-icon-tile{width:48px;height:48px;flex-basis:48px}
+  .device-card .device-title{font-size:15px}
+  .device-card-actions{gap:7px}
+  .device-make-admin,.device-card .device-revoke{padding:0 8px;font-size:11px}
+}
