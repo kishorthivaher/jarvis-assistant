@@ -3424,7 +3424,7 @@ def request_emergency_admin_recovery():
            RETURNING id""",
         [digest, current_hash, previous_admin_hash, now + OTP_EXPIRY_SECONDS,
          now, previous_admin_hash, current_hash, now, now - OTP_RESEND_SECONDS,
-         current_hash, now],
+         now],
     ).fetchone()
     if not claimed:
         return jsonify({"success": False, "error": "Please wait before requesting another recovery code, then retry."}), 429
