@@ -110,14 +110,18 @@ class AppDatabaseAdapterTests(unittest.TestCase):
         self.assertTrue(any("SELECT SETTING_VALUE FROM JARVIS_SETTINGS" in s for s in statements))
         allowed_prefixes = (
             "CREATE TABLE IF NOT EXISTS",
+            "CREATE TRIGGER IF NOT EXISTS JARVIS_RECOVERY_REVOKE_PREVIOUS_ADMIN",
             "CREATE INDEX IF NOT EXISTS IDX_JARVIS_AUTOMATION_DUE",
             "CREATE INDEX IF NOT EXISTS IDX_JARVIS_AUTOMATION_DELIVERY_DUE",
             "CREATE INDEX IF NOT EXISTS IDX_JARVIS_DEVICES_OWNER",
             "CREATE INDEX IF NOT EXISTS IDX_JARVIS_DEVICE_COMMANDS_CLAIM",
+            "CREATE INDEX IF NOT EXISTS IDX_JARVIS_FINANCE_OWNER_DATE",
             "SELECT SETTING_VALUE FROM JARVIS_SETTINGS",
             "INSERT OR IGNORE INTO JARVIS_SETTINGS",
+            "UPDATE JARVIS_SESSIONS SET EXPIRES_AT =",
             "UPDATE CONVERSATIONS SET SESSION_ID =",
             "ALTER TABLE API_USAGE ADD COLUMN RESERVED_COMPLETION_TOKENS",
+            "ALTER TABLE JARVIS_AUTOMATION_TASKS ADD COLUMN COMPLETED_AT",
             "ALTER TABLE JARVIS_SECURITY ADD COLUMN AUTH_EPOCH",
             "ALTER TABLE JARVIS_SESSIONS ADD COLUMN AUTH_EPOCH",
             "ALTER TABLE JARVIS_DEVICE_COMMANDS ADD COLUMN CLAIM_LEASE_EXPIRES_AT",
@@ -128,15 +132,37 @@ class AppDatabaseAdapterTests(unittest.TestCase):
             "ALTER TABLE JARVIS_DEVICES ADD COLUMN SESSION_EXPIRES_AT",
             "ALTER TABLE JARVIS_DEVICES ADD COLUMN IS_OWNER_DEVICE",
         )
-        self.assertTrue(all(s.startswith(allowed_prefixes) for s in statements))
+        unexpected_statements = [
+            statement for statement in statements
+            if not statement.startswith(allowed_prefixes)
+        ]
+        self.assertEqual(unexpected_statements, [])
+        # Reject destructive top-level startup statements. The recovery trigger
+        # intentionally contains one narrowly scoped DELETE that removes only
+        # the former Admin's device metadata after a verified ownership change.
+        destructive_prefixes = ("DROP TABLE", "DELETE FROM", "TRUNCATE")
         self.assertFalse(any(
-            any(keyword in s for keyword in ("DROP TABLE", "DELETE FROM", "TRUNCATE"))
-            for s in statements
+            statement.startswith(destructive_prefixes)
+            for statement in statements
         ))
-        for statement in statements:
-            self.assertNotIn("DROP TABLE", statement)
-            self.assertNotIn("DELETE FROM", statement)
-            self.assertNotIn("TRUNCATE", statement)
+        recovery_trigger = next(
+            statement for statement in statements
+            if statement.startswith(
+                "CREATE TRIGGER IF NOT EXISTS JARVIS_RECOVERY_REVOKE_PREVIOUS_ADMIN"
+            )
+        )
+        self.assertIn(
+            "DELETE FROM JARVIS_SESSION_METADATA WHERE TOKEN_HASH = OLD.TOKEN_HASH",
+            recovery_trigger,
+        )
+        self.assertIn(
+            "R.PREVIOUS_ADMIN_TOKEN_HASH = OLD.TOKEN_HASH",
+            recovery_trigger,
+        )
+        self.assertIn(
+            "R.TARGET_TOKEN_HASH = NEW.TOKEN_HASH",
+            recovery_trigger,
+        )
 
     def test_init_db_migrates_legacy_tables_without_losing_rows(self):
         connection = sqlite3.connect(":memory:")
@@ -223,6 +249,100 @@ class AppDatabaseAdapterTests(unittest.TestCase):
                 conversation["message"], "Legacy conversation survives"
             )
         finally:
+            connection.close()
+
+    def test_recovery_trigger_revokes_only_for_matching_unexpired_otp(self):
+        def build_database():
+            connection = sqlite3.connect(":memory:")
+            connection.row_factory = sqlite3.Row
+            adapter = SQLiteTestConnection(connection)
+            with patch.object(jarvis_app, "get_db", return_value=adapter):
+                jarvis_app._shared_conversation_id_cache = None
+                jarvis_app.init_db()
+            return connection, adapter
+
+        # A matching, unexpired recovery record revokes the former Admin
+        # session and removes only that device's metadata atomically.
+        connection, adapter = build_database()
+        try:
+            connection.executemany(
+                """INSERT INTO jarvis_sessions
+                   (token_hash, session_id, created_at, expires_at, revoked_at, auth_epoch)
+                   VALUES (?, ?, 100, 9999999999, NULL, 1)""",
+                [("old-admin-hash", "old-admin"), ("new-admin-hash", "new-admin")],
+            )
+            connection.execute(
+                """INSERT INTO jarvis_session_metadata
+                   (token_hash, device_name, platform, user_agent, last_active_at)
+                   VALUES ('old-admin-hash', 'Old laptop', 'Windows', 'test', 100)"""
+            )
+            connection.execute(
+                "INSERT INTO jarvis_session_admin (id, token_hash, assigned_at) VALUES (1, ?, 100)",
+                ("old-admin-hash",),
+            )
+            connection.execute(
+                """INSERT INTO jarvis_admin_recovery_otp
+                   (id, code_hash, target_token_hash, previous_admin_token_hash,
+                    expires_at, attempts, last_sent_at)
+                   VALUES (1, 'otp-hash', 'new-admin-hash', 'old-admin-hash', 200, 0, 100)"""
+            )
+            connection.execute(
+                "UPDATE jarvis_session_admin SET token_hash=?, assigned_at=? WHERE id=1",
+                ("new-admin-hash", 150),
+            )
+            old_session = connection.execute(
+                "SELECT revoked_at FROM jarvis_sessions WHERE token_hash='old-admin-hash'"
+            ).fetchone()
+            old_metadata = connection.execute(
+                "SELECT 1 FROM jarvis_session_metadata WHERE token_hash='old-admin-hash'"
+            ).fetchone()
+            new_session = connection.execute(
+                "SELECT revoked_at FROM jarvis_sessions WHERE token_hash='new-admin-hash'"
+            ).fetchone()
+            self.assertEqual(old_session["revoked_at"], 150)
+            self.assertIsNone(old_metadata)
+            self.assertIsNone(new_session["revoked_at"])
+        finally:
+            connection.close()
+
+        # An expired recovery record must not trigger former-Admin revocation.
+        connection, adapter = build_database()
+        try:
+            connection.executemany(
+                """INSERT INTO jarvis_sessions
+                   (token_hash, session_id, created_at, expires_at, revoked_at, auth_epoch)
+                   VALUES (?, ?, 100, 9999999999, NULL, 1)""",
+                [("old-admin-hash", "old-admin"), ("new-admin-hash", "new-admin")],
+            )
+            connection.execute(
+                """INSERT INTO jarvis_session_metadata
+                   (token_hash, device_name, platform, user_agent, last_active_at)
+                   VALUES ('old-admin-hash', 'Old laptop', 'Windows', 'test', 100)"""
+            )
+            connection.execute(
+                "INSERT INTO jarvis_session_admin (id, token_hash, assigned_at) VALUES (1, ?, 100)",
+                ("old-admin-hash",),
+            )
+            connection.execute(
+                """INSERT INTO jarvis_admin_recovery_otp
+                   (id, code_hash, target_token_hash, previous_admin_token_hash,
+                    expires_at, attempts, last_sent_at)
+                   VALUES (1, 'otp-hash', 'new-admin-hash', 'old-admin-hash', 120, 0, 100)"""
+            )
+            connection.execute(
+                "UPDATE jarvis_session_admin SET token_hash=?, assigned_at=? WHERE id=1",
+                ("new-admin-hash", 150),
+            )
+            old_session = connection.execute(
+                "SELECT revoked_at FROM jarvis_sessions WHERE token_hash='old-admin-hash'"
+            ).fetchone()
+            old_metadata = connection.execute(
+                "SELECT 1 FROM jarvis_session_metadata WHERE token_hash='old-admin-hash'"
+            ).fetchone()
+            self.assertIsNone(old_session["revoked_at"])
+            self.assertIsNotNone(old_metadata)
+        finally:
+            jarvis_app._shared_conversation_id_cache = None
             connection.close()
 
     def test_render_deployment_timeout_exceeds_upstream_timeout(self):
