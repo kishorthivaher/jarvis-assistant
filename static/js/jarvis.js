@@ -1113,6 +1113,45 @@ if (typeof window.setInterval === 'function') {
   }
   navButton.addEventListener('click', openBriefing);
   document.getElementById('briefingRefresh').addEventListener('click', loadBriefing);
+  const createForm = document.getElementById('briefingCreateForm');
+  document.getElementById('briefingAddTask').addEventListener('click', () => {
+    createForm.hidden = !createForm.hidden;
+    if (!createForm.hidden) document.getElementById('briefingTaskTitle').focus();
+  });
+  document.getElementById('briefingTaskCancel').addEventListener('click', () => {
+    createForm.reset();
+    createForm.hidden = true;
+  });
+  createForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const title = document.getElementById('briefingTaskTitle').value.trim();
+    const localDue = document.getElementById('briefingTaskDue').value;
+    const due = new Date(localDue);
+    if (!title || !localDue || Number.isNaN(due.getTime())) {
+      showToast('Enter a task name and valid date/time.');
+      return;
+    }
+    const save = document.getElementById('briefingTaskSave');
+    save.disabled = true;
+    try {
+      const response = await apiFetch('/api/automation/tasks', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({title, due_at: due.toISOString(), recurrence: document.getElementById('briefingTaskRepeat').value})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save task.');
+      createForm.reset();
+      createForm.hidden = true;
+      showToast('Task scheduled successfully.');
+      await loadBriefing();
+      await loadAutomationTasks();
+    } catch (error) {
+      if (error.message !== 'Session expired') showToast(error.message || 'Could not save task.');
+    } finally {
+      save.disabled = false;
+    }
+  });
   document.getElementById('briefingOpenReminders').addEventListener('click', () => {
     if (window.jarvisShowView) window.jarvisShowView('automation');
   });

@@ -322,3 +322,50 @@ test('Chromium dashboard remains within a narrow mobile viewport', async () => {
   );
   await page.close();
 });
+
+
+test('Chromium creates a Daily Briefing task and persists it to Reminders', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  let savedPayload = null;
+  let savedTask = null;
+  let getCount = 0;
+  await page.route('**/api/automation/tasks', async route => {
+    if (route.request().method() === 'GET') {
+      getCount += 1;
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({tasks:savedTask?[savedTask]:[]})});
+      return;
+    }
+    if (route.request().method() === 'POST') {
+      savedPayload = route.request().postDataJSON();
+      savedTask = {task_id:'daily-briefing-e2e-task',title:savedPayload.title,due_at:Math.floor(Date.parse(savedPayload.due_at)/1000),recurrence:savedPayload.recurrence,status:'pending'};
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({success:true,task:savedTask})});
+      return;
+    }
+    await route.fulfill({status:405,body:'Method not allowed'});
+  });
+  await openDashboard(page, async route => route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({reply:'unused'})}));
+  await page.locator('[data-view="daily-briefing"]').click();
+  await page.getByRole('heading',{name:'Good morning, Boss.'})
+    .or(page.getByRole('heading',{name:'Good afternoon, Boss.'}))
+    .or(page.getByRole('heading',{name:'Good evening, Boss.'})).waitFor();
+  await page.locator('#briefingAddTask').click();
+  await page.locator('#briefingTaskTitle').fill('E2E compressor inspection');
+  const localDateTime=await page.evaluate(()=>{
+    const due=new Date(Date.now()+2*60*60*1000);
+    const pad=value=>String(value).padStart(2,'0');
+    return due.getFullYear()+'-'+pad(due.getMonth()+1)+'-'+pad(due.getDate())+'T'+pad(due.getHours())+':'+pad(due.getMinutes());
+  });
+  await page.locator('#briefingTaskDue').fill(localDateTime);
+  await page.locator('#briefingTaskRepeat').selectOption('daily');
+  const postResponse=page.waitForResponse(response=>response.url().endsWith('/api/automation/tasks')&&response.request().method()==='POST');
+  await page.locator('#briefingCreateForm').evaluate(form=>form.requestSubmit());
+  await postResponse;
+  assert.deepEqual(savedPayload&&savedPayload.title,'E2E compressor inspection');
+  assert.equal(savedPayload.recurrence,'daily');
+  assert.ok(Number.isFinite(Date.parse(savedPayload.due_at)));
+  await page.getByText('Task scheduled successfully.',{exact:true}).waitFor();
+  await page.locator('#briefingCreateForm').waitFor({state:'hidden'});
+  await page.locator('#briefingPendingList').getByText('E2E compressor inspection',{exact:true}).waitFor();
+  assert.ok(getCount>=2,'Expected the task list to reload after saving');
+  await page.close();
+});
