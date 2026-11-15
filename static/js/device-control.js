@@ -214,7 +214,15 @@
 
     sessions.forEach(item => {
       const card = document.createElement('article');
-      card.className = 'device-item';
+      card.className = 'device-item device-card';
+      const identity = document.createElement('div');
+      identity.className = 'device-identity';
+      const tile = document.createElement('span');
+      tile.className = 'device-icon-tile';
+      const platform = String(item.platform || '').toLowerCase();
+      tile.textContent = platform.includes('android') ? 'A' :
+        (platform.includes('windows') ? 'W' : 'D');
+
       const main = document.createElement('div');
       main.className = 'device-copy';
       const title = document.createElement('strong');
@@ -223,69 +231,54 @@
       const meta = document.createElement('div');
       meta.className = 'device-meta';
       meta.textContent = String(item.platform || 'unknown').toUpperCase() +
-        ' · Signed in ' + formatDate(item.login_at) +
-        ' · Last active ' + formatDate(item.last_active_at);
-      main.append(title, meta);
+        ' · Signed in ' + formatDate(item.login_at);
+      const lastActive = document.createElement('div');
+      lastActive.className = 'device-last-active';
+      lastActive.textContent = item.is_current ? 'Active now' :
+        'Last active ' + formatDate(item.last_active_at);
+      main.append(title, meta, lastActive);
+      identity.append(tile, main);
 
       const actions = document.createElement('div');
-      actions.className = 'device-actions';
-      const role = document.createElement('span');
-      role.className = 'device-state ' + (item.is_admin ? 'online' : 'offline');
-      role.textContent = item.is_admin ? 'ADMIN DEVICE · PROTECTED' : 'STANDARD LOGIN';
-      const state = document.createElement('span');
-      state.className = 'device-state ' + (item.is_current ? 'online' : 'offline');
-      state.textContent = item.is_current ? 'THIS DEVICE' : 'ACTIVE LOGIN';
-      actions.append(role, state);
-
-      if (item.is_current && item.is_admin) {
-        const transfer = document.createElement('section');
-        transfer.className = 'device-permissions';
-        const heading = document.createElement('strong');
-        heading.textContent = 'Transfer Admin access';
-        const note = document.createElement('p');
-        note.className = 'device-permission-note';
-        note.textContent = 'Select another signed-in device. A code will be sent to your recovery email. On that device, open Devices & Admin Security and tap Refresh; enter the code there.';
-        const select = document.createElement('select');
-        select.setAttribute('aria-label', 'Select new Admin device');
-        const placeholder = document.createElement('option');
-        placeholder.value = '';
-        placeholder.textContent = 'Choose a signed-in device';
-        select.appendChild(placeholder);
-        sessions.filter(candidate => candidate.session_ref !== item.session_ref).forEach(candidate => {
-          const option = document.createElement('option');
-          option.value = candidate.session_ref;
-          option.textContent = (candidate.device_name || 'JARVIS device') +
-            ' · ' + String(candidate.platform || 'unknown').toUpperCase();
-          select.appendChild(option);
-        });
-        const otp = createOtpControls({
-          requestUrl: '/api/device-management/admin-transfer/request',
-          verifyUrl: '/api/device-management/admin-transfer/verify',
-          requestLabel: 'Send email code',
-          verifyLabel: 'Confirm Admin transfer',
-          getRequestBody: () => ({ target_session_ref: select.value }),
-          verifyOnTarget: true,
-          onRequested: () => { select.disabled = true; },
-          onVerified: loadDevices
-        });
-        const send = otp.querySelector('button');
-        send.addEventListener('click', event => {
-          if (!select.value) {
-            event.stopImmediatePropagation();
-            setStatus('Choose a signed-in device before requesting the email code.', true);
+      actions.className = 'device-actions device-card-actions';
+      if (item.is_current) {
+        const current = document.createElement('span');
+        current.className = 'device-current-badge';
+        current.textContent = 'This device';
+        actions.appendChild(current);
+      } else if (item.is_admin) {
+        const protectedBadge = document.createElement('span');
+        protectedBadge.className = 'device-current-badge';
+        protectedBadge.textContent = 'Admin protected';
+        actions.appendChild(protectedBadge);
+      } else {
+        const makeAdmin = document.createElement('button');
+        makeAdmin.type = 'button';
+        makeAdmin.className = 'device-make-admin';
+        makeAdmin.textContent = 'Make admin';
+        makeAdmin.addEventListener('click', async () => {
+          if (!window.confirm('Send an Admin transfer code to the registered recovery email for ' +
+              (item.device_name || 'this device') + '? The new device must enter the code before Admin access changes.')) return;
+          makeAdmin.disabled = true;
+          try {
+            const result = await api('/api/device-management/admin-transfer/request', {
+              method: 'POST',
+              body: JSON.stringify({ target_session_ref: item.session_ref })
+            });
+            setStatus('Email code sent. On the selected device, open Devices and tap Refresh login devices to verify the code.');
+            makeAdmin.textContent = 'Code sent';
+            scheduleOtpResend(makeAdmin, 'Resend code', 60);
+          } catch (error) {
+            setStatus(error.message, true);
+            makeAdmin.disabled = false;
           }
-        }, true);
-        transfer.append(heading, note, select, otp);
-        card.appendChild(transfer);
-      } else if (!item.is_current) {
+        });
+
         const revoke = document.createElement('button');
         revoke.type = 'button';
         revoke.className = 'device-revoke';
-        revoke.textContent = item.is_admin ? 'Admin protected' : 'Sign out device';
-        revoke.disabled = Boolean(item.is_admin);
-        revoke.title = item.is_admin
-          ? 'Transfer Admin before signing out this device.'
-          : 'Invalidate this login session.';
+        revoke.textContent = 'Revoke';
+        revoke.title = 'Sign out this device';
         revoke.addEventListener('click', async () => {
           if (!window.confirm('Sign out ' + (item.device_name || 'this device') + ' from JARVIS?')) return;
           revoke.disabled = true;
@@ -300,9 +293,9 @@
             revoke.disabled = false;
           }
         });
-        actions.appendChild(revoke);
+        actions.append(makeAdmin, revoke);
       }
-      card.append(main, actions);
+      card.append(identity, actions);
       sessionList.appendChild(card);
     });
   }
@@ -397,6 +390,7 @@
     }
   }
 
+  window.jarvisLoadDevices = loadDevices;
   refreshButton.addEventListener('click', loadDevices);
   loadDevices();
 })();
