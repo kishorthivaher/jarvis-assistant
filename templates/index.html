@@ -234,6 +234,7 @@
           <p id="deviceStatus" class="device-status" role="status">Loading login devices…</p>
           <h3 class="device-section-title">Signed-in devices</h3>
           <p class="device-security-note">The Admin Device is protected from remote sign-out. To move Admin access, verify the registered recovery email first. The previous Admin loses protection only after the new device is successfully verified.</p>
+          <p class="device-security-note">If your Admin device is lost or unavailable, sign in on another trusted device and use Emergency Admin Recovery. Email verification transfers Admin access and signs out the former Admin session.</p>
           <div id="authenticatedSessionList" class="device-list">
             <div class="empty-state">Loading signed-in devices…</div>
           </div>
@@ -279,6 +280,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
   <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/device-control.js') }}?v=20261114-login-sessions1" defer></script>
+  <script src="{{ url_for('static', filename='js/device-control.js') }}?v=20261115-admin-recovery1" defer></script>
 </body>
 </html>
