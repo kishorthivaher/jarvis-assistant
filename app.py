@@ -1,5 +1,6 @@
 import os
 import re
+import base64
 import ipaddress
 import ast
 import operator
@@ -61,9 +62,15 @@ app.secret_key = SECRET_KEY
 
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=1)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
-# Bound incoming payloads before Flask parses JSON or form data. 64 KiB
-# comfortably accommodates the 10,000-character chat limit, including UTF-8.
-app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+# Allow bounded image uploads while preserving the existing 64 KiB cap for all other routes.
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+
+
+@app.before_request
+def enforce_request_body_limit():
+    limit = 6 * 1024 * 1024 if request.path == "/api/vision" else 64 * 1024
+    if request.content_length is not None and request.content_length > limit:
+        return jsonify({"success": False, "error": "Request body is too large."}), 413
 
 
 @app.errorhandler(413)
@@ -150,6 +157,13 @@ JARVIS_RECOVERY_EMAIL = os.environ.get(
 BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 INITIAL_PIN = os.environ.get("JARVIS_PIN", "")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GEMINI_VISION_ENABLED = env_flag("GEMINI_VISION_ENABLED", default=False)
+
+PERSONA_PROMPTS = {
+    "casual": "Be a warm, natural JARVIS conversation partner. Use the user's language and natural Tanglish when appropriate.",
+    "coding": "CODING MODE: Give precise technical answers. Explain the cause, then the fix. Provide complete runnable code when requested, state assumptions and risks, and never claim tests ran unless they did.",
+    "language_tutor": "LANGUAGE TUTOR MODE: Teach Hindi and English through Tamil/Tanglish. Use natural spoken phrases, one exercise at a time. Let the learner attempt an answer; do not reveal hints unless requested. Focus on grammar and sentence formation.",
+}
 
 REQUEST_LIMIT = int(os.environ.get("REQUEST_LIMIT", "1000"))
 TOKEN_LIMIT = int(os.environ.get("TOKEN_LIMIT", "200000"))
@@ -2485,8 +2499,9 @@ def ask_ai_with_fallback(user_message, session_id, system_prompt_extra=None):
 class _FailoverAIBrain:
     """Adapt the shared Groq-primary/Gemini-fallback provider flow."""
 
-    def __init__(self, session_id):
+    def __init__(self, session_id, persona_mode="casual"):
         self.session_id = session_id
+        self.persona_mode = persona_mode if persona_mode in PERSONA_PROMPTS else "casual"
 
     def generate(self, messages, system_prompt=None, **kwargs):
         # Both providers share the same prompt, conversation history and
@@ -2505,13 +2520,16 @@ class _FailoverAIBrain:
         )
         if not latest_user_message.strip():
             raise ValueError("A user message is required.")
-        if isinstance(system_prompt, str) and system_prompt.strip():
-            return ask_ai_with_fallback(
-                latest_user_message,
-                self.session_id,
-                system_prompt_extra=system_prompt
-            )
-        return ask_ai_with_fallback(latest_user_message, self.session_id)
+        persona_instruction = PERSONA_PROMPTS[self.persona_mode]
+        combined_prompt = (
+            (system_prompt.strip() + "\n\n")
+            if isinstance(system_prompt, str) and system_prompt.strip() else ""
+        ) + persona_instruction
+        return ask_ai_with_fallback(
+            latest_user_message,
+            self.session_id,
+            system_prompt_extra=combined_prompt
+        )
 
 
 class _GeneralChatIntent:
@@ -2543,8 +2561,8 @@ class _GeneralChatIntent:
         }
 
 
-def run_chat_orchestrator(user_message, session_id):
-    brain = _FailoverAIBrain(session_id)
+def run_chat_orchestrator(user_message, session_id, persona_mode="casual"):
+    brain = _FailoverAIBrain(session_id, persona_mode=persona_mode)
     planner = JarvisPlanner(brain)
     orchestrator = JarvisOrchestrator(
         brain=brain,
@@ -4309,6 +4327,9 @@ def voice_speak():
 def chat():
     data = request_json_object()
     user_message = str(data.get("message", "")).strip()
+    persona_mode = data.get("mode", "casual")
+    if not isinstance(persona_mode, str) or persona_mode not in PERSONA_PROMPTS:
+        persona_mode = "casual"
 
     if not user_message:
         return jsonify({"reply": "Please type a message, Boss."})
@@ -4418,7 +4439,13 @@ def chat():
 
     # 7. Groq AI.
     try:
-        reply = run_chat_orchestrator(user_message, session_id)
+        if persona_mode == "casual":
+            # Preserve the existing two-argument adapter contract for integrations.
+            reply = run_chat_orchestrator(user_message, session_id)
+        else:
+            reply = run_chat_orchestrator(
+                user_message, session_id, persona_mode=persona_mode
+            )
         reply = process_ai_tool_action(reply)
         reply = process_ai_reminder_action(reply)
         save_message(session_id, "assistant", reply)
@@ -4437,6 +4464,98 @@ def chat():
         save_message(session_id, "assistant", reply)
         return jsonify({"reply": reply})
 
+
+
+
+# =========================================================
+# VISION / IMAGE ANALYSIS (GEMINI ONLY; OPT-IN FEATURE FLAG)
+# =========================================================
+
+@app.route("/api/vision", methods=["POST"])
+@login_required
+def analyze_uploaded_image():
+    if not GEMINI_VISION_ENABLED:
+        return jsonify({"error": "Image analysis is disabled until the Gemini free-tier setting is verified and enabled."}), 503
+    image_file = request.files.get("image")
+    question = str(request.form.get("question", "")).strip()[:2000]
+    if image_file is None or not image_file.filename:
+        return jsonify({"error": "Please choose an image first."}), 400
+    raw = image_file.stream.read((5 * 1024 * 1024) + 1)
+    if not raw or len(raw) > 5 * 1024 * 1024:
+        return jsonify({"error": "Image must be between 1 byte and 5 MB."}), 413
+    mime = (image_file.mimetype or "").lower()
+    signatures = {
+        "image/jpeg": raw.startswith(bytes([255, 216, 255])),
+        "image/png": raw.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])),
+        "image/webp": len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+    }
+    if mime not in signatures or not signatures[mime]:
+        return jsonify({"error": "Only valid JPEG, PNG and WebP images are supported."}), 415
+    if not GEMINI_API_KEY.strip():
+        return jsonify({"error": "Gemini image analysis is unavailable because its API key is not configured."}), 503
+
+    mode = request.form.get("mode", "casual")
+    if not isinstance(mode, str) or mode not in PERSONA_PROMPTS:
+        mode = "casual"
+    prompt = question or "Describe this image and explain any visible issue. If it contains code or a circuit, inspect it carefully."
+    system_text = (
+        "You are JARVIS. Address the user as Boss. Answer in natural Tanglish or the user's language. "
+        "Do not invent unreadable details. For electrical circuits, warn against working on live circuits. "
+        + PERSONA_PROMPTS[mode]
+    )
+    try:
+        reserved = reserve_usage_request()
+    except UsageLimitExceeded as error:
+        return jsonify({"error": "Boss, " + str(error)}), 429
+    response = None
+    try:
+        payload = {
+            "systemInstruction": {"parts": [{"text": system_text}]},
+            "contents": [{"role": "user", "parts": [
+                {"text": prompt},
+                {"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}},
+            ]}],
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": reserved},
+        }
+        response = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            json=payload,
+            timeout=60,
+        )
+        response.raise_for_status()
+        result = response.json()
+        parts = result["candidates"][0]["content"]["parts"]
+        reply = "".join(part.get("text", "") for part in parts if isinstance(part, dict)).strip()
+        usage = result.get("usageMetadata")
+        if not reply or not isinstance(usage, dict):
+            raise ValueError("Gemini returned an incomplete image analysis response.")
+        prompt_tokens = usage.get("promptTokenCount")
+        completion_tokens = usage.get("candidatesTokenCount")
+        total_tokens = usage.get("totalTokenCount")
+        if any(type(v) is not int or v < 0 for v in (prompt_tokens, completion_tokens, total_tokens)):
+            raise ValueError("Gemini image token usage was invalid.")
+        if total_tokens < prompt_tokens + completion_tokens:
+            raise ValueError("Gemini image token totals were inconsistent.")
+        record_usage(prompt_tokens, completion_tokens, total_tokens, reserved)
+    except requests.RequestException as error:
+        if response is not None and 400 <= response.status_code < 500:
+            release_usage_reservation(reserved)
+        print("JARVIS image provider request failed:", type(error).__name__)
+        return jsonify({"error": "Image analysis provider is unavailable. Please try again."}), 503
+    except Exception as error:
+        try:
+            lock_daily_token_quota()
+        except Exception as lock_error:
+            print("Image quota safety lock failed:", type(lock_error).__name__)
+        print("JARVIS image analysis failed:", type(error).__name__)
+        return jsonify({"error": "JARVIS could not analyse this image. Please try again."}), 503
+
+    session_id = get_session_id()
+    save_message(session_id, "user", "[Image analysis] " + prompt)
+    save_message(session_id, "assistant", reply)
+    log_audit("vision_analysis", target=mime, status="success")
+    return jsonify({"reply": reply})
 
 # =========================================================
 # DASHBOARD API (AUTHENTICATED)
