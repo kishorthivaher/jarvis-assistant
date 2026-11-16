@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "app_id": "com.jarvis.assistant",
+  "platform": "android",
+  "version_name": "1.1.1",
+  "version_code": 10101,
+  "minimum_supported_version_code": 1,
+  "published": false,
+  "mandatory": false,
+  "release_date": null,
+  "release_notes": [
+    "Initial versioned Android release."
+  ],
+  "download_url": null,
+  "sha256": null,
+  "file_size_bytes": null
+}
