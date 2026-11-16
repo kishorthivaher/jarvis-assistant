@@ -4224,6 +4224,19 @@ def device_agent_heartbeat():
 
 
 
+def version_code(version_name):
+    """Convert a semantic app version (major.minor.patch) to Android's integer code."""
+    if not isinstance(version_name, str):
+        raise TypeError("Version name must be text.")
+    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version_name)
+    if not match:
+        raise ValueError("Version name must use major.minor.patch.")
+    major, minor, patch = (int(part) for part in match.groups())
+    if minor > 99 or patch > 99 or major > 20000:
+        raise ValueError("Version components are outside the supported range.")
+    return major * 10000 + minor * 100 + patch
+
+
 @app.route("/api/app-updates/android", methods=["GET"])
 def android_app_update_info():
     """Public, read-only release metadata for the official Android updater."""
