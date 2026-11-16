@@ -1176,6 +1176,16 @@ def login_required(function):
     @wraps(function)
     def wrapper(*args, **kwargs):
         token = session.get("jarvis_server_token")
+        # Staging-only visual test access: bypass authentication for the
+        # dashboard shell only. All API routes remain protected by the normal
+        # server-session check, and this flag is enabled only on the isolated
+        # staging Render service.
+        if (
+            env_flag("JARVIS_STAGING_DEMO_MODE", default=False)
+            and request.endpoint == "index"
+        ):
+            return function(*args, **kwargs)
+
         if (
             not session.get("jarvis_authenticated")
             or not is_server_session_valid(token)
@@ -4340,7 +4350,8 @@ def android_app_update_info():
 @app.route("/")
 @login_required
 def index():
-    get_session_id()
+    if not env_flag("JARVIS_STAGING_DEMO_MODE", default=False):
+        get_session_id()
     return render_template("index.html")
 
 
