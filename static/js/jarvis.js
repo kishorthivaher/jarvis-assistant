@@ -796,7 +796,19 @@ document.querySelectorAll('.nav-item').forEach(button => {
 window.jarvisShowView = showView;
 
 document.querySelectorAll('.nav-item').forEach(button => {
-  button.addEventListener('click', () => showView(button.dataset.view));
+  button.addEventListener('click', () => {
+    if (button.dataset.action === 'app-update') {
+      byId('sidebar').classList.remove('open');
+      byId('mobileScrim').classList.remove('show');
+      if (window.JarvisAndroid && typeof window.JarvisAndroid.postMessage === 'function') {
+        window.JarvisAndroid.postMessage('__JARVIS_OPEN_APP_UPDATE__');
+      } else {
+        showToast('App updates are available in the JARVIS Android app.');
+      }
+      return;
+    }
+    showView(button.dataset.view);
+  });
 });
 
 byId('themeToggle')?.addEventListener('click', toggleTheme);
