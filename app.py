@@ -4223,6 +4223,107 @@ def device_agent_heartbeat():
     return jsonify({"success": True, "device_id": updated["device_id"]})
 
 
+
+@app.route("/api/app-updates/android", methods=["GET"])
+def android_app_update_info():
+    """Public, read-only release metadata for the official Android updater."""
+    manifest_path = os.path.join(
+        app.root_path, "release-manifests", "android.json"
+    )
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+    except (OSError, json.JSONDecodeError):
+        response = jsonify({
+            "success": False,
+            "error": "Android release information is temporarily unavailable.",
+        })
+        response.status_code = 503
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    if not isinstance(manifest, dict):
+        return jsonify({"success": False, "error": "Invalid release manifest."}), 503
+
+    version_name = manifest.get("version_name")
+    try:
+        expected_code = version_code(version_name)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid Android release version."}), 503
+
+    supplied_code = manifest.get("version_code")
+    if (
+        manifest.get("schema_version") != 1
+        or manifest.get("app_id") != "com.jarvis.assistant"
+        or manifest.get("platform") != "android"
+        or isinstance(supplied_code, bool)
+        or supplied_code != expected_code
+    ):
+        return jsonify({"success": False, "error": "Android release manifest failed validation."}), 503
+
+    published = manifest.get("published") is True
+    payload = {
+        "success": True,
+        "published": published,
+        "app_id": "com.jarvis.assistant",
+        "platform": "android",
+        "version_name": version_name,
+        "version_code": expected_code,
+        "minimum_supported_version_code": manifest.get(
+            "minimum_supported_version_code", 1
+        ),
+        "mandatory": manifest.get("mandatory") is True,
+        "release_date": manifest.get("release_date"),
+        "release_notes": manifest.get("release_notes", []),
+    }
+
+    if published:
+        download_url = manifest.get("download_url")
+        digest = manifest.get("sha256")
+        file_size = manifest.get("file_size_bytes")
+        try:
+            parsed_download_url = urlsplit(download_url) if isinstance(download_url, str) else None
+        except ValueError:
+            parsed_download_url = None
+        if (
+            parsed_download_url is None
+            or parsed_download_url.scheme != "https"
+            or parsed_download_url.hostname != "github.com"
+            or parsed_download_url.username is not None
+            or parsed_download_url.password is not None
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
+            or isinstance(file_size, bool)
+            or not isinstance(file_size, int)
+            or file_size <= 0
+            or not isinstance(payload["minimum_supported_version_code"], int)
+            or isinstance(payload["minimum_supported_version_code"], bool)
+            or payload["minimum_supported_version_code"] < 1
+            or payload["minimum_supported_version_code"] > expected_code
+        ):
+            return jsonify({
+                "success": False,
+                "error": "Published Android release metadata failed validation.",
+            }), 503
+
+        notes = payload["release_notes"]
+        if (
+            not isinstance(notes, list)
+            or len(notes) > 20
+            or any(not isinstance(note, str) or len(note) > 500 for note in notes)
+        ):
+            return jsonify({"success": False, "error": "Invalid Android release notes."}), 503
+
+        payload.update({
+            "download_url": download_url,
+            "sha256": digest.lower(),
+            "file_size_bytes": file_size,
+        })
+
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.route("/")
 @login_required
 def index():
