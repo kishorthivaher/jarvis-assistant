@@ -29,6 +29,7 @@
         <button class="nav-item" data-view="finance"><span>₹</span> Finance Tracker</button>
         <button class="nav-item" data-view="devices"><span>▣</span> Devices</button>
         <button class="nav-item" data-view="downloads"><span>⇩</span> Downloads</button>
+        <button class="nav-item" type="button" data-action="app-update"><span>↻</span> App update</button>
       </nav>
 
       <div class="side-label system-label">SYSTEM</div>
@@ -291,7 +292,7 @@
   <div class="mobile-scrim" id="mobileScrim"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/voice-output.js') }}?v=20261101-voice-fix1" defer></script>
-  <script src="{{ url_for('static', filename='js/jarvis.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/jarvis.js') }}?v=20261116-sidebar-app-update1" defer></script>
   <script src="{{ url_for('static', filename='js/device-control.js') }}?v=20261115-admin-recovery1" defer></script>
 </body>
 </html>
