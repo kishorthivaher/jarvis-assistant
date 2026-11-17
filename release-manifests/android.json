@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "app_id": "com.jarvis.assistant",
+  "platform": "android",
+  "version_name": "1.1.6",
+  "version_code": 10106,
+  "minimum_supported_version_code": 1,
+  "published": false,
+  "mandatory": false,
+  "release_date": null,
+  "release_notes": [
+    "Restore reliable Android hamburger navigation and the full app navigation drawer.",
+    "Add Check for Update and Sign out actions inside the Android app only."
+  ],
+  "download_url": null,
+  "sha256": null,
+  "file_size_bytes": null
+}
