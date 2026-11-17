@@ -2,17 +2,17 @@
   "schema_version": 1,
   "app_id": "com.jarvis.assistant",
   "platform": "android",
-  "version_name": "1.1.7",
-  "version_code": 10107,
+  "version_name": "1.1.8",
+  "version_code": 10108,
   "minimum_supported_version_code": 1,
   "published": true,
   "mandatory": false,
   "release_date": "2026-11-17",
   "release_notes": [
-    "Restore reliable Android hamburger navigation and the full app navigation drawer.",
-    "Add Check for Update and Sign out actions inside the Android app only."
+    "Fix Android in-app update downloads using the dedicated public APK release repository.",
+    "Keep APK size and SHA-256 verification before Android installation."
   ],
-  "download_url": "https://github.com/kishorthivaher/jarvis-assistant/releases/download/v1.1.7/JARVIS-Android.apk",
-  "sha256": "1882a6b14e0a0bac52609b1f83d6231bfe7d29716d6e68e3715b9026d5963615",
+  "download_url": "https://github.com/kishorthivaher/jarvis-android-releases/releases/download/v1.1.8/app-release.apk",
+  "sha256": "473ee828adc231d1e6532f3f927f0ed30462d0c5ad25d6f92e26006a8625e6be",
   "file_size_bytes": 11513841
 }
