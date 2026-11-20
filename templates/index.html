@@ -182,6 +182,17 @@
           <div class="analytics-progress"><div><span>Daily token limit</span><strong id="analyticsPercent">0%</strong></div><div class="progress-track"><i id="analyticsBar"></i></div></div>
           <p class="data-note">Usage figures are supplied by the existing JARVIS usage endpoint. This is daily usage, not a billing statement.</p>
         </div>
+        <div class="section-card render-usage-card">
+          <div class="section-head"><div><div class="eyebrow">HOSTING TELEMETRY</div><h2>Monthly Render bandwidth</h2><p>Estimated outbound bandwidth collected from Render metrics.</p></div><button type="button" class="tool-button" id="renderUsageRefresh">↻ Refresh</button></div>
+          <div class="analytics-grid render-usage-grid">
+            <article class="analytics-tile"><small>USED THIS MONTH</small><strong id="renderBandwidthUsed">—</strong><span id="renderBandwidthPeriod">Current billing month</span></article>
+            <article class="analytics-tile"><small>INCLUDED BANDWIDTH</small><strong id="renderBandwidthLimit">5 GB</strong><span>Configured workspace allowance</span></article>
+            <article class="analytics-tile"><small>REMAINING</small><strong id="renderBandwidthRemaining">—</strong><span>Estimated from collected metrics</span></article>
+          </div>
+          <div class="analytics-progress"><div><span>Monthly outbound bandwidth</span><strong id="renderBandwidthPercent">—</strong></div><div class="progress-track"><i id="renderBandwidthBar"></i></div></div>
+          <p class="data-note" id="renderBandwidthStatus">Render API connection has not been checked.</p>
+          <div class="render-service-breakdown" id="renderServiceBreakdown"></div>
+        </div>
       </section>
 
       <section class="view-panel" id="view-automation">

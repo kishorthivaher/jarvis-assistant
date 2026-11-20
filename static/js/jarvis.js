@@ -264,7 +264,12 @@ async function loadUsage() {
   } catch (error) {
     console.error('Usage loading error:', error);
   }
+  loadRenderUsage();
 }
+
+
+const renderUsageRefresh = byId('renderUsageRefresh');
+if (renderUsageRefresh) renderUsageRefresh.addEventListener('click', loadRenderUsage);
 
 async function loadHistory() {
   send.disabled = true;

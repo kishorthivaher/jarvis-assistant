@@ -479,3 +479,12 @@ a{color:var(--accent)}
 .persona-picker select{border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--text);padding:7px 10px;font-size:11px}
 .image-upload-button{min-width:40px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);color:var(--accent);font-size:20px}
 .image-upload-note{color:var(--muted);font-size:10px}
+
+
+/* Monthly Render usage */
+.render-usage-card{margin-top:18px}
+.render-usage-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.render-service-breakdown{display:grid;gap:8px;margin-top:14px}
+.render-service-row{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:10px;color:var(--muted);font-size:12px}
+.render-service-row strong{color:var(--text);font-variant-numeric:tabular-nums}
+@media(max-width:640px){.render-usage-grid{grid-template-columns:1fr}}

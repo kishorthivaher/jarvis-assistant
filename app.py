@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from functools import wraps
 from io import BytesIO
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from flask import (
@@ -434,6 +434,25 @@ def init_db():
             role TEXT NOT NULL,
             message TEXT NOT NULL,
             created_at TEXT NOT NULL
+        )
+    """)
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS render_bandwidth_points (
+            resource_id TEXT NOT NULL,
+            point_timestamp TEXT NOT NULL,
+            month_key TEXT NOT NULL,
+            value_gb REAL NOT NULL DEFAULT 0,
+            PRIMARY KEY (resource_id, point_timestamp)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS render_usage_sync_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            month_key TEXT NOT NULL,
+            last_synced_at TEXT,
+            month_tracking_started_at TEXT NOT NULL,
+            data_complete INTEGER NOT NULL DEFAULT 1
         )
     """)
 
@@ -4355,6 +4374,216 @@ def health():
         return jsonify({"status": "healthy"})
     except Exception:
         return jsonify({"status": "unhealthy"}), 503
+
+
+
+
+def render_usage_service_ids():
+    configured = os.environ.get("RENDER_SERVICE_IDS", "").strip()
+    values = (
+        [item.strip() for item in configured.split(",") if item.strip()]
+        if configured else [
+            "srv-dbhnv3e1egvs7382esfg",
+            "srv-dbtjoeec6qcc73bu2hbg",
+        ]
+    )
+    return list(dict.fromkeys(values))[:10]
+
+
+def _render_timestamp(value):
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, tz=timezone.utc)
+    if isinstance(value, str):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    raise ValueError("Invalid Render metric timestamp.")
+
+
+def sync_render_bandwidth():
+    """Persist recent hourly Render bandwidth points in Turso."""
+    api_key = os.environ.get("RENDER_API_KEY", "").strip()
+    if not api_key:
+        return {"configured": False, "synced": False}
+
+    now = current_time()
+    month_key = now.strftime("%Y-%m")
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    state = get_db().execute(
+        "SELECT * FROM render_usage_sync_state WHERE id = 1"
+    ).fetchone()
+
+    last_synced = None
+    data_complete = month_start >= now - timedelta(days=7)
+    tracking_started = now.isoformat()
+    if state and state.get("month_key") == month_key:
+        tracking_started = state.get("month_tracking_started_at") or tracking_started
+        data_complete = bool(state.get("data_complete", 1))
+        previous = state.get("last_synced_at")
+        if previous:
+            try:
+                last_synced = datetime.fromisoformat(previous)
+                if last_synced.tzinfo is None:
+                    last_synced = last_synced.replace(tzinfo=IST)
+                if now - last_synced > timedelta(days=6):
+                    data_complete = False
+            except ValueError:
+                data_complete = False
+
+    if last_synced and now - last_synced < timedelta(minutes=55):
+        return {"configured": True, "synced": False, "data_complete": data_complete}
+
+    if last_synced and now - last_synced <= timedelta(days=6):
+        start = max(month_start, last_synced - timedelta(hours=2))
+    else:
+        start = max(month_start, now - timedelta(days=7))
+        if start > month_start + timedelta(hours=2):
+            data_complete = False
+
+    params = [
+        ("startTime", start.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")),
+        ("endTime", now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")),
+    ]
+    service_ids = render_usage_service_ids()
+    for resource_id in service_ids:
+        params.append(("resource", resource_id))
+
+    response = requests.get(
+        "https://api.render.com/v1/metrics/bandwidth",
+        params=params,
+        headers={"Accept": "application/json", "Authorization": "Bearer " + api_key},
+        timeout=15,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    series_list = payload.get("data", []) if isinstance(payload, dict) else payload
+    if not isinstance(series_list, list):
+        raise ValueError("Unexpected Render metrics response.")
+
+    records = []
+    for series in series_list:
+        if not isinstance(series, dict):
+            continue
+        labels = series.get("labels", [])
+        resource_id = None
+        if isinstance(labels, list):
+            for label in labels:
+                if isinstance(label, dict) and label.get("field") in {"resource", "service"}:
+                    resource_id = label.get("value")
+                    break
+        elif isinstance(labels, dict):
+            resource_id = labels.get("resource") or labels.get("service")
+        if not isinstance(resource_id, str) or resource_id not in service_ids:
+            continue
+        unit = str(series.get("unit", "GB")).upper()
+        values = series.get("values", [])
+        if not isinstance(values, list):
+            continue
+        for point in values:
+            if not isinstance(point, dict):
+                continue
+            try:
+                timestamp = _render_timestamp(point.get("timestamp"))
+                value = float(point.get("value"))
+                if not math.isfinite(value) or value < 0:
+                    continue
+                if unit == "MB":
+                    value /= 1000
+                elif unit == "MIB":
+                    value /= 1024
+                elif unit in {"BYTES", "B"}:
+                    value /= 1_000_000_000
+                elif unit not in {"GB", "GIB"}:
+                    continue
+                local_month = timestamp.astimezone(IST).strftime("%Y-%m")
+                if local_month != month_key:
+                    continue
+                records.append((resource_id, timestamp.isoformat(), local_month, value))
+            except (TypeError, ValueError, OverflowError):
+                continue
+
+    for offset in range(0, len(records), 120):
+        batch = records[offset:offset + 120]
+        placeholders = ",".join(["(?, ?, ?, ?)"] * len(batch))
+        flat_values = [value for record in batch for value in record]
+        get_db().execute(
+            "INSERT INTO render_bandwidth_points "
+            "(resource_id, point_timestamp, month_key, value_gb) VALUES "
+            + placeholders
+            + " ON CONFLICT(resource_id, point_timestamp) DO UPDATE SET "
+              "month_key=excluded.month_key, value_gb=excluded.value_gb",
+            flat_values,
+        )
+
+    get_db().execute("""
+        INSERT INTO render_usage_sync_state (
+            id, month_key, last_synced_at, month_tracking_started_at, data_complete
+        ) VALUES (1, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            month_key=excluded.month_key,
+            last_synced_at=excluded.last_synced_at,
+            month_tracking_started_at=excluded.month_tracking_started_at,
+            data_complete=excluded.data_complete
+    """, (month_key, now.isoformat(), tracking_started, 1 if data_complete else 0))
+    return {"configured": True, "synced": True, "data_complete": data_complete}
+
+
+def get_render_monthly_usage():
+    now = current_time()
+    month_key = now.strftime("%Y-%m")
+    configured = bool(os.environ.get("RENDER_API_KEY", "").strip())
+    sync_error = False
+    if configured:
+        try:
+            sync_render_bandwidth()
+        except Exception as error:
+            print("Render bandwidth sync failed:", type(error).__name__)
+            sync_error = True
+
+    total = get_db().execute("""
+        SELECT COALESCE(SUM(value_gb), 0) AS total_gb
+        FROM render_bandwidth_points WHERE month_key = ?
+    """, (month_key,)).fetchone()
+    services = get_db().execute("""
+        SELECT resource_id, COALESCE(SUM(value_gb), 0) AS total_gb
+        FROM render_bandwidth_points WHERE month_key = ?
+        GROUP BY resource_id ORDER BY resource_id
+    """, (month_key,)).fetchall()
+    state = get_db().execute(
+        "SELECT * FROM render_usage_sync_state WHERE id = 1"
+    ).fetchone()
+    included = float(os.environ.get("RENDER_INCLUDED_BANDWIDTH_GB", "5"))
+    used = round(float((total or {}).get("total_gb") or 0), 4)
+    return {
+        "configured": configured,
+        "status": "sync_error" if sync_error else ("ready" if configured else "not_configured"),
+        "month": month_key,
+        "period_start": now.replace(day=1).strftime("%Y-%m-%d"),
+        "period_end": now.strftime("%Y-%m-%d"),
+        "used_gb": used,
+        "included_gb": included,
+        "remaining_gb": round(max(0.0, included - used), 4),
+        "percentage": round((used / included) * 100, 2) if included > 0 else 0,
+        "data_complete": bool((state or {}).get("data_complete", 0)),
+        "tracking_started_at": (state or {}).get("month_tracking_started_at"),
+        "last_synced_at": (state or {}).get("last_synced_at"),
+        "history_window_days": 7,
+        "services": [
+            {"service_id": item["resource_id"], "used_gb": round(float(item["total_gb"] or 0), 4)}
+            for item in services
+        ],
+    }
+
+
+@app.route("/api/usage/render")
+@login_required
+def render_usage():
+    try:
+        return jsonify(get_render_monthly_usage())
+    except Exception as error:
+        print("Render usage response failed:", type(error).__name__)
+        return jsonify({"error": "Render usage information is temporarily unavailable."}), 503
 
 
 @app.route("/usage")
