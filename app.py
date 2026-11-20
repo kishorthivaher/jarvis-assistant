@@ -3635,16 +3635,41 @@ def list_paired_devices():
 def revoke_paired_device(device_id):
     if not _same_origin_device_request():
         return jsonify({"success": False, "error": "Cross-origin request blocked."}), 403
+    # The paired Owner Mobile is the recovery/approval anchor and must
+    # never be remotely revoked through the ordinary device-management API.
+    # Keep the protection inside the UPDATE itself to avoid a check/write race.
     result = get_db().execute(
         """
         UPDATE jarvis_devices
         SET revoked_at = ?
         WHERE device_id = ? AND owner_id = ? AND revoked_at IS NULL
+          AND is_owner_device = 0
         RETURNING device_id
         """,
         [unix_time(), device_id, _device_owner_id()],
     ).fetchone()
     if not result:
+        protected_owner = get_db().execute(
+            """
+            SELECT 1 FROM jarvis_devices
+            WHERE device_id = ? AND owner_id = ?
+              AND is_owner_device = 1 AND revoked_at IS NULL
+              AND (session_expires_at IS NULL OR session_expires_at > ?)
+            LIMIT 1
+            """,
+            [device_id, _device_owner_id(), unix_time()],
+        ).fetchone()
+        if protected_owner:
+            log_audit(
+                "device_revoke_blocked",
+                target=device_id,
+                status="blocked",
+                details={"reason": "owner_mobile_protected"},
+            )
+            return jsonify({
+                "success": False,
+                "error": "Owner Mobile is protected and cannot be revoked from Device Management."
+            }), 403
         return jsonify({"success": False, "error": "Device not found or already revoked."}), 404
     log_audit("device_revoked", target=device_id, status="success")
     return jsonify({"success": True, "device_id": device_id})
