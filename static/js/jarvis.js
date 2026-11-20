@@ -256,6 +256,54 @@ function updateDashboard(data) {
   byId('analyticsDate').textContent = data.date || 'TODAY';
 }
 
+function updateRenderUsage(data) {
+  if (!data) return;
+  const used = Number(data.used_gb) || 0;
+  const limit = Number(data.included_gb) || 0;
+  const remaining = Number(data.remaining_gb) || 0;
+  const percent = Number(data.percentage) || 0;
+  byId('renderBandwidthUsed').textContent = used.toFixed(3) + ' GB';
+  byId('renderBandwidthLimit').textContent = limit.toFixed(2) + ' GB';
+  byId('renderBandwidthRemaining').textContent = remaining.toFixed(3) + ' GB';
+  byId('renderBandwidthPercent').textContent = percent.toFixed(1) + '%';
+  byId('renderBandwidthBar').style.width = Math.min(100, Math.max(0, percent)) + '%';
+  byId('renderBandwidthPeriod').textContent = data.month || 'Current month';
+  const status = byId('renderBandwidthStatus');
+  if (!data.configured) {
+    status.textContent = 'Render API key is not configured yet. Live metrics will appear after the server environment is configured.';
+  } else if (data.status === 'sync_error') {
+    status.textContent = 'Render metrics could not be refreshed. Showing previously saved data.';
+  } else if (!data.data_complete) {
+    status.textContent = 'Tracking started mid-month or a metrics gap was detected. This month’s total may be incomplete.';
+  } else {
+    status.textContent = 'Metrics are collected from Render and saved in JARVIS history. Last sync: ' + (data.last_synced_at || 'pending');
+  }
+  const breakdown = byId('renderServiceBreakdown');
+  breakdown.replaceChildren();
+  (Array.isArray(data.services) ? data.services : []).forEach(service => {
+    const row = document.createElement('div');
+    row.className = 'render-service-row';
+    const name = document.createElement('span');
+    name.textContent = service.service_id || 'Render service';
+    const value = document.createElement('strong');
+    value.textContent = (Number(service.used_gb) || 0).toFixed(3) + ' GB';
+    row.append(name, value);
+    breakdown.append(row);
+  });
+}
+
+async function loadRenderUsage() {
+  try {
+    const response = await apiFetch('/api/usage/render');
+    if (!response.ok) throw new Error('Render usage unavailable');
+    updateRenderUsage(await response.json());
+  } catch (error) {
+    const status = byId('renderBandwidthStatus');
+    if (status) status.textContent = 'Render usage is temporarily unavailable. Existing saved data has not been changed.';
+    console.error('Render usage loading error:', error);
+  }
+}
+
 async function loadUsage() {
   try {
     const response = await apiFetch('/usage');
