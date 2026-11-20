@@ -981,5 +981,56 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.db_calls, [])
 
+    def test_owner_mobile_cannot_be_revoked_from_device_management(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_devices" in sql:
+                result.fetchone.return_value = None
+            elif "SELECT 1 FROM jarvis_devices" in sql and "is_owner_device = 1" in sql:
+                result.fetchone.return_value = {"protected": 1}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.delete(
+            "/api/devices/owner-mobile-1",
+            headers={"Origin": "http://localhost"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Owner Mobile is protected", response.get_json()["error"])
+        update = next(sql for sql, _ in self.db_calls if "UPDATE jarvis_devices" in sql)
+        self.assertIn("is_owner_device = 0", update)
+        self.assertTrue(any(
+            "device_revoke_blocked" in str(call)
+            for call in self.db_calls
+        ) is False)  # audit logging is patched separately from database writes
+
+    def test_regular_paired_device_remains_revocable(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "UPDATE jarvis_devices" in sql:
+                result.fetchone.return_value = {"device_id": "windows-device-1"}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.delete(
+            "/api/devices/windows-device-1",
+            headers={"Origin": "http://localhost"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["device_id"], "windows-device-1")
+        update = next(sql for sql, _ in self.db_calls if "UPDATE jarvis_devices" in sql)
+        self.assertIn("is_owner_device = 0", update)
+
+
 if __name__ == "__main__":
     unittest.main()
