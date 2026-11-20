@@ -493,3 +493,19 @@ a{color:var(--accent)}
 /* Settings preferences */
 .settings-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
 .settings-row strong{font-size:13px}.settings-row p{margin:4px 0 0;color:var(--muted);font-size:11px}
+
+/* JARVIS Focus Mode */
+.focus-mode .sidebar{transform:translateX(-105%);transition:transform .22s ease}
+.focus-mode .main-content{margin-left:0;max-width:none}
+.focus-mode .assistant-layout{grid-template-columns:minmax(0,1fr)}
+.focus-mode #view-assistant .right-rail{display:none}
+.focus-mode #view-assistant .chat-panel{width:100%;max-width:1120px;margin:0 auto}
+.focus-mode .focus-mode-toggle{border-color:var(--accent);color:var(--accent);background:var(--panel-2)}
+.focus-mode-toggle{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:var(--panel);color:var(--muted);font:10px 'DM Mono',monospace;white-space:nowrap}
+.focus-mode-toggle:hover{border-color:var(--accent);color:var(--accent)}
+@media(max-width:700px){
+  .focus-mode .main-content{padding-left:14px;padding-right:14px}
+  .focus-mode .topbar{align-items:flex-start}
+  .focus-mode .topbar-right{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .focus-mode .connection-pill{display:none}
+}
