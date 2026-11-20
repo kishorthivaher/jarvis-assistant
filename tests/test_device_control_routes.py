@@ -1028,5 +1028,76 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIn("is_owner_device = 0", update)
 
 
+    def test_non_admin_device_cannot_request_admin_transfer(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT token_hash FROM jarvis_session_admin" in sql:
+                result.fetchone.return_value = {"token_hash": "a" * 64}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-management/admin-transfer/request",
+            headers={"Origin": "http://localhost"},
+            json={"target_session_ref": "b" * 64},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Only the current Admin Device", response.get_json()["error"])
+        self.assertFalse(any(
+            "INSERT INTO jarvis_admin_transfer_otp" in sql
+            for sql, _ in self.db_calls
+        ))
+
+    def test_non_admin_device_cannot_request_emergency_admin_recovery(self):
+        def execute(sql, params=None):
+            self.db_calls.append((sql, params or []))
+            result = MagicMock()
+            if "SELECT token_hash FROM jarvis_session_admin" in sql:
+                result.fetchone.return_value = {"token_hash": "a" * 64}
+            else:
+                result.fetchone.return_value = None
+            result.fetchall.return_value = []
+            return result
+
+        self.db.execute.side_effect = execute
+        response = self.client.post(
+            "/api/device-management/admin-recovery/request",
+            headers={"Origin": "http://localhost"},
+            json={},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("already the Admin Device", response.get_json()["error"])
+        self.assertFalse(any(
+            "INSERT INTO jarvis_admin_recovery_otp" in sql
+            for sql, _ in self.db_calls
+        ))
+
+    def test_admin_transfer_request_rejects_cross_origin(self):
+        response = self.client.post(
+            "/api/device-management/admin-transfer/request",
+            headers={"Origin": "https://attacker.example"},
+            json={"target_session_ref": "b" * 64},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.db_calls, [])
+
+    def test_emergency_admin_recovery_rejects_cross_origin(self):
+        response = self.client.post(
+            "/api/device-management/admin-recovery/request",
+            headers={"Origin": "https://attacker.example"},
+            json={},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.db_calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
