@@ -1335,6 +1335,7 @@ def auth_login():
             "message": "Enter a valid 6-digit PIN."
         }), 400
 
+    login_stage = "check_login_lock"
     try:
         locked, remaining = login_lock_status()
         if locked:
@@ -1344,8 +1345,11 @@ def auth_login():
                 "message": f"Too many attempts. Try again in {remaining} seconds."
             }), 429
 
+        login_stage = "read_auth_epoch_before"
         auth_epoch_before = current_auth_epoch()
+        login_stage = "verify_pin"
         if verify_pin(pin):
+            login_stage = "read_auth_epoch_after"
             auth_epoch_after = current_auth_epoch()
             if auth_epoch_before != auth_epoch_after:
                 log_audit(
@@ -1357,7 +1361,9 @@ def auth_login():
                     "message": "PIN changed during login. Please try again."
                 }), 409
 
+            login_stage = "clear_login_attempts"
             clear_login_attempts()
+            login_stage = "create_server_session"
             session.clear()
             session_id = shared_conversation_id()
             server_token = create_server_session(
@@ -1370,6 +1376,7 @@ def auth_login():
             token_hash = _session_token_hash(server_token)
             user_agent = request.headers.get("User-Agent", "")[:500]
             platform, device_name = describe_login_device(user_agent)
+            login_stage = "write_session_metadata"
             get_db().execute(
                 """
                 INSERT INTO jarvis_session_metadata (
@@ -1383,10 +1390,13 @@ def auth_login():
                 """,
                 [token_hash, device_name, platform, user_agent, unix_time()],
             )
+            login_stage = "write_success_audit"
             log_audit("login", status="success", details={"method": "pin", "platform": platform})
             return jsonify({"success": True, "message": "Login successful."})
 
+        login_stage = "record_failed_login"
         record_failed_login()
+        login_stage = "write_failed_audit"
         log_audit("login", status="failed", details={"reason": "incorrect_pin"})
         return jsonify({"success": False, "message": "Incorrect PIN."}), 401
 
@@ -1400,8 +1410,8 @@ def auth_login():
             "message": "PIN changed during login. Please try again."
         }), 409
 
-    except Exception:
-        print("Login verification failed.")
+    except Exception as error:
+        print("JARVIS login diagnostic:", login_stage, type(error).__name__)
         log_audit("login", status="failed", details={"reason": "service_error"})
         return jsonify({
             "success": False,
