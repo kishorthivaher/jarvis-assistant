@@ -319,9 +319,6 @@ async function loadUsage() {
 const renderUsageRefresh = byId('renderUsageRefresh');
 if (renderUsageRefresh) renderUsageRefresh.addEventListener('click', loadRenderUsage);
 
-const renderUsageRefresh = byId('renderUsageRefresh');
-if (renderUsageRefresh) renderUsageRefresh.addEventListener('click', loadRenderUsage);
-
 async function loadHistory() {
   send.disabled = true;
   try {
