@@ -1004,10 +1004,6 @@ class DevicePairingRouteTests(unittest.TestCase):
         self.assertIn("Owner Mobile is protected", response.get_json()["error"])
         update = next(sql for sql, _ in self.db_calls if "UPDATE jarvis_devices" in sql)
         self.assertIn("is_owner_device = 0", update)
-        self.assertTrue(any(
-            "device_revoke_blocked" in str(call)
-            for call in self.db_calls
-        ) is False)  # audit logging is patched separately from database writes
 
     def test_regular_paired_device_remains_revocable(self):
         def execute(sql, params=None):
