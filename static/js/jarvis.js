@@ -767,7 +767,7 @@ function toggleTheme() {
 }
 
 function showView(name) {
-  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'finance', 'devices', 'downloads'];
+  const allowed = ['assistant', 'history', 'memory', 'usage', 'automation', 'finance', 'devices', 'downloads', 'settings'];
   if (!allowed.includes(name)) return;
   document.querySelectorAll('.view-panel').forEach(panel => {
     toggleClass(panel, 'active', panel.id === 'view-' + name);
@@ -783,7 +783,8 @@ document.querySelectorAll('.nav-item').forEach(button => {
     automation: ['Reminders & automation.', 'Plan tasks and keep important moments on track.'],
     finance: ['Expense & Trade Logger.', 'Track daily expenses and trading results from chat.'],
     devices: ['Paired devices.', 'Manage your secure Windows and Android connections.'],
-    downloads: ['JARVIS downloads.', 'Official Android and Windows companion apps.']
+    downloads: ['JARVIS downloads.', 'Official Android and Windows companion apps.'],
+    settings: ['Settings.', 'Personalize your JARVIS workspace.']
   };
   byId('pageTitle').textContent = titles[name][0];
   byId('pageSubtitle').textContent = titles[name][1];
@@ -793,6 +794,7 @@ document.querySelectorAll('.nav-item').forEach(button => {
   if (name === 'automation') loadAutomationTasks();
   if (name === 'finance') loadFinanceEntries();
   if (name === 'devices' && window.jarvisLoadDevices) window.jarvisLoadDevices();
+  if (name === 'settings') byId('settingsThemeToggle').onclick = toggleTheme;
   byId('sidebar').classList.remove('open');
   byId('mobileScrim').classList.remove('show');
 }

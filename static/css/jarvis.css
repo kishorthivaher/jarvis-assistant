@@ -488,3 +488,8 @@ a{color:var(--accent)}
 .render-service-row{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:10px;color:var(--muted);font-size:12px}
 .render-service-row strong{color:var(--text);font-variant-numeric:tabular-nums}
 @media(max-width:640px){.render-usage-grid{grid-template-columns:1fr}}
+
+
+/* Settings preferences */
+.settings-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
+.settings-row strong{font-size:13px}.settings-row p{margin:4px 0 0;color:var(--muted);font-size:11px}
