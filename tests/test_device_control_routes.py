@@ -1053,12 +1053,14 @@ class DevicePairingRouteTests(unittest.TestCase):
             for sql, _ in self.db_calls
         ))
 
-    def test_non_admin_device_cannot_request_emergency_admin_recovery(self):
+    def test_current_admin_cannot_start_emergency_recovery_on_itself(self):
+        current_hash = jarvis_app._session_token_hash("test-session-token")
+
         def execute(sql, params=None):
             self.db_calls.append((sql, params or []))
             result = MagicMock()
             if "SELECT token_hash FROM jarvis_session_admin" in sql:
-                result.fetchone.return_value = {"token_hash": "a" * 64}
+                result.fetchone.return_value = {"token_hash": current_hash}
             else:
                 result.fetchone.return_value = None
             result.fetchall.return_value = []
@@ -1071,7 +1073,7 @@ class DevicePairingRouteTests(unittest.TestCase):
             json={},
         )
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 409)
         self.assertIn("already the Admin Device", response.get_json()["error"])
         self.assertFalse(any(
             "INSERT INTO jarvis_admin_recovery_otp" in sql
