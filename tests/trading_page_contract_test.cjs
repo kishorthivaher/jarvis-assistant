@@ -181,6 +181,8 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(js.includes("return 'Not verified'"));
   assert.ok(js.includes('Capital-fit estimate only; broker funds and strategy risk are not verified.'));
   assert.match(html, /<tbody id="scannerRows"><tr><td colspan="17">/);
+  assert.ok(html.includes('role="region" aria-label="Option contracts table. Swipe horizontally to view all columns." tabindex="0"'));
+  assert.ok(html.includes('aria-label="Option contract liquidity and quote details"'));
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
