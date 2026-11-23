@@ -331,6 +331,18 @@ test('PCR is withheld when any returned quote lacks valid current OI', () => {
   assert.match(js, /Unavailable · current OI incomplete/);
 });
 
+test('scanner validates IV and Greeks before displaying provider metrics', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function displayMarketMetric(value, digits, minimum, maximum)'));
+  assert.ok(js.includes('displayMarketMetric(quote.iv, 2, 0, null)'));
+  assert.ok(js.includes('displayMarketMetric(quote.delta, 4, -1, 1)'));
+  assert.ok(js.includes('displayMarketMetric(quote.gamma, 6, 0, null)'));
+  assert.ok(js.includes('displayMarketMetric(quote.theta, 4, null, null)'));
+  assert.ok(js.includes('displayMarketMetric(quote.vega, 4, 0, null)'));
+  assert.match(js, /return 'Invalid'/);
+  assert.match(js, /typeof value === 'boolean'/);
+});
+
 test('options scanner summary reports quote coverage for the active filters', () => {
   const js = read('static/js/trading.js');
   assert.match(js, /quotedContracts \/ matchingContracts/);
