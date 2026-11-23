@@ -362,6 +362,7 @@
       return;
     }
     renderDerivativesSummary();
+    renderExpiryCoverage(scannerData.expiries);
     const expiryFilter = scannerExpiry.value;
     const sideFilter = scannerSide.value;
     const affordableRows = [];
