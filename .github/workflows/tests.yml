@@ -33,6 +33,11 @@ jobs:
           node --check static/js/jarvis.js
           node --check static/js/login.js
 
+      - name: Check AI Trading JavaScript syntax
+        run: |
+          node --check static/js/trading.js
+          node --check static/js/trading-ranking.js
+
       - name: Check device-control JavaScript syntax
         run: |
           node --check static/js/device-control.js
@@ -52,6 +57,10 @@ jobs:
       - name: Run frontend runtime smoke tests
         run: |
           node --test tests/frontend_smoke_test.cjs
+
+      - name: Run AI Trading page contract tests
+        run: |
+          node --test tests/trading_page_contract_test.cjs
 
       - name: Set up Python
         uses: actions/setup-python@v7
