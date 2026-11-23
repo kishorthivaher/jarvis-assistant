@@ -408,6 +408,14 @@
         scannerData.contract_count + ' listed CE/PE contracts · ' +
         scannerData.quoted_count + ' with quote data · ' +
         scannerData.expiry_count + ' expiries loaded. Only verified affordable complete lots will be shown.';
+      const updatedAt = document.getElementById('scannerUpdatedAt');
+      if (updatedAt) {
+        const fetchedAt = new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium'
+        }).format(new Date());
+        updatedAt.textContent = 'Last successful fetch: ' + fetchedAt +
+          ' IST. Provider quote timestamp is not supplied; freshness cannot be independently verified.';
+      }
       scannerStatus.textContent = 'Read-only market data loaded';
       renderScannerRows();
     } catch (error) {
