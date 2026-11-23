@@ -297,6 +297,31 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.assertEqual(result["quoted_count"], 0)
 
 
+    def test_scanner_caps_adaptive_strike_request_and_reports_truncation(self):
+        self.client.get_index_security_id = Mock(return_value={
+            "underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"
+        })
+        self.client.list_expiries = Mock(return_value=["2026-12-01"])
+        self.client.search_option_contracts = Mock(return_value=[
+            {"security_id": str(index), "strike_price": 10000 + index,
+             "option_type": "CE"}
+            for index in range(1001)
+        ])
+        self.client.get_option_chain = Mock(return_value={"strikes": {}})
+
+        result = self.client.scan_index_options("NIFTY")
+
+        self.assertEqual(
+            self.client.get_option_chain.call_args.kwargs["strike_count"], 1000
+        )
+        expiry = result["expiries"][0]
+        self.assertEqual(expiry["discovered_strike_count"], 1001)
+        self.assertEqual(expiry["requested_strike_count"], 1000)
+        self.assertTrue(expiry["strike_request_truncated"])
+        self.assertEqual(result["strike_request_truncated_expiry_count"], 1)
+        self.assertEqual(result["contract_count"], 1001)
+
+
     def test_historical_candles_normalize_provider_fields_and_query(self):
         self.response({
             "success": True,
