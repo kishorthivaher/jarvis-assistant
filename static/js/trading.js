@@ -332,6 +332,8 @@
     }
     const ranking = window.JarvisTradingRanking;
     const rankedRows = ranking ? ranking.rankAffordableContracts(affordableRows) : [];
+    const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
+      ? ranking.diagnoseAffordableContracts(affordableRows) : null;
     const rows = rankedRows.slice(0, 5);
     scannerRows.replaceChildren();
     if (scannerSummary) {
@@ -343,7 +345,13 @@
         '; over your deployable budget: ' + overBudgetContracts +
         '; not verified: ' + notVerifiedContracts + '. Top ' + rows.length +
         ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
-        'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
+        'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). ' +
+        (diagnostics ? 'Liquidity checks among affordable lots: missing/invalid OI ' + diagnostics.invalidOi +
+          ', volume ' + diagnostics.invalidVolume + ', bid ' + diagnostics.invalidBid +
+          ', ask ' + diagnostics.invalidAsk + ', invalid LTP ' + diagnostics.invalidLtp +
+          ', invalid lot size ' + diagnostics.invalidLotSize + ', crossed books ' + diagnostics.crossedBook +
+          '. Rankable: ' + diagnostics.rankable + '/' + diagnostics.total + '. ' : '') +
+        'This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
     }
     if (!rows.length) {
       const tr = document.createElement('tr');
