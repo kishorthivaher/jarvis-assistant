@@ -237,6 +237,17 @@ test('AI Scanner distinguishes failed option-chain requests from contracts with 
   assert.ok(js.includes('marked available without quote details.'));
 });
 
+test('Per-expiry quote coverage follows the selected CE/PE side and reports partial chain failures', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function renderExpiryCoverage(expiries, sideFilter)'));
+  assert.ok(js.includes('const filteredContracts = allContracts.filter(contract =>'));
+  assert.ok(js.includes("contract.quote_status === 'available' && contract.quote"));
+  assert.ok(js.includes("contract.quote_status === 'chain_unavailable'"));
+  assert.ok(js.includes('partial quote coverage; some chain requests failed'));
+  assert.ok(js.includes("renderExpiryCoverage(scannerData.expiries, scannerSide && scannerSide.value);"));
+  assert.ok(js.includes("' ' + (sideFilter || 'CE + PE') + ' contracts quoted"));
+});
+
 test('AI Scanner reports IV and Greeks data quality separately for each expiry', () => {
   const js = read('static/js/trading.js');
   const ranking = read('static/js/trading-ranking.js');
