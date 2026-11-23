@@ -186,6 +186,18 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
+test('AI Scanner shows per-expiry quote coverage and flags chain failures separately', () => {
+  const html = read('templates/trading/index.html');
+  const js = read('static/js/trading.js');
+  assert.ok(html.includes('id="scannerExpiryCoverage"'));
+  assert.ok(js.includes('function renderExpiryCoverage(expiries)'));
+  assert.ok(js.includes('Per-expiry quote coverage'));
+  assert.ok(js.includes('option-chain request unavailable'));
+  assert.ok(js.includes('partial quote coverage'));
+  assert.ok(js.includes('all discovered contracts quoted'));
+  assert.ok(js.includes('renderExpiryCoverage(scannerData.expiries)'));
+});
+
 test('AI Scanner displays successful fetch time without claiming provider quote freshness', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
