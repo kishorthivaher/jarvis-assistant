@@ -17,7 +17,7 @@ The API's contract-search endpoint is the authoritative source for complete list
 
 ## Runtime limits and behavior
 - HTTPS only.
-- Serialized read requests with at least 200 ms between requests across all adapter instances in one Python worker. The shared in-process limiter prevents each new HTTP request's client instance from resetting the pacing window. A distributed limiter across multiple Render workers is still pending before relying on the provider's aggregate 5 requests/second limit under multi-worker load.
+- Serialized request-start pacing with at least 200 ms between requests across all adapter instances in one Python worker. The shared in-process limiter prevents each new HTTP request's client instance from resetting the pacing window. The current `render.yaml` runs one Gunicorn worker with four threads, so this limiter is shared across the current web process. If the service is later scaled to multiple worker processes or instances, a distributed request limiter must be added before relying on the provider's aggregate 5 requests/second limit.
 - Search pages contain at most 100 rows and stop at the provider's reported count.
 - A hard page limit prevents runaway pagination.
 - HTTP 429 is surfaced to the caller; no aggressive retry loop is used.
@@ -108,3 +108,10 @@ Input validation rejects non-finite values, invalid OHLC relationships, negative
 - Outputs include net/gross P&L, target/stop/time-exit counts, descriptive target-before-stop sample rate, win rate, profit factor, expectancy and drawdown.
 - `calibrated_probability` is deliberately `null`. A historical sample rate is not a calibrated forward probability; walk-forward validation and a sufficient independent sample are still required.
 - The engine is not connected to live orders and does not generate signals.
+
+
+## Dependency security baseline (reviewed 2026-11-23)
+- Flask is constrained to `>=3.1.3,<4.0` to include the upstream fix for GHSA-68rp-wp8r-4726.
+- Requests is constrained to `>=2.33.0,<3.0`; versions below 2.33.0 include the fix boundary for GHSA-gc5v-m9x4-r6x2 (the affected helper is not used by this adapter, but the project-wide floor is raised).
+- Cryptography is constrained to `>=50.0.2,<51.0`; this avoids known 2026 advisories affecting earlier release lines, including the OpenSSL wheel issue and subsequent X.509 / PKCS#7 issues.
+- These are direct-dependency minimums, not a complete transitive dependency lock or a substitute for a fresh `pip-audit` run in the deployment environment. No CI workflow or production deployment is triggered by this documentation update.
