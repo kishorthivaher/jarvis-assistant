@@ -191,8 +191,8 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('Top 5 · Relative liquidity only'));
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
-  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-brokercountdown1"));
-  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-brokercountdown1"));
+  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1"));
+  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-papersettingsguard1"));
   assert.ok(js.includes('ranking.rankAffordableContracts(affordableRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
   assert.ok(html.includes('provider quote freshness is not supplied'));
