@@ -68,7 +68,7 @@ class FakePaperStore:
             for row in rows[offset:offset + limit]
         ]
 
-    def insert_trade(self, owner_id, *, trade_id, symbol, payload):
+    def insert_trade(self, owner_id, *, trade_id, symbol, payload, lock_token):
         if trade_id in self.trades:
             raise ValueError("duplicate trade id")
         now = int(self.clock())
@@ -78,7 +78,7 @@ class FakePaperStore:
         }
         return True
 
-    def update_trade(self, owner_id, *, trade_id, payload):
+    def update_trade(self, owner_id, *, trade_id, payload, lock_token):
         row = self.trades.get(trade_id)
         if not row or row["owner_id"] != owner_id or row["status"] != "OPEN":
             return False
