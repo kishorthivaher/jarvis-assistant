@@ -453,3 +453,24 @@ test('liquidity ranking rejects invalid LTP, lot size and incomplete or invalid 
     ['VALID']
   );
 });
+
+
+test('AI Scanner diagnoses missing liquidity fields without relaxing ranking eligibility', () => {
+  const { rankAffordableContracts, diagnoseAffordableContracts } = require('../static/js/trading-ranking.js');
+  const make = (symbol, quote) => ({ expiry: '2026-12-03', contract: {
+    trading_symbol: symbol, lot_size: 75, quote_status: 'available', quote
+  }});
+  const candidates = [
+    make('GOOD', { last_price: 100, oi: 1000, volume: 500, top_bid_price: 99, top_ask_price: 101 }),
+    make('NO-BID', { last_price: 100, oi: 1000, volume: 500, top_ask_price: 101 }),
+    make('NO-OI', { last_price: 100, volume: 500, top_bid_price: 99, top_ask_price: 101 }),
+    make('NO-VOLUME', { last_price: 100, oi: 1000, top_bid_price: 99, top_ask_price: 101 })
+  ];
+  const diagnostics = diagnoseAffordableContracts(candidates);
+  assert.equal(diagnostics.total, 4);
+  assert.equal(diagnostics.rankable, 1);
+  assert.equal(diagnostics.invalidBid, 1);
+  assert.equal(diagnostics.invalidOi, 1);
+  assert.equal(diagnostics.invalidVolume, 1);
+  assert.equal(rankAffordableContracts(candidates).length, 1);
+});
