@@ -496,6 +496,12 @@ test('scanner validates IV and Greeks before displaying provider metrics', () =>
   assert.ok(html.includes('<th>IV (%)</th>'));
 });
 
+test('per-expiry quote coverage counts only valid quote payloads', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes(".filter(contract => contract.quote_status === 'available' && isValidQuoteObject(contract.quote))"));
+  assert.ok(js.includes("const malformedAvailable = filteredContracts.filter(contract =>"));
+});
+
 test('options scanner summary reports quote coverage for the active filters', () => {
   const js = read('static/js/trading.js');
   assert.match(js, /quotedContracts \/ matchingContracts/);
