@@ -295,7 +295,7 @@
         : 'Unavailable · side OI incomplete';
     }
   }
-  function renderExpiryCoverage(expiries) {
+  function renderExpiryCoverage(expiries, sideFilter) {
     const coverage = document.getElementById('scannerExpiryCoverage');
     if (!coverage) return;
     coverage.replaceChildren();
@@ -308,33 +308,42 @@
     coverage.appendChild(heading);
     for (const item of expiries) {
       if (!item || typeof item.expiry !== 'string') continue;
-      const total = Number(item.contract_count);
-      const quoted = Number(item.quoted_count);
+      const allContracts = Array.isArray(item.contracts) ? item.contracts : [];
+      const filteredContracts = allContracts.filter(contract =>
+        !sideFilter || contract.option_type === sideFilter
+      );
+      const total = filteredContracts.length;
+      const quotedRows = filteredContracts
+        .filter(contract => contract.quote_status === 'available' && contract.quote)
+        .map(contract => ({ expiry: item.expiry, contract }));
+      const quoted = quotedRows.length;
+      const chainUnavailable = filteredContracts.filter(contract =>
+        contract.quote_status === 'chain_unavailable'
+      ).length;
+      const notReturned = filteredContracts.filter(contract =>
+        contract.quote_status === 'not_returned'
+      ).length;
       const validCounts = Number.isInteger(total) && total >= 0 &&
         Number.isInteger(quoted) && quoted >= 0 && quoted <= total;
       const line = document.createElement('p');
-      if (!validCounts) {
-        line.textContent = item.expiry + ': coverage counts unavailable or inconsistent';
+      if (!validCounts || !Array.isArray(item.contracts)) {
+        line.textContent = item.expiry + ': filtered coverage counts unavailable or inconsistent';
         coverage.appendChild(line);
         continue;
       }
       const pct = total ? (quoted / total * 100).toFixed(1) : '0.0';
-      let status = 'No discovered contracts to assess';
-      if (item.chain_error) status = 'option-chain request unavailable';
-      else if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
+      let status = 'No discovered contracts to assess for this side';
+      if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
+      else if (quoted > 0 && chainUnavailable > 0) status = 'partial quote coverage; some chain requests failed';
       else if (quoted > 0) status = 'partial quote coverage';
-      else if (total > 0) status = 'no quotes returned';
+      else if (chainUnavailable === total && total > 0) status = 'option-chain request unavailable';
+      else if (notReturned > 0) status = 'provider returned no quotes';
+      else if (total > 0) status = 'quote coverage unavailable';
       line.textContent = item.expiry + ': ' + quoted + '/' + total +
-        ' contracts quoted (' + pct + '%) · ' + status;
+        ' ' + (sideFilter || 'CE + PE') + ' contracts quoted (' + pct + '%) · ' + status;
       coverage.appendChild(line);
 
-      // Analytics quality is shown per expiry and follows the active CE/PE
-      // filter. It is informational and does not alter liquidity eligibility.
-      const sideFilter = scannerSide && scannerSide.value;
-      const quotedRows = (Array.isArray(item.contracts) ? item.contracts : [])
-        .filter(contract => (!sideFilter || contract.option_type === sideFilter) &&
-          contract.quote_status === 'available' && contract.quote)
-        .map(contract => ({ expiry: item.expiry, contract }));
+      // Analytics quality is informational and does not alter liquidity eligibility.
       const ranking = window.JarvisTradingRanking;
       const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
         ? ranking.diagnoseAffordableContracts(quotedRows) : null;
@@ -362,7 +371,7 @@
       return;
     }
     renderDerivativesSummary();
-    renderExpiryCoverage(scannerData.expiries);
+    renderExpiryCoverage(scannerData.expiries, scannerSide && scannerSide.value);
     const expiryFilter = scannerExpiry.value;
     const sideFilter = scannerSide.value;
     const affordableRows = [];
