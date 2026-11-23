@@ -22,6 +22,11 @@ import requests
 DEFAULT_BASE_URL = "https://api.indstocks.com"
 _ALLOWED_UNDERLYINGS = {"NIFTY", "BANKNIFTY", "SENSEX"}
 
+# Shared by every client instance in this Python worker. The client factory
+# creates a new adapter per request, so instance-local throttling is ineffective.
+_request_rate_lock = threading.Lock()
+_last_request_at = 0.0
+
 
 class INDstocksAPIError(RuntimeError):
     """Sanitized API failure; never includes request headers or credentials."""
@@ -61,8 +66,6 @@ class INDstocksReadOnlyClient:
         self._session = session or requests.Session()
         self._min_interval = max(0.2, float(min_request_interval))
         self._timeout = timeout
-        self._last_request = 0.0
-        self._rate_lock = threading.Lock()
 
     @staticmethod
     def _validate_underlying(underlying: str) -> str:
@@ -83,12 +86,17 @@ class INDstocksReadOnlyClient:
         return value
 
     def _get(self, path: str, params: Mapping[str, Any] | None = None) -> dict:
-        # Serialize calls and stay below the published 5 data requests/second.
-        with self._rate_lock:
-            delay = self._min_interval - (time.monotonic() - self._last_request)
+        # Serialize calls across adapter instances in this worker. The app
+        # creates a fresh client per HTTP request, so instance-local throttling
+        # would reset and fail to protect the provider's request limit.
+        global _last_request_at
+        with _request_rate_lock:
+            now = time.monotonic()
+            delay = self._min_interval - (now - _last_request_at)
             if delay > 0:
                 time.sleep(delay)
-            self._last_request = time.monotonic()
+                now = time.monotonic()
+            _last_request_at = now
 
         token = self._token_provider() if self._token_provider else self._token
         if not isinstance(token, str) or not token.strip():
