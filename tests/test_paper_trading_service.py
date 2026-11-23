@@ -50,6 +50,12 @@ class FakePaperStore:
         self.renewals.append((owner_id, token, lease_seconds))
         return True
 
+    def renew_owner_lock(self, owner_id, token, *, lease_seconds=30):
+        if getattr(self, "fail_next_renew", False):
+            self.fail_next_renew = False
+            return False
+        return self.locks.get(owner_id) == token
+
     def release_owner_lock(self, owner_id, token):
         if self.locks.get(owner_id) == token:
             del self.locks[owner_id]
@@ -159,6 +165,13 @@ class PaperTradingServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "PAPER_LEDGER_BUSY_TRY_AGAIN"):
             self.service.open_trade(trade_id="paper_trade_0001", **open_args())
         self.assertEqual(self.store.trades, {})
+
+    def test_lost_owner_lock_aborts_mutation_before_persisting_trade(self):
+        self.store.fail_next_renew = True
+        with self.assertRaisesRegex(ValueError, "PAPER_LEDGER_LOCK_LOST"):
+            self.service.open_trade(trade_id="paper_trade_0001", **open_args())
+        self.assertEqual(self.store.trades, {})
+        self.assertEqual(self.store.locks, {})
 
     def test_daily_loss_window_resets_at_ist_midnight(self):
         self.service.open_trade(trade_id="paper_trade_0001", **open_args())
