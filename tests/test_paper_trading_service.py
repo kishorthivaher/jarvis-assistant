@@ -197,6 +197,17 @@ class PaperTradingServiceTests(unittest.TestCase):
         self.assertEqual(self.store.trades["paper_trade_0004"]["status"], "OPEN")
         self.assertEqual(self.store.locks.get("owner-a"), "new-owner-lock")
 
+    def test_snapshot_uses_and_releases_owner_lock(self):
+        snapshot = self.service.snapshot()
+        self.assertEqual(snapshot["mode"], "PAPER")
+        self.assertEqual(self.store.locks, {})
+
+    def test_snapshot_does_not_read_during_another_mutation(self):
+        self.assertTrue(self.store.acquire_owner_lock("owner-a", "active-mutation"))
+        with self.assertRaisesRegex(ValueError, "PAPER_LEDGER_BUSY_TRY_AGAIN"):
+            self.service.snapshot()
+        self.assertEqual(self.store.locks["owner-a"], "active-mutation")
+
     def test_daily_loss_window_resets_at_ist_midnight(self):
         self.service.open_trade(trade_id="paper_trade_0001", **open_args())
         self.service.close_trade(trade_id="paper_trade_0001", exit_price="85")
