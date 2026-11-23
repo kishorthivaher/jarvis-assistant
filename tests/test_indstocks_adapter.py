@@ -245,6 +245,7 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
                 "25000": {
                     "ce": {
                         "last_price": 100, "iv": 12.5,
+                        "oi": 1250, "previous_oi": 1000,
                         "top_bid_price": 99.9, "top_bid_quantity": 25,
                         "top_ask_price": 100.1, "top_ask_quantity": 30,
                         "greeks": {"delta": 0.55, "gamma": 0.001},
@@ -265,12 +266,32 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.assertEqual(rows[0]["quote_status"], "available")
         self.assertEqual(rows[0]["quote"]["delta"], 0.55)
         self.assertEqual(rows[0]["quote"]["iv"], 12.5)
+        self.assertEqual(rows[0]["quote"]["oi_change"], 250)
+        self.assertEqual(rows[0]["quote"]["oi_change_pct"], 25.0)
         self.assertEqual(rows[0]["quote"]["top_bid_price"], 99.9)
         self.assertEqual(rows[0]["quote"]["top_bid_quantity"], 25)
         self.assertEqual(rows[0]["quote"]["top_ask_price"], 100.1)
         self.assertEqual(rows[0]["quote"]["top_ask_quantity"], 30)
         self.assertEqual(rows[2]["quote_status"], "not_returned")
 
+
+    def test_scanner_oi_change_percentage_is_unavailable_when_previous_oi_is_zero(self):
+        self.client.get_index_security_id = Mock(return_value={
+            "underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"
+        })
+        self.client.list_expiries = Mock(return_value=["2026-12-01"])
+        self.client.search_option_contracts = Mock(return_value=[
+            {"security_id": "1", "strike_price": 25000, "option_type": "CE"}
+        ])
+        self.client.get_option_chain = Mock(return_value={
+            "strikes": {"25000": {"ce": {"oi": 100, "previous_oi": 0}}}
+        })
+
+        result = self.client.scan_index_options("NIFTY")
+        quote = result["expiries"][0]["contracts"][0]["quote"]
+
+        self.assertEqual(quote["oi_change"], 100)
+        self.assertIsNone(quote["oi_change_pct"])
 
     def test_scanner_expands_chain_request_to_cover_discovered_strikes(self):
         self.client.get_index_security_id = Mock(return_value={
