@@ -315,17 +315,44 @@
       const line = document.createElement('p');
       if (!validCounts) {
         line.textContent = item.expiry + ': coverage counts unavailable or inconsistent';
-      } else {
-        const pct = total ? (quoted / total * 100).toFixed(1) : '0.0';
-        let status = 'No discovered contracts to assess';
-        if (item.chain_error) status = 'option-chain request unavailable';
-        else if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
-        else if (quoted > 0) status = 'partial quote coverage';
-        else if (total > 0) status = 'no quotes returned';
-        line.textContent = item.expiry + ': ' + quoted + '/' + total +
-          ' contracts quoted (' + pct + '%) · ' + status;
+        coverage.appendChild(line);
+        continue;
       }
+      const pct = total ? (quoted / total * 100).toFixed(1) : '0.0';
+      let status = 'No discovered contracts to assess';
+      if (item.chain_error) status = 'option-chain request unavailable';
+      else if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
+      else if (quoted > 0) status = 'partial quote coverage';
+      else if (total > 0) status = 'no quotes returned';
+      line.textContent = item.expiry + ': ' + quoted + '/' + total +
+        ' contracts quoted (' + pct + '%) · ' + status;
       coverage.appendChild(line);
+
+      // Analytics quality is shown per expiry and follows the active CE/PE
+      // filter. It is informational and does not alter liquidity eligibility.
+      const sideFilter = scannerSide && scannerSide.value;
+      const quotedRows = (Array.isArray(item.contracts) ? item.contracts : [])
+        .filter(contract => (!sideFilter || contract.option_type === sideFilter) &&
+          contract.quote_status === 'available' && contract.quote)
+        .map(contract => ({ expiry: item.expiry, contract }));
+      const ranking = window.JarvisTradingRanking;
+      const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
+        ? ranking.diagnoseAffordableContracts(quotedRows) : null;
+      const analyticsLine = document.createElement('small');
+      if (!diagnostics) {
+        analyticsLine.textContent = '  Analytics quality: unavailable';
+      } else if (!diagnostics.total) {
+        analyticsLine.textContent = '  Analytics quality: no returned quotes for this side/filter';
+      } else {
+        analyticsLine.textContent = '  Analytics quality (' + diagnostics.total + ' quotes): missing/invalid IV ' +
+          diagnostics.missingIv + '/' + diagnostics.invalidIv +
+          ', Delta ' + diagnostics.missingDelta + '/' + diagnostics.invalidDelta +
+          ', Gamma ' + diagnostics.missingGamma + '/' + diagnostics.invalidGamma +
+          ', Theta ' + diagnostics.missingTheta + '/' + diagnostics.invalidTheta +
+          ', Vega ' + diagnostics.missingVega + '/' + diagnostics.invalidVega +
+          '. Informational only; liquidity ranking is unchanged.';
+      }
+      coverage.appendChild(analyticsLine);
     }
   }
 
