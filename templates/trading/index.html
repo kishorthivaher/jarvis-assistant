@@ -129,6 +129,7 @@
           <label>Expiry <select id="scannerExpiry"><option value="">All expiries</option></select></label>
           <label>Option side <select id="scannerSide"><option value="">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></label>
         </div>
+        <div id="scannerExpiryCoverage" class="scanner-summary" role="status" aria-live="polite">Per-expiry quote coverage will appear after loading market data.</div>
         <p id="scannerUpdatedAt" class="section-footnote" role="status" aria-live="polite">Last successful fetch: not yet loaded. Provider quote timestamp is not supplied, so quote freshness cannot be verified.</p>
         <div id="scannerSummary" class="scanner-summary">No live prices or trade recommendations are being fabricated. Connect the broker feed to display verified market data. Ranking uses relative OI, volume and top-of-book spread; provider quote freshness is not supplied, so verify current prices before acting. This is not a buy/sell signal.</div>
         <div class="scanner-table-wrap" role="region" aria-label="Option contracts table. Swipe horizontally to view all columns." tabindex="0">
