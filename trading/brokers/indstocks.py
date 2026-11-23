@@ -598,8 +598,8 @@ class INDstocksReadOnlyClient:
         """
         if isinstance(strike_count, bool) or not isinstance(strike_count, int):
             raise ValueError("strike_count must be an integer.")
-        if not 1 <= strike_count <= 100:
-            raise ValueError("strike_count must be between 1 and 100.")
+        if not 1 <= strike_count <= 1000:
+            raise ValueError("strike_count must be between 1 and 1000.")
         symbol = self._validate_underlying(underlying)
         index = self.get_index_security_id(symbol)
         expiries = self.list_expiries(symbol)
@@ -608,6 +608,18 @@ class INDstocksReadOnlyClient:
             contracts = self.search_option_contracts(
                 symbol, expiry=expiry, page_size=100, max_pages=100
             )
+            # The provider defines strike_count as the number of strikes on EACH
+            # side of ATM. Request at least the number of unique listed strikes so
+            # the returned ladder can cover the discovered universe, not just 100.
+            unique_strikes = set()
+            for contract in contracts:
+                try:
+                    strike_value = float(contract.get("strike_price"))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if math.isfinite(strike_value) and strike_value > 0:
+                    unique_strikes.add(strike_value)
+            requested_strike_count = max(strike_count, len(unique_strikes))
             quotes_by_key = {}
             chain_error = None
             try:
@@ -615,7 +627,7 @@ class INDstocksReadOnlyClient:
                     exchange=index["exchange"],
                     underlying_scrip=index["security_id"],
                     expiry=expiry,
-                    strike_count=strike_count,
+                    strike_count=requested_strike_count,
                 )
                 for strike, legs in chain.get("strikes", {}).items():
                     if not isinstance(legs, dict):
@@ -665,6 +677,7 @@ class INDstocksReadOnlyClient:
                     expiry_quoted_count / expiry_contract_count * 100, 2
                 ) if expiry_contract_count else 0.0,
                 "quote_coverage_basis": "discovered_contracts",
+                "requested_strike_count": requested_strike_count,
                 "chain_error": chain_error,
                 "contracts": rows,
             })
@@ -681,7 +694,9 @@ class INDstocksReadOnlyClient:
                 total_quoted_count / total_contract_count * 100, 2
             ) if total_contract_count else 0.0,
             "quote_coverage_basis": "discovered_contracts",
-            "quote_strike_limit_per_expiry": strike_count,
+            "quote_strike_limit_per_expiry": max(
+                (item["requested_strike_count"] for item in results), default=strike_count
+            ),
             "expiries": results,
             "mode": "read_only",
         }
@@ -700,8 +715,8 @@ class INDstocksReadOnlyClient:
         scrip = str(underlying_scrip).strip()
         if not re.fullmatch(r"\d+", scrip):
             raise ValueError("underlying_scrip must be a numeric index security ID.")
-        if not 1 <= int(strike_count) <= 100:
-            raise ValueError("strike_count must be between 1 and 100.")
+        if isinstance(strike_count, bool) or not isinstance(strike_count, int) or not 1 <= strike_count <= 1000:
+            raise ValueError("strike_count must be an integer between 1 and 1000.")
         payload = self._get(
             "/market/option-chain",
             {
