@@ -132,3 +132,176 @@
 
 .trading-section .table-wrap { width:100%; min-width:0; max-width:100%; overflow-x:auto; }
 .trading-section .table-wrap table { min-width:760px; }
+
+
+/* Friendly navigation and mobile-first section access */
+.trading-quick-nav {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 9px;
+  margin: 0 0 18px;
+  border: 1px solid var(--trade-border);
+  border-radius: 14px;
+  background: color-mix(in srgb,var(--panel) 94%,transparent);
+  backdrop-filter: blur(14px);
+  scrollbar-width: thin;
+}
+.trading-quick-nav a {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  border: 1px solid var(--trade-border);
+  border-radius: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.trading-quick-nav a:hover,
+.trading-quick-nav a:focus-visible {
+  color: var(--text);
+  border-color: var(--accent);
+  outline: none;
+}
+#overview,#scanner,#analysis,#intelligence,#backtest,#paper,#settings,#markets {
+  scroll-margin-top: 84px;
+}
+@media (max-width:760px) {
+  .trading-quick-nav { top: 4px; margin: 0 -2px 14px; padding: 7px; }
+  .trading-quick-nav a { padding: 9px 11px; font-size: 11px; }
+}
+
+
+/* Professional, friendly interaction polish */
+.trading-shell {
+  min-height: 100vh;
+}
+.trading-section,
+.capital-card,
+.trading-stat,
+.broker-status-panel {
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.trading-section:hover,
+.capital-card:hover {
+  border-color: color-mix(in srgb,var(--accent) 34%,var(--trade-border));
+}
+.trading-section h2,
+.capital-intro h2 {
+  line-height: 1.3;
+  letter-spacing: -.015em;
+}
+.trading-main button,
+.trading-main select,
+.trading-main input,
+.trading-main a {
+  -webkit-tap-highlight-color: transparent;
+}
+.trading-main button,
+.trading-main select,
+.trading-main input {
+  font: inherit;
+}
+.trading-main button:focus-visible,
+.trading-main select:focus-visible,
+.trading-main input:focus-visible,
+.trading-main a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.trading-main button:not(:disabled) {
+  transition: filter .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.trading-main button:not(:disabled):hover {
+  filter: brightness(1.06);
+}
+.trading-main button:not(:disabled):active {
+  transform: translateY(1px);
+}
+.trading-main button:disabled {
+  cursor: not-allowed;
+  opacity: .58;
+}
+.trading-stat-grid .trading-stat strong,
+.capital-results strong,
+.indicator-metric strong {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.scanner-controls select,
+.scanner-filters select,
+.capital-controls input,
+.capital-controls select,
+.indicator-controls input {
+  min-height: 42px;
+}
+.scanner-controls button,
+.broker-status-heading button {
+  min-height: 42px;
+}
+.scanner-table tbody tr:focus-within {
+  background: color-mix(in srgb,var(--accent) 8%,var(--panel));
+}
+.trading-quick-nav a[aria-current="page"],
+.trading-quick-nav a.active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb,var(--accent) 10%,var(--panel));
+}
+#scannerStatus,
+.scanner-summary,
+.section-footnote,
+.trading-section p {
+  line-height: 1.6;
+}
+.empty-scan p {
+  line-height: 1.65;
+}
+@media (max-width:760px) {
+  .trading-section,
+  .capital-card {
+    border-radius: 15px;
+    padding: 16px;
+  }
+  .trading-stat {
+    min-width: 0;
+    padding: 13px;
+  }
+  .trading-stat strong {
+    font-size: clamp(16px,5vw,20px);
+  }
+  .scanner-controls,
+  .scanner-filters {
+    align-items: stretch;
+  }
+  .scanner-controls label,
+  .scanner-filters label {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .scanner-controls select,
+  .scanner-filters select,
+  .scanner-controls button {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .trading-main button,
+  .trading-main a {
+    touch-action: manipulation;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trading-section,
+  .capital-card,
+  .trading-stat,
+  .broker-status-panel,
+  .trading-main button {
+    transition: none !important;
+  }
+}

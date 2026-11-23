@@ -598,8 +598,8 @@ class INDstocksReadOnlyClient:
         """
         if isinstance(strike_count, bool) or not isinstance(strike_count, int):
             raise ValueError("strike_count must be an integer.")
-        if not 1 <= strike_count <= 100:
-            raise ValueError("strike_count must be between 1 and 100.")
+        if not 1 <= strike_count <= 1000:
+            raise ValueError("strike_count must be between 1 and 1000.")
         symbol = self._validate_underlying(underlying)
         index = self.get_index_security_id(symbol)
         expiries = self.list_expiries(symbol)
@@ -608,6 +608,25 @@ class INDstocksReadOnlyClient:
             contracts = self.search_option_contracts(
                 symbol, expiry=expiry, page_size=100, max_pages=100
             )
+            # The provider defines strike_count as the number of strikes on EACH
+            # side of ATM. Request at least the number of unique listed strikes so
+            # the returned ladder can cover the discovered universe, not just 100.
+            unique_strikes = set()
+            for contract in contracts:
+                try:
+                    strike_value = float(contract.get("strike_price"))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if math.isfinite(strike_value) and strike_value > 0:
+                    unique_strikes.add(strike_value)
+            discovered_strike_count = len(unique_strikes)
+            # Keep requests within the adapter's validated upper bound. If the
+            # discovered universe is larger, report truncation instead of
+            # allowing get_option_chain validation to abort the entire scan.
+            requested_strike_count = min(
+                max(strike_count, discovered_strike_count), 1000
+            )
+            strike_request_truncated = discovered_strike_count > requested_strike_count
             quotes_by_key = {}
             chain_error = None
             try:
@@ -615,7 +634,7 @@ class INDstocksReadOnlyClient:
                     exchange=index["exchange"],
                     underlying_scrip=index["security_id"],
                     expiry=expiry,
-                    strike_count=strike_count,
+                    strike_count=requested_strike_count,
                 )
                 for strike, legs in chain.get("strikes", {}).items():
                     if not isinstance(legs, dict):
@@ -632,7 +651,27 @@ class INDstocksReadOnlyClient:
                             # liquidity ranking; do not synthesize missing prices or timestamps.
                             greeks = normalized_quote.pop("greeks", {})
                             if isinstance(greeks, dict):
-                                normalized_quote.update(greeks)
+                                # The provider documents exactly four Greek fields.
+                                # Do not let unexpected nested keys overwrite top-level
+                                # market fields such as OI, IV, LTP or bid/ask.
+                                for greek_name in ("delta", "gamma", "theta", "vega"):
+                                    if greek_name in greeks:
+                                        normalized_quote[greek_name] = greeks[greek_name]
+                            # INDstocks supplies current and previous OI, but no
+                            # precomputed OI-change field. Derive it without
+                            # replacing or mutating the provider's raw values.
+                            try:
+                                current_oi = float(normalized_quote.get("oi"))
+                                previous_oi = float(normalized_quote.get("previous_oi"))
+                                if math.isfinite(current_oi) and math.isfinite(previous_oi):
+                                    normalized_quote["oi_change"] = current_oi - previous_oi
+                                    normalized_quote["oi_change_pct"] = (
+                                        (current_oi - previous_oi) / previous_oi * 100
+                                        if previous_oi > 0 else None
+                                    )
+                            except (TypeError, ValueError, OverflowError):
+                                normalized_quote["oi_change"] = None
+                                normalized_quote["oi_change_pct"] = None
                             quotes_by_key[(strike_key, side)] = normalized_quote
             except INDstocksAPIError as exc:
                 chain_error = str(exc)
@@ -665,6 +704,9 @@ class INDstocksReadOnlyClient:
                     expiry_quoted_count / expiry_contract_count * 100, 2
                 ) if expiry_contract_count else 0.0,
                 "quote_coverage_basis": "discovered_contracts",
+                "requested_strike_count": requested_strike_count,
+                "discovered_strike_count": discovered_strike_count,
+                "strike_request_truncated": strike_request_truncated,
                 "chain_error": chain_error,
                 "contracts": rows,
             })
@@ -681,6 +723,12 @@ class INDstocksReadOnlyClient:
                 total_quoted_count / total_contract_count * 100, 2
             ) if total_contract_count else 0.0,
             "quote_coverage_basis": "discovered_contracts",
+            "quote_strike_limit_per_expiry": max(
+                (item["requested_strike_count"] for item in results), default=strike_count
+            ),
+            "strike_request_truncated_expiry_count": sum(
+                1 for item in results if item["strike_request_truncated"]
+            ),
             "expiries": results,
             "mode": "read_only",
         }
@@ -699,8 +747,8 @@ class INDstocksReadOnlyClient:
         scrip = str(underlying_scrip).strip()
         if not re.fullmatch(r"\d+", scrip):
             raise ValueError("underlying_scrip must be a numeric index security ID.")
-        if not 1 <= int(strike_count) <= 100:
-            raise ValueError("strike_count must be between 1 and 100.")
+        if isinstance(strike_count, bool) or not isinstance(strike_count, int) or not 1 <= strike_count <= 1000:
+            raise ValueError("strike_count must be an integer between 1 and 1000.")
         payload = self._get(
             "/market/option-chain",
             {

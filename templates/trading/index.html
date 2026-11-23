@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261123-papersettingsguard1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261123-friendlyui1">
 </head>
 <body class="trading-body">
   <div class="trading-shell">
@@ -35,8 +35,8 @@
       <header class="trading-header">
         <div>
           <div class="eyebrow">PERSONAL MARKET INTELLIGENCE</div>
-          <h1>AI Trading Terminal</h1>
-          <p>Stocks and index options analysis for your private JARVIS workspace.</p>
+          <h1>AI Trading</h1>
+          <p>Your market tools, analysis and paper trades — organized in one place.</p>
         </div>
         <div class="mode-stack">
           <span class="mode-pill">PAPER MODE</span>
@@ -44,7 +44,11 @@
         </div>
       </header>
 
-      <section class="capital-card">
+      <nav class="trading-quick-nav" aria-label="AI Trading sections">
+        <a href="#overview">Overview</a><a href="#scanner">AI Scanner</a><a href="#analysis">Analysis</a><a href="#backtest">Backtest</a><a href="#paper">Paper Trading</a><a href="#settings">Risk Settings</a>
+      </nav>
+
+      <section class="capital-card" id="settings">
         <div class="capital-intro">
           <div class="eyebrow">CAPITAL & RISK FILTER</div>
           <h2>Set your trading budget</h2>
@@ -85,30 +89,31 @@
         <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
       </section>
 
-      <section class="trading-stat-grid">
+      <section class="trading-stat-grid" id="overview">
         <article class="trading-stat"><small>MARKETS IN SCOPE</small><strong>03</strong><span>NIFTY · BANK NIFTY · SENSEX</span></article>
         <article class="trading-stat"><small>OPTIONS SIDES</small><strong>CE + PE</strong><span>All listed strikes and expiries</span></article>
-        <article class="trading-stat"><small>DATA CONNECTION</small><strong class="status-pending">Not connected</strong><span>Broker API setup pending</span></article>
+        <article class="trading-stat"><small>DATA CONNECTION</small><strong id="brokerConnectionSummary" class="status-pending">Checking…</strong><span id="brokerConnectionDetail">Checking secure broker status</span></article>
         <article class="trading-stat"><small>EXECUTION</small><strong>Paper only</strong><span>Live trading locked</span></article>
       </section>
 
-      <section class="trading-section">
+      <section class="trading-section" id="markets">
         <div class="trading-section-head">
-          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Index options watchlist</h2></div>
+          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Choose a market</h2><p class="section-footnote">Pick NIFTY, BANK NIFTY or SENSEX in the AI Scanner to request its options data.</p></div>
           <span class="neutral-chip">Waiting for live data</span>
         </div>
         <div class="market-grid">
-          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
-          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
-          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Available in AI Scanner</span></article>
+          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
+          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
         </div>
       </section>
 
-      <section class="trading-section">
+      <section class="trading-section" id="scanner">
         <div class="trading-section-head">
           <div><div class="eyebrow">LIQUIDITY SHORTLIST</div><h2>Top 5 option contracts</h2></div>
           <span class="neutral-chip">Top 5 · Relative liquidity only</span>
         </div>
+        <p class="section-footnote">Choose an index, then load its options chain. CE = Call option · PE = Put option. The shortlist ranks liquidity; it is not a buy/sell signal.</p>
         <div class="scanner-controls">
           <label>Index
             <select id="scannerUnderlying">
@@ -124,16 +129,18 @@
           <label>Expiry <select id="scannerExpiry"><option value="">All expiries</option></select></label>
           <label>Option side <select id="scannerSide"><option value="">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></label>
         </div>
+        <div id="scannerExpiryCoverage" class="scanner-summary" role="status" aria-live="polite">Per-expiry quote coverage will appear after loading market data.</div>
+        <p id="scannerUpdatedAt" class="section-footnote" role="status" aria-live="polite">Last successful fetch: not yet loaded. Provider quote timestamp is not supplied, so quote freshness cannot be verified.</p>
         <div id="scannerSummary" class="scanner-summary">No live prices or trade recommendations are being fabricated. Connect the broker feed to display verified market data. Ranking uses relative OI, volume and top-of-book spread; provider quote freshness is not supplied, so verify current prices before acting. This is not a buy/sell signal.</div>
-        <div class="scanner-table-wrap">
-          <table class="scanner-table">
-            <thead><tr><th>Expiry</th><th>Strike</th><th>Side</th><th>Symbol</th><th>Lot</th><th>LTP</th><th>OI</th><th>Volume</th><th>Liquidity score</th><th>Spread %</th><th>IV</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Quote status</th><th>Capital filter</th></tr></thead>
+        <div class="scanner-table-wrap" role="region" aria-label="Option contracts table. Swipe horizontally to view all columns." tabindex="0">
+          <table class="scanner-table" aria-label="Option contract liquidity and quote details">
+            <thead><tr><th>Expiry</th><th>Strike</th><th>Side</th><th>Symbol</th><th>Lot</th><th>LTP</th><th>OI</th><th>Volume</th><th>Liquidity score</th><th>Spread %</th><th>IV (%)</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Quote status</th><th>Capital filter</th></tr></thead>
             <tbody id="scannerRows"><tr><td colspan="17">Data not connected</td></tr></tbody>
           </table>
         </div>
       </section>
 
-      <section class="trading-grid-two">
+      <section class="trading-grid-two" id="analysis">
         <article class="trading-section">
           <div class="eyebrow">TECHNICAL ANALYSIS</div>
           <h2>Indicator engine</h2>
@@ -157,20 +164,23 @@
         </article>
         <article class="trading-section">
           <div class="eyebrow">OPTIONS INTELLIGENCE</div>
-          <h2>Derivatives analysis</h2>
+          <h2>Understand market activity</h2>
+          <p class="section-footnote">OI = Open Interest (contracts still open). PCR compares PE open interest with CE open interest. These values describe activity, not guaranteed direction.</p>
           <div class="analysis-list">
             <div><span>Aggregate CE open interest</span><b id="derivCallOi">Unavailable</b></div>
             <div><span>Aggregate PE open interest</span><b id="derivPutOi">Unavailable</b></div>
             <div><span>Put-Call Ratio (OI)</span><b id="derivPcr">Unavailable</b></div>
             <div><span>Aggregate OI change</span><b id="derivOiChange">Unavailable</b></div>
+            <div><span>CE OI change</span><b id="derivCallOiChange">Unavailable</b></div>
+            <div><span>PE OI change</span><b id="derivPutOiChange">Unavailable</b></div>
             <div><span>Implied Volatility & Greeks</span><b>Shown per contract above</b></div>
             <div><span>Bid / Ask spread & liquidity</span><b>Shown per contract above</b></div>
           </div>
-          <p class="section-footnote">OI and PCR are calculated from quoted strikes returned by the provider for the selected expiry; this may be a partial strike ladder, not the entire listed universe. OI change is shown only when previous OI exists for every quoted contract.</p>
+          <p class="section-footnote">IV is shown as a percentage. Delta, Gamma, Theta and Vega are read from the provider's nested Greeks object. OI and PCR use quoted strikes returned for the selected expiry, which may be a partial ladder. OI change is shown only when previous OI exists for every quoted contract.</p>
         </article>
       </section>
 
-      <section class="trading-grid-two">
+      <section class="trading-grid-two" id="intelligence">
         <article class="trading-section probability-card">
           <div class="eyebrow">CALIBRATED AI ESTIMATE</div>
           <h2>Target-before-stop probability</h2>
@@ -203,7 +213,7 @@
         </article>
       </section>
 
-      <section class="trading-section historical-research">
+      <section class="trading-section historical-research" id="backtest">
         <div class="eyebrow">HISTORICAL RESEARCH · READ ONLY</div>
         <h2>Walk-forward option backtest</h2>
         <p>Choose one expired CE/PE contract. Evaluation uses its actual historical premium candles, not index candles. No orders are placed.</p>
@@ -234,7 +244,7 @@
         <div id="researchResults" class="scanner-summary">No backtest result yet. Probability remains unavailable until separate calibration validation.</div>
       </section>
 
-      <section class="trading-section paper-ledger-section">
+      <section class="trading-section paper-ledger-section" id="paper">
         <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
         <h2>Paper Trading Ledger</h2>
         <p>Record a simulated long CE/PE position using your own entry, stop, target, lot size and cost estimates. JARVIS checks your saved capital and rupee risk limits before saving it.</p>
@@ -281,7 +291,7 @@
       <footer class="trading-footer"><a href="/">← Return to JARVIS</a><span>JARVIS AI TRADING · PRIVATE OWNER WORKSPACE</span></footer>
     </main>
   </div>
-  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261123-papersettingsguard1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261123-friendlyui1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261123-friendlyui1" defer></script>
 </body>
 </html>

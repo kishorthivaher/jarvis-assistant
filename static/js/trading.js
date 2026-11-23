@@ -76,6 +76,17 @@
         alertPanel.hidden = alerts.length === 0 && payload.alerts_available !== false;
       }
       if (brokerConfigured) brokerConfigured.textContent = payload.configured ? 'Configured' : 'Not configured';
+      const connectionSummary = document.getElementById('brokerConnectionSummary');
+      const connectionDetail = document.getElementById('brokerConnectionDetail');
+      if (connectionSummary) {
+        connectionSummary.textContent = payload.configured ? 'Configured' : 'Needs setup';
+        connectionSummary.classList.toggle('status-pending', !payload.configured);
+      }
+      if (connectionDetail) {
+        connectionDetail.textContent = payload.configured
+          ? 'Read-only credentials detected · market request not yet verified'
+          : 'Secure broker setup is incomplete';
+      }
       if (brokerTokenState) brokerTokenState.textContent = String(payload.token_state || 'unknown').replaceAll('_', ' ');
       if (brokerTokenExpiry) {
         brokerTokenExpiry.textContent = payload.token_expires_at
@@ -184,18 +195,51 @@
     return Number.isFinite(number) ? number.toLocaleString('en-IN', { maximumFractionDigits: digits }) : '—';
   }
 
+  function displayMarketMetric(value, digits, minimum, maximum) {
+    if (value === null || value === undefined || typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '') ||
+        !['number', 'string'].includes(typeof value)) return '—';
+    const number = Number(value);
+    if (!Number.isFinite(number) ||
+        (minimum !== null && number < minimum) ||
+        (maximum !== null && number > maximum)) return 'Invalid';
+    return number.toLocaleString('en-IN', { maximumFractionDigits: digits });
+  }
+
+  function isValidQuoteObject(quote) {
+    if (!quote || typeof quote !== 'object' || Array.isArray(quote)) return false;
+    const knownQuoteFields = [
+      'last_price', 'oi', 'previous_oi', 'oi_change', 'oi_change_pct',
+      'volume', 'iv', 'delta', 'gamma', 'theta', 'vega',
+      'top_bid_price', 'top_bid_quantity', 'top_ask_price', 'top_ask_quantity'
+    ];
+    return knownQuoteFields.some(field => Object.prototype.hasOwnProperty.call(quote, field));
+  }
+
+  function safeFiniteNumber(value) {
+    if (value === null || value === undefined || typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '') ||
+        !['number', 'string'].includes(typeof value)) return NaN;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+
   function affordabilityLabel(contract) {
-    const capitalValue = Number(capital && capital.value);
-    const reserveValue = Number(reserve && reserve.value);
+    const quote = contract && contract.quote;
+    const capitalValue = safeFiniteNumber(capital && capital.value);
+    const reserveValue = safeFiniteNumber(reserve && reserve.value);
     const chargesText = estimatedCharges && estimatedCharges.value;
     const slippageText = estimatedSlippageBps && estimatedSlippageBps.value;
-    const premium = Number(contract.quote && contract.quote.last_price);
-    const lotSize = Number(contract.lot_size);
-    if (!Number.isFinite(capitalValue) || capitalValue <= 0 ||
-        !reserve || reserve.value === '' || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > capitalValue ||
-        !chargesText || !slippageText ||
-        !Number.isFinite(Number(chargesText)) || Number(chargesText) < 0 ||
-        !Number.isFinite(Number(slippageText)) || Number(slippageText) < 0 ||
+    const chargesValue = safeFiniteNumber(chargesText);
+    const slippageValue = safeFiniteNumber(slippageText);
+    const premium = safeFiniteNumber(quote && quote.last_price);
+    const lotSize = safeFiniteNumber(contract && contract.lot_size);
+    if (!contract || typeof contract !== 'object' ||
+        !isValidQuoteObject(quote) ||
+        !Number.isFinite(capitalValue) || capitalValue <= 0 ||
+        !reserve || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > capitalValue ||
+        !Number.isFinite(chargesValue) || chargesValue < 0 ||
+        !Number.isFinite(slippageValue) || slippageValue < 0 ||
         !Number.isFinite(premium) || premium <= 0 ||
         !Number.isInteger(lotSize) || lotSize <= 0 ||
         contract.quote_status !== 'available') {
@@ -203,8 +247,8 @@
     }
     const deployable = capitalValue - reserveValue;
     const premiumNotional = premium * lotSize;
-    const slippageCost = premiumNotional * (Number(slippageText) / 10000) * 2;
-    const totalEstimatedCost = premiumNotional + Number(chargesText) + slippageCost;
+    const slippageCost = premiumNotional * (slippageValue / 10000) * 2;
+    const totalEstimatedCost = premiumNotional + chargesValue + slippageCost;
     if (!Number.isFinite(totalEstimatedCost)) return 'Not verified';
     return totalEstimatedCost <= deployable
       ? 'Affordable · ₹' + displayValue(totalEstimatedCost)
@@ -216,7 +260,9 @@
       call: document.getElementById('derivCallOi'),
       put: document.getElementById('derivPutOi'),
       pcr: document.getElementById('derivPcr'),
-      change: document.getElementById('derivOiChange')
+      change: document.getElementById('derivOiChange'),
+      callChange: document.getElementById('derivCallOiChange'),
+      putChange: document.getElementById('derivPutOiChange')
     };
     if (!scannerData) {
       for (const field of Object.values(fields)) if (field) field.textContent = 'Unavailable';
@@ -225,26 +271,35 @@
     const selectedExpiry = scannerExpiry && scannerExpiry.value;
     const expiryRows = (scannerData.expiries || []).filter(item => !selectedExpiry || item.expiry === selectedExpiry);
     const quoted = expiryRows.flatMap(item => (item.contracts || [])
-      .filter(contract => contract.quote_status === 'available' && contract.quote));
+      .filter(contract => contract.quote_status === 'available' && isValidQuoteObject(contract.quote)));
+    const sides = {
+      CE: { current: 0, previous: 0, count: 0, currentComplete: quoted.length > 0, previousComplete: quoted.length > 0 },
+      PE: { current: 0, previous: 0, count: 0, currentComplete: quoted.length > 0, previousComplete: quoted.length > 0 }
+    };
     let callOi = 0, putOi = 0, previousOi = 0;
     let currentComplete = quoted.length > 0;
     let previousComplete = quoted.length > 0;
     let callCount = 0, putCount = 0;
     for (const contract of quoted) {
       const quote = contract.quote;
+      const side = sides[contract.option_type];
       const oi = Number(quote.oi);
       if (!Number.isFinite(oi) || oi < 0) {
         currentComplete = false;
+        if (side) side.currentComplete = false;
       } else {
         if (contract.option_type === 'CE') { callOi += oi; callCount += 1; }
         if (contract.option_type === 'PE') { putOi += oi; putCount += 1; }
+        if (side) { side.current += oi; side.count += 1; }
       }
       const prior = Number(quote.previous_oi);
       if (quote.previous_oi === null || quote.previous_oi === undefined ||
           quote.previous_oi === '' || !Number.isFinite(prior) || prior < 0) {
         previousComplete = false;
+        if (side) side.previousComplete = false;
       } else {
         previousOi += prior;
+        if (side) side.previous += prior;
       }
     }
     if (fields.call) fields.call.textContent = callCount ? displayValue(callOi, 0) : 'Unavailable';
@@ -254,6 +309,88 @@
     if (fields.change) fields.change.textContent = currentComplete && previousComplete && previousOi > 0
       ? displayValue(((callOi + putOi - previousOi) / previousOi) * 100, 2) + '%'
       : 'Unavailable · current or previous OI incomplete';
+    for (const [sideName, field] of [['CE', fields.callChange], ['PE', fields.putChange]]) {
+      const side = sides[sideName];
+      if (!field) continue;
+      field.textContent = side.count > 0 && side.currentComplete && side.previousComplete && side.previous > 0
+        ? displayValue(((side.current - side.previous) / side.previous) * 100, 2) + '%'
+        : 'Unavailable · side OI incomplete';
+    }
+  }
+  function renderExpiryCoverage(expiries, sideFilter) {
+    const coverage = document.getElementById('scannerExpiryCoverage');
+    if (!coverage) return;
+    coverage.replaceChildren();
+    if (!Array.isArray(expiries) || !expiries.length) {
+      coverage.textContent = 'No expiry coverage details were returned by the market-data service.';
+      return;
+    }
+    const heading = document.createElement('strong');
+    heading.textContent = 'Per-expiry quote coverage';
+    coverage.appendChild(heading);
+    for (const item of expiries) {
+      if (!item || typeof item.expiry !== 'string') continue;
+      const allContracts = Array.isArray(item.contracts) ? item.contracts : [];
+      const filteredContracts = allContracts.filter(contract =>
+        contract && typeof contract === 'object' &&
+        (!sideFilter || contract.option_type === sideFilter)
+      );
+      const total = filteredContracts.length;
+      const quotedRows = filteredContracts
+        .filter(contract => contract.quote_status === 'available' && isValidQuoteObject(contract.quote))
+        .map(contract => ({ expiry: item.expiry, contract }));
+      const quoted = quotedRows.length;
+      const chainUnavailable = filteredContracts.filter(contract =>
+        contract.quote_status === 'chain_unavailable'
+      ).length;
+      const notReturned = filteredContracts.filter(contract =>
+        contract.quote_status === 'not_returned'
+      ).length;
+      const malformedAvailable = filteredContracts.filter(contract =>
+        contract.quote_status === 'available' && !isValidQuoteObject(contract.quote)
+      ).length;
+      const validCounts = Number.isInteger(total) && total >= 0 &&
+        Number.isInteger(quoted) && quoted >= 0 && quoted <= total;
+      const line = document.createElement('p');
+      if (!validCounts || !Array.isArray(item.contracts)) {
+        line.textContent = item.expiry + ': filtered coverage counts unavailable or inconsistent';
+        coverage.appendChild(line);
+        continue;
+      }
+      const pct = total ? (quoted / total * 100).toFixed(1) : '0.0';
+      let status = 'No discovered contracts to assess for this side';
+      if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
+      else if (quoted > 0 && malformedAvailable > 0) status = 'partial coverage; some quote payloads malformed';
+      else if (quoted > 0 && chainUnavailable > 0) status = 'partial quote coverage; some chain requests failed';
+      else if (quoted > 0) status = 'partial quote coverage';
+      else if (malformedAvailable > 0) status = 'provider returned malformed quote data';
+      else if (chainUnavailable === total && total > 0) status = 'option-chain request unavailable';
+      else if (notReturned > 0) status = 'provider returned no quotes';
+      else if (total > 0) status = 'quote coverage unavailable';
+      line.textContent = item.expiry + ': ' + quoted + '/' + total +
+        ' ' + (sideFilter || 'CE + PE') + ' contracts quoted (' + pct + '%) · ' + status;
+      coverage.appendChild(line);
+
+      // Analytics quality is informational and does not alter liquidity eligibility.
+      const ranking = window.JarvisTradingRanking;
+      const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
+        ? ranking.diagnoseAffordableContracts(quotedRows) : null;
+      const analyticsLine = document.createElement('small');
+      if (!diagnostics) {
+        analyticsLine.textContent = '  Analytics quality: unavailable';
+      } else if (!diagnostics.total) {
+        analyticsLine.textContent = '  Analytics quality: no returned quotes for this side/filter';
+      } else {
+        analyticsLine.textContent = '  Analytics quality (' + diagnostics.total + ' quotes): missing/invalid IV ' +
+          diagnostics.missingIv + '/' + diagnostics.invalidIv +
+          ', Delta ' + diagnostics.missingDelta + '/' + diagnostics.invalidDelta +
+          ', Gamma ' + diagnostics.missingGamma + '/' + diagnostics.invalidGamma +
+          ', Theta ' + diagnostics.missingTheta + '/' + diagnostics.invalidTheta +
+          ', Vega ' + diagnostics.missingVega + '/' + diagnostics.invalidVega +
+          '. Informational only; liquidity ranking is unchanged.';
+      }
+      coverage.appendChild(analyticsLine);
+    }
   }
 
   function renderScannerRows() {
@@ -262,40 +399,107 @@
       return;
     }
     renderDerivativesSummary();
+    renderExpiryCoverage(scannerData.expiries, scannerSide && scannerSide.value);
     const expiryFilter = scannerExpiry.value;
     const sideFilter = scannerSide.value;
     const affordableRows = [];
+    const quotedRows = [];
     let matchingContracts = 0;
     let quotedContracts = 0;
+    let chainUnavailableContracts = 0;
+    let quoteNotReturnedContracts = 0;
+    let malformedAvailableQuotes = 0;
+    let overBudgetContracts = 0;
+    let notVerifiedContracts = 0;
     for (const expiry of scannerData.expiries || []) {
       if (expiryFilter && expiry.expiry !== expiryFilter) continue;
       for (const contract of expiry.contracts || []) {
         if (sideFilter && contract.option_type !== sideFilter) continue;
         matchingContracts += 1;
-        if (contract.quote_status === 'available' && contract.quote) quotedContracts += 1;
-        if (!affordabilityLabel(contract).startsWith('Affordable')) continue;
-        affordableRows.push({ expiry: expiry.expiry, contract });
+        const entry = { expiry: expiry.expiry, contract };
+        if (contract.quote_status === 'available' && isValidQuoteObject(contract.quote)) {
+          quotedContracts += 1;
+          quotedRows.push(entry);
+        } else if (contract.quote_status === 'chain_unavailable') {
+          chainUnavailableContracts += 1;
+        } else if (contract.quote_status === 'not_returned') {
+          quoteNotReturnedContracts += 1;
+        } else if (contract.quote_status === 'available' && !isValidQuoteObject(contract.quote)) {
+          malformedAvailableQuotes += 1;
+        }
+        const affordability = affordabilityLabel(contract);
+        if (affordability.startsWith('Affordable')) {
+          affordableRows.push(entry);
+        } else if (affordability.startsWith('Over budget')) {
+          overBudgetContracts += 1;
+        } else {
+          notVerifiedContracts += 1;
+        }
       }
     }
     const ranking = window.JarvisTradingRanking;
     const rankedRows = ranking ? ranking.rankAffordableContracts(affordableRows) : [];
+    // Diagnose every returned quote, not only affordable contracts. This keeps
+    // market-data quality visible even when the user's budget admits zero lots.
+    const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
+      ? ranking.diagnoseAffordableContracts(quotedRows) : null;
     const rows = rankedRows.slice(0, 5);
     scannerRows.replaceChildren();
     if (scannerSummary) {
       const quoteCoverage = matchingContracts
         ? (quotedContracts / matchingContracts * 100).toFixed(1) + '%'
         : '0.0%';
-      scannerSummary.textContent = 'Quotes available for ' + quotedContracts + '/' + matchingContracts +
-        ' matching contracts (' + quoteCoverage + '). Top ' + rows.length +
-        ' relative-liquidity candidates from ' + rankedRows.length + ' rankable / ' +
-        affordableRows.length + ' affordable contracts. Score = 40% OI percentile + 40% volume percentile + 20% tighter-spread percentile within the current filters. ' +
-        'Not a directional signal, profitability prediction or calibrated probability. Capital-fit estimate only; broker funds and strategy risk are not verified.';
+      scannerSummary.textContent = 'Live quotes: ' + quotedContracts + '/' + matchingContracts +
+        ' matching contracts (' + quoteCoverage + '). Option-chain request: up to ' +
+        displayValue(scannerData.quote_strike_limit_per_expiry, 0) + ' strikes on each side of ATM (auto-expanded using discovered strikes, capped at 1,000 per expiry); ' +
+        displayValue(scannerData.strike_request_truncated_expiry_count, 0) + ' expiry request(s) reached the 1,000-strikes-per-side cap (up to 2,001 strikes per expiry). Coverage is measured against discovered contracts. Affordable complete lots: ' + affordableRows.length +
+        '; over your deployable budget: ' + overBudgetContracts +
+        '; not verified: ' + notVerifiedContracts +
+        '; chain request unavailable: ' + chainUnavailableContracts +
+        '; quote not returned: ' + quoteNotReturnedContracts +
+        '; inconsistent available quote: ' + malformedAvailableQuotes + '. Top ' + rows.length +
+        ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
+        'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). ' +
+        (diagnostics ? 'Quote-data checks across all returned quotes: missing/invalid OI ' + diagnostics.invalidOi +
+          ', volume ' + diagnostics.invalidVolume + ', bid ' + diagnostics.invalidBid +
+          ', ask ' + diagnostics.invalidAsk + ', invalid LTP ' + diagnostics.invalidLtp +
+          ', invalid lot size ' + diagnostics.invalidLotSize + ', crossed books ' + diagnostics.crossedBook +
+          '. Analytics data (missing/invalid): IV ' + diagnostics.missingIv + '/' + diagnostics.invalidIv +
+          ', Delta ' + diagnostics.missingDelta + '/' + diagnostics.invalidDelta +
+          ', Gamma ' + diagnostics.missingGamma + '/' + diagnostics.invalidGamma +
+          ', Theta ' + diagnostics.missingTheta + '/' + diagnostics.invalidTheta +
+          ', Vega ' + diagnostics.missingVega + '/' + diagnostics.invalidVega +
+          '. These analytics checks do not independently exclude otherwise valid liquidity quotes. ' +
+          'Liquidity-eligible quotes: ' + diagnostics.rankable + '/' + diagnostics.total +
+          '; affordable and rankable: ' + rankedRows.length + '. ' : '') +
+        'This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
     }
     if (!rows.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 17;
-      td.textContent = 'No rankable affordable contracts. A verified quote, positive OI and volume, valid bid/ask spread, valid lot size, and explicit cost/slippage estimates are required.';
+      if (!matchingContracts) {
+        td.textContent = 'No contracts match these expiry and option-side filters. Choose another expiry or select CE + PE to broaden the results.';
+      } else if (!quotedContracts && chainUnavailableContracts === matchingContracts) {
+        td.textContent = 'The option-chain request was unavailable for all matching contracts. Check broker/API connectivity and retry; no live quotes were verified.';
+      } else if (!quotedContracts && chainUnavailableContracts > 0) {
+        td.textContent = 'No live quotes were verified. The option-chain request failed for ' + chainUnavailableContracts +
+          ' contracts and the provider returned no quote for ' + quoteNotReturnedContracts +
+          ' others. Check the broker/API status and retry later.';
+      } else if (!quotedContracts && quoteNotReturnedContracts > 0) {
+        td.textContent = 'The option-chain request completed, but the provider returned no quotes for ' +
+          quoteNotReturnedContracts + ' discovered contracts. This may be partial strike coverage; refresh or select another expiry.';
+      } else if (!quotedContracts) {
+        td.textContent = 'No valid quote payloads were available. ' + malformedAvailableQuotes +
+          ' contracts were marked available without quote details. Refresh market data and check the API response.';
+      } else if (!affordableRows.length && overBudgetContracts > 0 && notVerifiedContracts === 0) {
+        td.textContent = 'Quotes were received, but no complete lot fits your available capital after reserve, estimated charges and slippage. Review your capital and cost settings; do not increase risk just to create a result.';
+      } else if (!affordableRows.length) {
+        td.textContent = 'Quotes were received, but affordability could not be verified for ' + notVerifiedContracts +
+          ' contracts. Check that capital, reserve, estimated charges, slippage, lot size and LTP are complete and valid; no trade is being recommended.';
+      } else {
+        td.textContent = 'Some lots fit your estimated budget, but none has all the liquidity data needed for ranking. Positive open interest, traded volume and a valid bid/ask spread are required. Try refreshing market data later.';
+      }
       tr.appendChild(td);
       scannerRows.appendChild(tr);
       return;
@@ -315,11 +519,11 @@
         displayValue(quote.volume, 0),
         displayValue(item.liquidity_score, 1) + '/100',
         displayValue(item.spread_pct, 4) + '%',
-        displayValue(quote.iv),
-        displayValue(quote.delta, 4),
-        displayValue(quote.gamma, 6),
-        displayValue(quote.theta, 4),
-        displayValue(quote.vega, 4),
+        displayMarketMetric(quote.iv, 2, 0, null),
+        displayMarketMetric(quote.delta, 4, -1, 1),
+        displayMarketMetric(quote.gamma, 6, 0, null),
+        displayMarketMetric(quote.theta, 4, null, null),
+        displayMarketMetric(quote.vega, 4, 0, null),
         contract.quote_status || 'not_returned',
         affordabilityLabel(contract)
       ];
@@ -335,28 +539,43 @@
   }
 
   async function loadScanner() {
-    if (!scannerButton || !scannerUnderlying) return;
+    if (!scannerButton || !scannerUnderlying || !scannerExpiry || !scannerRows) return;
     scannerButton.disabled = true;
     scannerStatus.textContent = 'Connecting securely…';
     scannerSummary.textContent = 'Requesting index IDs, expiries, contracts and available live quotes.';
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 90000);
     try {
       const symbol = scannerUnderlying.value;
       const response = await fetch('/api/trading/indstocks/scan/' + encodeURIComponent(symbol), {
         method: 'GET',
         credentials: 'same-origin',
-        headers: { 'Accept': 'application/json' }
+        headers: { 'Accept': 'application/json' },
+        signal: controller.signal
       });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.error || 'Market data is not available.');
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (_parseError) {
+        throw new Error('Market data service returned an unreadable response. Please retry.');
+      }
+      if (!response.ok || !payload || !payload.success) {
+        throw new Error(payload && payload.error
+          ? payload.error
+          : 'Market data is temporarily unavailable. Please retry.');
+      }
+      if (!payload.scanner || !Array.isArray(payload.scanner.expiries)) {
+        throw new Error('Market data response is incomplete. Please retry.');
       }
       scannerData = payload.scanner;
+      renderExpiryCoverage(scannerData.expiries);
       scannerExpiry.replaceChildren();
       const allOption = document.createElement('option');
       allOption.value = '';
       allOption.textContent = 'All expiries';
       scannerExpiry.appendChild(allOption);
-      for (const item of scannerData.expiries || []) {
+      for (const item of scannerData.expiries) {
+        if (!item || typeof item.expiry !== 'string') continue;
         const option = document.createElement('option');
         option.value = item.expiry;
         option.textContent = item.expiry;
@@ -366,6 +585,14 @@
         scannerData.contract_count + ' listed CE/PE contracts · ' +
         scannerData.quoted_count + ' with quote data · ' +
         scannerData.expiry_count + ' expiries loaded. Only verified affordable complete lots will be shown.';
+      const updatedAt = document.getElementById('scannerUpdatedAt');
+      if (updatedAt) {
+        const fetchedAt = new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium'
+        }).format(new Date());
+        updatedAt.textContent = 'Last successful fetch: ' + fetchedAt +
+          ' IST. Provider quote timestamp is not supplied; freshness cannot be independently verified.';
+      }
       scannerStatus.textContent = 'Read-only market data loaded';
       renderScannerRows();
     } catch (error) {
@@ -374,13 +601,16 @@
       scannerRows.replaceChildren();
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 16;
-      td.textContent = error instanceof Error ? error.message : 'Market data connection failed.';
+      td.colSpan = 17;
+      td.textContent = error && error.name === 'AbortError'
+        ? 'Market data request timed out after 90 seconds. Check the connection and retry.'
+        : (error instanceof Error ? error.message : 'Market data connection failed. Please retry.');
       tr.appendChild(td);
       scannerRows.appendChild(tr);
       scannerSummary.textContent = 'No live data loaded. No recommendations or prices are being fabricated.';
-      scannerStatus.textContent = 'Connection unavailable';
+      scannerStatus.textContent = 'Connection unavailable · Retry available';
     } finally {
+      window.clearTimeout(timeoutId);
       scannerButton.disabled = false;
     }
   }
@@ -898,13 +1128,34 @@
       if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be loaded.');
       const settings = payload.settings;
       if (settings) {
-        capital.value = settings.starting_capital;
-        reserve.value = settings.reserve_amount;
-        maxTradeLossInput.value = settings.max_trade_loss_amount;
-        dailyLossLimitInput.value = settings.daily_loss_limit_amount;
+        const savedAmounts = [
+          settings.starting_capital,
+          settings.reserve_amount,
+          settings.max_trade_loss_amount,
+          settings.daily_loss_limit_amount
+        ].map(value => {
+          if (value === null || value === undefined || value === '' || typeof value === 'boolean') return NaN;
+          return Number(value);
+        });
+        const [savedCapital, savedReserve, savedTradeLoss, savedDailyLoss] = savedAmounts;
+        const savedSettingsValid = savedAmounts.every(Number.isFinite) &&
+          savedCapital > 0 &&
+          savedReserve >= 0 && savedReserve <= savedCapital &&
+          savedTradeLoss > 0 && savedDailyLoss > 0;
+        if (!savedSettingsValid) {
+          paperSettingsReady = false;
+          if (paperOpenButton) paperOpenButton.disabled = true;
+          paperSettingsStatus.textContent =
+            'Saved risk settings are invalid or incomplete. Correct all four amounts and save again before paper trading.';
+          return false;
+        }
+        capital.value = String(savedCapital);
+        reserve.value = String(savedReserve);
+        maxTradeLossInput.value = String(savedTradeLoss);
+        dailyLossLimitInput.value = String(savedDailyLoss);
         updateCapital();
         renderScannerRows();
-        paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded.';
+        paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded and verified.';
         paperSettingsReady = true;
         if (paperOpenButton) paperOpenButton.disabled = false;
         return true;
@@ -925,8 +1176,24 @@
       max_trade_loss_amount: maxTradeLossInput.value,
       daily_loss_limit_amount: dailyLossLimitInput.value
     };
-    if (Object.values(values).some(value => value === '' || !Number.isFinite(Number(value)))) {
-      paperSettingsStatus.textContent = 'Enter valid amounts in all four fields before saving.';
+    const amounts = Object.values(values).map(value =>
+      value === '' || typeof value !== 'string' ? NaN : Number(value)
+    );
+    const [startingCapital, reserveValue, maxTradeLoss, dailyLossLimit] = amounts;
+    if (amounts.some(value => !Number.isFinite(value))) {
+      paperSettingsStatus.textContent = 'Enter valid numeric amounts in all four fields before saving.';
+      return;
+    }
+    if (startingCapital <= 0) {
+      paperSettingsStatus.textContent = 'Starting capital must be greater than ₹0.';
+      return;
+    }
+    if (reserveValue < 0 || reserveValue > startingCapital) {
+      paperSettingsStatus.textContent = 'Reserve must be between ₹0 and your starting capital.';
+      return;
+    }
+    if (maxTradeLoss <= 0 || dailyLossLimit <= 0) {
+      paperSettingsStatus.textContent = 'Maximum trade loss and daily loss limit must both be greater than ₹0.';
       return;
     }
     savePaperSettingsButton.disabled = true;
