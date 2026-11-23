@@ -385,7 +385,7 @@
       scannerRows.replaceChildren();
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 16;
+      td.colSpan = 17;
       td.textContent = error instanceof Error ? error.message : 'Market data connection failed.';
       tr.appendChild(td);
       scannerRows.appendChild(tr);
