@@ -310,6 +310,7 @@
     const expiryFilter = scannerExpiry.value;
     const sideFilter = scannerSide.value;
     const affordableRows = [];
+    const quotedRows = [];
     let matchingContracts = 0;
     let quotedContracts = 0;
     let overBudgetContracts = 0;
@@ -319,10 +320,14 @@
       for (const contract of expiry.contracts || []) {
         if (sideFilter && contract.option_type !== sideFilter) continue;
         matchingContracts += 1;
-        if (contract.quote_status === 'available' && contract.quote) quotedContracts += 1;
+        const entry = { expiry: expiry.expiry, contract };
+        if (contract.quote_status === 'available' && contract.quote) {
+          quotedContracts += 1;
+          quotedRows.push(entry);
+        }
         const affordability = affordabilityLabel(contract);
         if (affordability.startsWith('Affordable')) {
-          affordableRows.push({ expiry: expiry.expiry, contract });
+          affordableRows.push(entry);
         } else if (affordability.startsWith('Over budget')) {
           overBudgetContracts += 1;
         } else {
@@ -332,8 +337,10 @@
     }
     const ranking = window.JarvisTradingRanking;
     const rankedRows = ranking ? ranking.rankAffordableContracts(affordableRows) : [];
+    // Diagnose every returned quote, not only affordable contracts. This keeps
+    // market-data quality visible even when the user's budget admits zero lots.
     const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
-      ? ranking.diagnoseAffordableContracts(affordableRows) : null;
+      ? ranking.diagnoseAffordableContracts(quotedRows) : null;
     const rows = rankedRows.slice(0, 5);
     scannerRows.replaceChildren();
     if (scannerSummary) {
@@ -347,11 +354,12 @@
         '; not verified: ' + notVerifiedContracts + '. Top ' + rows.length +
         ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
         'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). ' +
-        (diagnostics ? 'Liquidity checks among affordable lots: missing/invalid OI ' + diagnostics.invalidOi +
+        (diagnostics ? 'Quote-data checks across all returned quotes: missing/invalid OI ' + diagnostics.invalidOi +
           ', volume ' + diagnostics.invalidVolume + ', bid ' + diagnostics.invalidBid +
           ', ask ' + diagnostics.invalidAsk + ', invalid LTP ' + diagnostics.invalidLtp +
           ', invalid lot size ' + diagnostics.invalidLotSize + ', crossed books ' + diagnostics.crossedBook +
-          '. Rankable: ' + diagnostics.rankable + '/' + diagnostics.total + '. ' : '') +
+          '. Liquidity-eligible quotes: ' + diagnostics.rankable + '/' + diagnostics.total +
+          '; affordable and rankable: ' + rankedRows.length + '. ' : '') +
         'This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
     }
     if (!rows.length) {
