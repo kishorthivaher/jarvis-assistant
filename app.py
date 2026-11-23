@@ -127,12 +127,21 @@ def apply_security_headers(response):
             "Strict-Transport-Security", "max-age=31536000"
         )
 
-    if request.endpoint in {
-        "index", "login_page", "auth_status", "auth_login",
-        "auth_logout", "auth_forgot", "auth_verify_otp",
-        "auth_reset_pin", "usage", "history", "chat",
-    }:
-        response.headers["Cache-Control"] = "no-store"
+    if (
+        request.endpoint in {
+            "index", "login_page", "auth_status", "auth_login",
+            "auth_logout", "auth_forgot", "auth_verify_otp",
+            "auth_reset_pin", "usage", "history", "chat",
+        }
+        or request.path == "/trading"
+        or request.path.startswith("/api/trading/")
+    ):
+        # Trading pages and API responses may contain owner-specific positions,
+        # account configuration, broker status, or market data. Never let a
+        # browser or intermediary reuse them from an HTTP cache.
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
 
     return response
 
