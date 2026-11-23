@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from flask import (
     Flask, render_template, request, jsonify,
     session, redirect, url_for, render_template_string, send_from_directory,
-    send_file
+    send_file, make_response
 )
 
 from security.auth import JarvisAuth
@@ -45,6 +45,22 @@ from tools.chat_actions import (
     process_explicit_web_search,
 )
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
+from trading.indicators import calculate_indicators, IndicatorInputError
+from trading.backtesting.walk_forward import (
+    evaluate_long_momentum_walk_forward,
+    WalkForwardInputError,
+)
+from trading.brokers.indstocks import (
+    INDstocksAPIError,
+    INDstocksReadOnlyClient,
+)
+from trading.brokers.indstocks_token_manager import (
+    INDstocksTokenManager,
+    TokenManagerError,
+    TokenRefreshInProgress,
+)
+from trading.paper.store import PaperTradingStore
+from trading.paper.service import PaperTradingService
 from release.versioning import version_code
 
 
@@ -638,6 +654,41 @@ def init_db():
         )
     """)
 
+    # Shared INDstocks token cache and distributed refresh lease. The token
+    # itself is encrypted by trading.brokers.indstocks_token_manager.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_broker_tokens (
+            broker TEXT PRIMARY KEY,
+            token_ciphertext TEXT NOT NULL,
+            token_nonce TEXT NOT NULL,
+            generated_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_broker_token_locks (
+            broker TEXT PRIMARY KEY,
+            lock_token TEXT NOT NULL,
+            lease_until INTEGER NOT NULL,
+            last_attempt_at INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
+    # Persistent owner-visible broker alerts. Store only safe, non-secret
+    # summaries; one active alert per key prevents repeated refresh failures
+    # from filling the database.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_trading_alerts (
+            alert_key TEXT PRIMARY KEY,
+            severity TEXT NOT NULL,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            resolved_at INTEGER
+        )
+    """)
+
     # Persist the owner conversation key so SECRET_KEY rotation does not
     # split the shared chat history across devices.
     owner_conversation_id = _get_or_create_shared_conversation_id(conn)
@@ -816,6 +867,8 @@ def init_db():
     except Exception as error:
         if "duplicate column" not in str(error).lower():
             raise
+
+    PaperTradingStore(conn).initialize()
 
     print("JARVIS database initialized.")
 
@@ -4367,6 +4420,860 @@ def android_app_update_info():
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.route("/trading")
+@login_required
+def trading_dashboard():
+    """Render the private AI Trading workspace; live execution stays disabled."""
+    get_session_id()
+    csrf_token = session.get("paper_trading_csrf_token")
+    if not isinstance(csrf_token, str) or len(csrf_token) < 32:
+        csrf_token = secrets.token_urlsafe(32)
+        session["paper_trading_csrf_token"] = csrf_token
+    response = make_response(render_template(
+        "trading/index.html", paper_csrf_token=csrf_token
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _paper_store_for_owner():
+    """Scope paper settings and trades to the authenticated shared owner identity."""
+    owner_id = session.get("jarvis_session_id")
+    if not isinstance(owner_id, str) or not owner_id:
+        owner_id = get_session_id()
+    return PaperTradingStore(get_db()), owner_id
+
+
+def _paper_request_is_same_origin():
+    """Require a same-origin browser request for paper-trading mutations."""
+    origin = request.headers.get("Origin", "")
+    if not origin:
+        return False
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+
+    # Render terminates TLS before forwarding traffic to Flask, so the
+    # internal WSGI request scheme may be HTTP while the browser uses HTTPS.
+    expected_scheme = "https" if env_flag("RENDER", default=False) else request.scheme
+    return (
+        parsed.scheme == expected_scheme
+        and parsed.netloc.lower() == request.host.lower()
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.path in {"", "/"}
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+def _paper_request_has_valid_csrf_token():
+    """Validate the session-bound synchronizer token on paper mutations."""
+    expected = session.get("paper_trading_csrf_token")
+    supplied = request.headers.get("X-Jarvis-CSRF-Token", "")
+    return (
+        isinstance(expected, str)
+        and len(expected) >= 32
+        and isinstance(supplied, str)
+        and secrets.compare_digest(expected, supplied)
+    )
+
+
+def _paper_mutation_is_authorized():
+    return (
+        _paper_request_is_same_origin()
+        and _paper_request_has_valid_csrf_token()
+    )
+
+
+def _paper_service_for_owner():
+    store, owner_id = _paper_store_for_owner()
+    return PaperTradingService(store, owner_id)
+
+
+@app.route("/api/trading/paper/settings", methods=["GET", "PUT"])
+@login_required
+def trading_paper_settings():
+    store, owner_id = _paper_store_for_owner()
+    try:
+        if request.method == "GET":
+            return jsonify({"success": True, "settings": store.get_settings(owner_id)})
+        if not _paper_mutation_is_authorized():
+            return jsonify({"success": False, "error": "Same-origin request required."}), 403
+        lock_token = secrets.token_urlsafe(24)
+        if not store.acquire_owner_lock(owner_id, lock_token, lease_seconds=30):
+            return jsonify({
+                "success": False,
+                "error": "Paper trading is busy. Please retry shortly.",
+            }), 409
+        try:
+            offset = 0
+            has_open_positions = False
+            while True:
+                open_page = store.list_trades(
+                    owner_id, status="OPEN", limit=500, offset=offset
+                )
+                if open_page:
+                    has_open_positions = True
+                    break
+                if len(open_page) < 500:
+                    break
+                offset += len(open_page)
+            if has_open_positions:
+                return jsonify({
+                    "success": False,
+                    "error": "Close all open paper positions before changing capital or risk limits.",
+                }), 409
+            data = request_json_object()
+            settings = store.save_settings(
+                owner_id,
+                starting_capital=data.get("starting_capital"),
+                reserve_amount=data.get("reserve_amount"),
+                max_trade_loss_amount=data.get("max_trade_loss_amount"),
+                daily_loss_limit_amount=data.get("daily_loss_limit_amount"),
+            )
+        finally:
+            store.release_owner_lock(owner_id, lock_token)
+        log_audit("paper_trading_settings_update", status="success")
+        return jsonify({"success": True, "settings": settings})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Paper trading settings error:", type(exc).__name__)
+        log_audit("paper_trading_settings_update", status="failed")
+        return jsonify({"success": False, "error": "Paper trading settings are unavailable."}), 503
+
+
+@app.route("/api/trading/paper/trades", methods=["GET"])
+@login_required
+def trading_paper_trades():
+    store, owner_id = _paper_store_for_owner()
+    status = request.args.get("status")
+    try:
+        trades = store.list_trades(owner_id, status=status, limit=200)
+        return jsonify({
+            "success": True,
+            "mode": "PAPER",
+            "live_orders_enabled": False,
+            "trades": trades,
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Paper trading history error:", type(exc).__name__)
+        return jsonify({"success": False, "error": "Paper trading history is unavailable."}), 503
+
+
+@app.route("/api/trading/paper/snapshot", methods=["GET"])
+@login_required
+def trading_paper_snapshot():
+    try:
+        return jsonify(_paper_service_for_owner().snapshot())
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Paper trading snapshot error:", type(exc).__name__)
+        return jsonify({"success": False, "error": "Paper trading ledger is unavailable."}), 503
+
+
+@app.route("/api/trading/paper/trades", methods=["POST"])
+@login_required
+def trading_paper_open_trade():
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    data = request_json_object()
+    required = (
+        "symbol", "side", "entry_price", "stop_price", "target_price",
+        "lot_size", "lots", "entry_charges", "exit_charges_estimate",
+        "slippage_per_unit",
+    )
+    missing = [key for key in required if key not in data or data[key] in (None, "")]
+    if missing:
+        return jsonify({
+            "success": False,
+            "error": "Required paper trade fields are missing.",
+            "missing_fields": missing,
+        }), 400
+    if isinstance(data.get("lot_size"), bool) or not isinstance(data.get("lot_size"), int):
+        return jsonify({"success": False, "error": "lot_size must be an integer."}), 400
+    if isinstance(data.get("lots"), bool) or not isinstance(data.get("lots"), int):
+        return jsonify({"success": False, "error": "lots must be an integer."}), 400
+    try:
+        trade_id = "paper_" + secrets.token_urlsafe(18)
+        open_args = {key: data[key] for key in required}
+        result = _paper_service_for_owner().open_trade(
+            trade_id=trade_id, **open_args
+        )
+        log_audit(
+            "paper_trade_open",
+            target=trade_id,
+            status="success",
+            details={"symbol": str(data["symbol"])[:120], "side": data["side"]},
+        )
+        return jsonify({"success": True, "trade_id": trade_id, **result}), 201
+    except ValueError as exc:
+        log_audit("paper_trade_open", status="blocked", details={"reason": str(exc)[:160]})
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Paper trade open error:", type(exc).__name__)
+        log_audit("paper_trade_open", status="failed")
+        return jsonify({"success": False, "error": "Paper trade could not be saved."}), 503
+
+
+@app.route("/api/trading/paper/trades/<trade_id>/close", methods=["POST"])
+@login_required
+def trading_paper_close_trade(trade_id):
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    data = request_json_object()
+    if "exit_price" not in data or data["exit_price"] in (None, ""):
+        return jsonify({"success": False, "error": "exit_price is required."}), 400
+    try:
+        result = _paper_service_for_owner().close_trade(
+            trade_id=trade_id,
+            exit_price=data["exit_price"],
+            exit_charges=data.get("exit_charges"),
+        )
+        log_audit("paper_trade_close", target=trade_id, status="success")
+        return jsonify({"success": True, **result})
+    except ValueError as exc:
+        log_audit("paper_trade_close", target=trade_id, status="blocked")
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Paper trade close error:", type(exc).__name__)
+        log_audit("paper_trade_close", target=trade_id, status="failed")
+        return jsonify({"success": False, "error": "Paper trade could not be closed."}), 503
+
+
+
+
+def _indstocks_managed_credentials_present():
+    return any(os.environ.get(name, "").strip() for name in (
+        "INDSTOCKS_TOKEN_ENCRYPTION_KEY",
+        "INDSTOCKS_CLIENT_ID",
+        "INDSTOCKS_MPIN",
+        "INDSTOCKS_TOTP_SECRET",
+    ))
+
+
+def _indstocks_managed_credentials_configured():
+    return all(os.environ.get(name, "").strip() for name in (
+        "INDSTOCKS_TOKEN_ENCRYPTION_KEY",
+        "INDSTOCKS_CLIENT_ID",
+        "INDSTOCKS_MPIN",
+        "INDSTOCKS_TOTP_SECRET",
+    ))
+
+
+def _indstocks_configured():
+    managed_names = (
+        "INDSTOCKS_TOKEN_ENCRYPTION_KEY", "INDSTOCKS_CLIENT_ID",
+        "INDSTOCKS_MPIN", "INDSTOCKS_TOTP_SECRET",
+    )
+    managed_values = [os.environ.get(name, "").strip() for name in managed_names]
+    if any(managed_values):
+        return all(managed_values)
+    return bool(os.environ.get("INDSTOCKS_ACCESS_TOKEN", "").strip())
+
+
+def _record_indstocks_owner_alert(alert_key, severity, title, message):
+    """Persist a sanitized owner alert without breaking broker/API flows."""
+    try:
+        now = int(datetime.now().timestamp())
+        get_db().execute(
+            """
+            INSERT INTO jarvis_trading_alerts (
+                alert_key, severity, title, message, created_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(alert_key) DO UPDATE SET
+                severity = excluded.severity,
+                title = excluded.title,
+                message = excluded.message,
+                created_at = excluded.created_at,
+                resolved_at = NULL
+            """,
+            [alert_key, severity, title, message, now],
+        )
+    except Exception as exc:
+        # Notification persistence must never expose internals or block trading reads.
+        print("JARVIS trading alert persistence error:", type(exc).__name__)
+
+
+def _resolve_indstocks_owner_alert(alert_key):
+    try:
+        get_db().execute(
+            "UPDATE jarvis_trading_alerts SET resolved_at = ? WHERE alert_key = ? AND resolved_at IS NULL",
+            [int(datetime.now().timestamp()), alert_key],
+        )
+    except Exception as exc:
+        print("JARVIS trading alert resolution error:", type(exc).__name__)
+
+
+def _get_indstocks_access_token():
+    """Resolve a shared encrypted token, retaining legacy static-token fallback."""
+    try:
+        if _indstocks_managed_credentials_configured():
+            token = INDstocksTokenManager(get_db()).get_access_token()
+            _resolve_indstocks_owner_alert("indstocks_token_attention")
+            _resolve_indstocks_owner_alert("indstocks_token_invalidation_attention")
+            return token
+        if any(os.environ.get(name, "").strip() for name in (
+            "INDSTOCKS_TOKEN_ENCRYPTION_KEY", "INDSTOCKS_CLIENT_ID",
+            "INDSTOCKS_MPIN", "INDSTOCKS_TOTP_SECRET",
+        )):
+            raise TokenManagerError(
+                "INDstocks managed token configuration is incomplete."
+            )
+        legacy = os.environ.get("INDSTOCKS_ACCESS_TOKEN", "").strip()
+        if legacy:
+            return legacy
+        raise TokenManagerError("INDstocks credentials are not configured.")
+    except TokenRefreshInProgress as exc:
+        raise INDstocksAPIError(
+            "INDstocks token refresh is in progress or provider cooldown is active.", 503
+        ) from exc
+    except TokenManagerError as exc:
+        _record_indstocks_owner_alert(
+            "indstocks_token_attention", "warning", "Broker token needs attention",
+            "Automatic token renewal could not complete. Check the broker authentication settings and provider status."
+        )
+        # TokenManagerError messages are intended to be sanitized internally,
+        # but keep the HTTP boundary safe even if a future provider adapter
+        # accidentally raises one containing credential or provider details.
+        raise INDstocksAPIError(
+            "INDstocks token service could not complete authentication.", 503
+        ) from exc
+    except Exception as exc:
+        # Database/provider internals may contain sensitive operational details.
+        _record_indstocks_owner_alert(
+            "indstocks_token_attention", "warning", "Broker token service unavailable",
+            "JARVIS could not verify or renew the broker token. Check service health before retrying."
+        )
+        raise INDstocksAPIError(
+            "INDstocks token service is temporarily unavailable.", 503
+        ) from exc
+
+
+def _invalidate_indstocks_access_token(rejected_token):
+    """Invalidate only the managed cached token that the provider rejected."""
+    if not _indstocks_managed_credentials_configured():
+        return False
+    try:
+        return INDstocksTokenManager(get_db()).invalidate_access_token(rejected_token)
+    except Exception as exc:
+        # The broker adapter preserves the original sanitized 401/403 response.
+        # Persist a separate owner-visible warning without logging token data.
+        _record_indstocks_owner_alert(
+            "indstocks_token_invalidation_attention",
+            "warning",
+            "Broker token cache needs attention",
+            "JARVIS could not safely clear a broker-rejected cached token. Check database availability before retrying broker data requests."
+        )
+        print("JARVIS INDstocks token invalidation error:", type(exc).__name__)
+        raise
+
+
+def _indstocks_client():
+    return INDstocksReadOnlyClient(
+        token_provider=_get_indstocks_access_token,
+        token_invalidator=_invalidate_indstocks_access_token,
+    )
+
+
+@app.route("/api/trading/indstocks/status", methods=["GET"])
+@login_required
+def trading_indstocks_status():
+    """Expose broker configuration state only; never reveal credentials."""
+    configured = _indstocks_configured()
+    managed = _indstocks_managed_credentials_configured()
+    payload = {
+        "success": True,
+        "broker": "INDstocks",
+        "configured": configured,
+        "token_state": (
+            "configuration_incomplete"
+            if _indstocks_managed_credentials_present() and not managed
+            else "not_configured" if not configured
+            else "managed_pending" if managed
+            else "static_token_configured"
+        ),
+        "token_expires_at": None,
+        "token_expires_in_seconds": None,
+        "status_available": True,
+        "mode": "read_only",
+        "live_orders_enabled": False,
+        "connection_tested": False,
+    }
+    try:
+        alert_rows = get_db().execute(
+            """
+            SELECT severity, title, message, created_at
+            FROM jarvis_trading_alerts
+            WHERE resolved_at IS NULL
+            ORDER BY created_at DESC
+            LIMIT 5
+            """
+        ).fetchall()
+        payload["owner_alerts"] = [
+            {
+                "severity": row["severity"],
+                "title": row["title"],
+                "message": row["message"],
+                "created_at": int(row["created_at"]),
+            }
+            for row in (alert_rows or [])
+        ]
+        payload["alerts_available"] = True
+    except Exception:
+        payload["owner_alerts"] = []
+        payload["alerts_available"] = False
+    if managed:
+        try:
+            row = get_db().execute(
+                "SELECT expires_at FROM jarvis_broker_tokens WHERE broker = ?",
+                ["indstocks"],
+            ).fetchone()
+            if row:
+                raw_expires_at = row["expires_at"]
+                if isinstance(raw_expires_at, bool) or not isinstance(raw_expires_at, int):
+                    raise ValueError("Invalid broker token expiry metadata.")
+                expires_at = raw_expires_at
+                remaining = expires_at - int(datetime.now().timestamp())
+                payload["token_expires_at"] = expires_at
+                payload["token_expires_in_seconds"] = max(0, remaining)
+                payload["token_state"] = "active" if remaining > 0 else "expired"
+        except Exception:
+            # Keep status useful without exposing database details or token data.
+            payload["status_available"] = False
+            payload["token_state"] = "status_unavailable"
+    return jsonify(payload)
+
+
+@app.route("/api/trading/indstocks/test-connection", methods=["GET"])
+@login_required
+def trading_indstocks_test_connection():
+    """Verify broker connectivity without returning any profile/account data."""
+    if _indstocks_managed_credentials_present() and not _indstocks_managed_credentials_configured():
+        return jsonify({
+            "success": False, "connection_status": "configuration_incomplete",
+            "error": "Broker authentication settings are incomplete.",
+        }), 503
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False, "connection_status": "not_configured",
+            "error": "Broker credentials are not configured.",
+        }), 503
+    try:
+        _indstocks_client().test_connection()
+        _resolve_indstocks_owner_alert("indstocks_token_attention")
+        return jsonify({
+            "success": True, "connection_tested": True,
+            "connection_status": "connected", "mode": "read_only",
+            "live_orders_enabled": False,
+        })
+    except INDstocksAPIError as exc:
+        _record_indstocks_owner_alert(
+            "indstocks_token_attention", "warning", "Broker connection test failed",
+            "JARVIS could not verify the broker connection. Check token status and provider availability."
+        )
+        if exc.status_code in (401, 403):
+            message, status = "Broker authentication was rejected.", 503
+        elif exc.status_code == 429:
+            message, status = "Broker rate limit reached. Try again shortly.", 429
+        else:
+            message, status = "Broker connection could not be verified.", 502
+        return jsonify({
+            "success": False, "connection_tested": True,
+            "connection_status": "failed", "error": message,
+            "live_orders_enabled": False,
+        }), status
+
+
+@app.route("/api/trading/indstocks/indicators/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_indicators(underlying):
+    """Fetch historical index candles and calculate technical indicators."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        interval = request.args.get("interval", default="5minute", type=str)
+        start_time = request.args.get("start_time", type=int)
+        end_time = request.args.get("end_time", type=int)
+        client = _indstocks_client()
+        index = client.get_index_security_id(underlying)
+        scrip_code = f'{index["exchange"]}_{index["security_id"]}'
+        historical = client.get_historical_candles(
+            interval=interval,
+            scrip_codes=[scrip_code],
+            start_time=start_time,
+            end_time=end_time,
+        )
+        candles = historical["candles"].get(scrip_code, [])
+        if not candles:
+            return jsonify({
+                "success": True,
+                "underlying": index["underlying"],
+                "interval": interval,
+                "candle_count": 0,
+                "indicators": None,
+                "message": "No historical candles were returned for this window.",
+                "mode": "read_only",
+            })
+        indicator_input = candles[-2000:]
+        indicators = calculate_indicators(indicator_input)
+        return jsonify({
+            "success": True,
+            "underlying": index["underlying"],
+            "exchange": index["exchange"],
+            "interval": interval,
+            "candle_count": len(candles),
+            "indicator_candle_count": len(indicator_input),
+            "candles": candles,
+            "indicators": indicators,
+            "mode": "read_only",
+        })
+    except (ValueError, IndicatorInputError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/expired-expiries/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_expired_expiries(underlying):
+    """List historical option expiries within a maximum one-year window."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        expiry_from = request.args.get("expiry_from", type=str)
+        expiry_to = request.args.get("expiry_to", type=str)
+        expiries = _indstocks_client().list_expired_expiries(
+            underlying, expiry_from=expiry_from, expiry_to=expiry_to
+        )
+        return jsonify({
+            "success": True, "underlying": underlying.upper(),
+            "expiry_from": expiry_from, "expiry_to": expiry_to,
+            "expiries": expiries, "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/expired-contracts/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_expired_contracts(underlying, expiry):
+    """Return the full historical CE/PE chain for one verified expired expiry."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        contracts = _indstocks_client().get_expired_option_contracts(underlying, expiry)
+        return jsonify({
+            "success": True, "underlying": underlying.upper(),
+            "expiry": expiry, "contract_count": len(contracts),
+            "contracts": contracts, "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/expired-candles/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_expired_candles(underlying, expiry):
+    """Fetch historical OHLCV for selected verified contracts in an expired chain."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        client = _indstocks_client()
+        contracts = client.get_expired_option_contracts(underlying, expiry)
+        allowed_symbols = {row["trading_symbol"] for row in contracts}
+        raw_symbols = request.args.get("trading_symbols", "")
+        symbols = [item.strip().upper() for item in raw_symbols.split(",") if item.strip()]
+        if not symbols or len(symbols) > 50:
+            raise ValueError("Select between one and fifty contracts.")
+        if len(set(symbols)) != len(symbols) or any(item not in allowed_symbols for item in symbols):
+            raise ValueError("Every selected symbol must belong to this expired expiry.")
+        interval = request.args.get("interval", default="5minute", type=str)
+        start_time = request.args.get("start_time", type=int)
+        end_time = request.args.get("end_time", type=int)
+        segment = "BFO" if str(underlying).strip().upper() == "SENSEX" else "NFO"
+        history = client.get_expired_contract_candles(
+            interval=interval,
+            trading_symbols=symbols,
+            start_time=start_time,
+            end_time=end_time,
+            segment=segment,
+        )
+        return jsonify({
+            "success": True, "underlying": underlying.upper(),
+            "expiry": expiry, "contract_count": len(symbols),
+            "history": history, "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/walk-forward/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_walk_forward(underlying, expiry):
+    """Run a read-only walk-forward evaluation on one verified expired option premium."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        round_trip_cost = request.args.get("round_trip_cost", type=float)
+        slippage_bps = request.args.get("slippage_bps", type=float)
+        if (round_trip_cost is None or not math.isfinite(round_trip_cost)
+                or round_trip_cost < 0):
+            raise ValueError("Provide a finite non-negative round_trip_cost estimate.")
+        if (slippage_bps is None or not math.isfinite(slippage_bps)
+                or slippage_bps < 0 or slippage_bps >= 10000):
+            raise ValueError("Provide a finite non-negative slippage_bps estimate below 10,000.")
+
+        client = _indstocks_client()
+        contracts = client.get_expired_option_contracts(underlying, expiry)
+        symbol = request.args.get("trading_symbol", "").strip().upper()
+        allowed = {row["trading_symbol"] for row in contracts}
+        if not symbol or symbol not in allowed:
+            raise ValueError("Select one CE or PE contract from this verified expired expiry.")
+
+        interval = request.args.get("interval", default="5minute", type=str)
+        start_time = request.args.get("start_time", type=int)
+        end_time = request.args.get("end_time", type=int)
+        history = client.get_expired_contract_candles(
+            interval=interval,
+            trading_symbols=[symbol],
+            start_time=start_time,
+            end_time=end_time,
+            segment="BFO" if str(underlying).strip().upper() == "SENSEX" else "NFO",
+        )
+        candles = history.get("candles", {}).get(symbol, [])
+        result = evaluate_long_momentum_walk_forward(
+            candles,
+            train_bars=request.args.get("train_bars", default=260, type=int),
+            validation_bars=request.args.get("validation_bars", default=40, type=int),
+            test_bars=request.args.get("test_bars", default=40, type=int),
+            step_bars=request.args.get("step_bars", default=None, type=int),
+            round_trip_cost=round_trip_cost,
+            slippage_bps=slippage_bps,
+            max_hold_bars=request.args.get("max_hold_bars", default=30, type=int),
+        )
+        return jsonify({
+            "success": True,
+            "underlying": underlying.upper(),
+            "expiry": expiry,
+            "trading_symbol": symbol,
+            "interval": interval,
+            "candle_count": len(candles),
+            "evaluation": result,
+            "mode": "historical_read_only",
+        })
+    except (ValueError, WalkForwardInputError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/scan/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_scan(underlying):
+    """Discover all listed CE/PE contracts across expiries and attach available quotes."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        strike_count = request.args.get("strike_count", default=100, type=int)
+        result = _indstocks_client().scan_index_options(
+            underlying, strike_count=strike_count
+        )
+        return jsonify({"success": True, "scanner": result})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/indices", methods=["GET"])
+@login_required
+def trading_indstocks_indices():
+    """Resolve NIFTY, BANKNIFTY and SENSEX security IDs from the current CSV."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        client = _indstocks_client()
+        indices = [
+            client.get_index_security_id(symbol)
+            for symbol in ("NIFTY", "BANKNIFTY", "SENSEX")
+        ]
+        return jsonify({"success": True, "indices": indices, "mode": "read_only"})
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/option-chain/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_option_chain(underlying, expiry):
+    """Fetch live option-chain quotes for a resolved index and one expiry."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        client = _indstocks_client()
+        index = client.get_index_security_id(underlying)
+        strike_count = request.args.get("strike_count", default=100, type=int)
+        chain = client.get_option_chain(
+            exchange=index["exchange"],
+            underlying_scrip=index["security_id"],
+            expiry=expiry,
+            strike_count=strike_count,
+        )
+        return jsonify({
+            "success": True,
+            "underlying": index["underlying"],
+            "exchange": index["exchange"],
+            "expiry": expiry,
+            "option_chain": chain,
+            "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/expiries/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_expiries(underlying):
+    """Read upcoming index-option expiries using the server-side broker token."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        expiries = _indstocks_client().list_expiries(underlying)
+        return jsonify({
+            "success": True,
+            "underlying": underlying.upper(),
+            "expiries": expiries,
+            "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/contracts/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_contracts(underlying):
+    """Discover all currently listed index-option contracts (read-only)."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    option_type = request.args.get("option_type")
+    expiry = request.args.get("expiry")
+    try:
+        contracts = _indstocks_client().search_option_contracts(
+            underlying,
+            option_type=option_type,
+            expiry=expiry,
+            page_size=100,
+            max_pages=100,
+        )
+        return jsonify({
+            "success": True,
+            "underlying": underlying.upper(),
+            "count": len(contracts),
+            "contracts": contracts,
+            "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
 
 
 @app.route("/")
