@@ -155,7 +155,6 @@ class PaperTradingServiceTests(unittest.TestCase):
     def test_daily_loss_window_resets_at_ist_midnight(self):
         self.service.open_trade(trade_id="paper_trade_0001", **open_args())
         self.service.close_trade(trade_id="paper_trade_0001", exit_price="85")
-        previous_day_equity = self.now
         self.now += 24 * 60 * 60
         next_day = PaperTradingService(self.store, "owner-a", clock=lambda: self.now)
         snapshot = next_day.snapshot()
