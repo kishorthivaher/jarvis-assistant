@@ -681,6 +681,7 @@ class INDstocksReadOnlyClient:
                 total_quoted_count / total_contract_count * 100, 2
             ) if total_contract_count else 0.0,
             "quote_coverage_basis": "discovered_contracts",
+            "quote_strike_limit_per_expiry": strike_count,
             "expiries": results,
             "mode": "read_only",
         }
