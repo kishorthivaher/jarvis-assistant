@@ -107,13 +107,9 @@ class PaperTradingLedgerRiskTests(unittest.TestCase):
         ledger.open_position(**open_args(trade_id="paper_test_0001"))
         ledger.close_position(trade_id="paper_test_0001", exit_price="95")
         # Realized loss is 50, leaving 150 for additional open stop risk.
-        ledger.open_position(**open_args(
-            trade_id="paper_test_0002", stop="95",
-        ))
+        ledger.open_position(**open_args(trade_id="paper_test_0002"))
         with self.assertRaisesRegex(ValueError, "OWNER_DAILY_LOSS_LIMIT_REACHED"):
-            ledger.open_position(**open_args(
-                trade_id="paper_test_0003", stop="95",
-            ))
+            ledger.open_position(**open_args(trade_id="paper_test_0003"))
 
     def test_snapshot_explicitly_disables_live_orders(self):
         snapshot = make_ledger().snapshot()
