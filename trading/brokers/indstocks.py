@@ -515,6 +515,12 @@ class INDstocksReadOnlyClient:
         if response.status_code == 429:
             raise INDstocksAPIError("INDstocks rate limit reached; retry later.", 429)
         if response.status_code in (401, 403):
+            if self._token_invalidator is not None:
+                try:
+                    self._token_invalidator(token.strip())
+                except Exception:
+                    # Preserve the sanitized provider-auth error; never log token data.
+                    pass
             raise INDstocksAPIError(
                 "INDstocks token is invalid, expired, or revoked.", response.status_code
             )
