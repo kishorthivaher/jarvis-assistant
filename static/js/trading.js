@@ -267,6 +267,33 @@
       : 'Unavailable · current or previous OI incomplete';
   }
 
+  function renderExpiryCoverage(expiries) {
+    const coverage = document.getElementById('scannerExpiryCoverage');
+    if (!coverage) return;
+    coverage.replaceChildren();
+    if (!Array.isArray(expiries) || !expiries.length) {
+      coverage.textContent = 'No expiry coverage details were returned by the market-data service.';
+      return;
+    }
+    const heading = document.createElement('strong');
+    heading.textContent = 'Per-expiry quote coverage';
+    coverage.appendChild(heading);
+    for (const item of expiries) {
+      if (!item || typeof item.expiry !== 'string') continue;
+      const total = Number(item.contract_count);
+      const quoted = Number(item.quoted_count);
+      const validTotal = Number.isFinite(total) && total >= 0 ? total : 0;
+      const validQuoted = Number.isFinite(quoted) && quoted >= 0 ? quoted : 0;
+      const pct = validTotal ? (validQuoted / validTotal * 100).toFixed(1) : '0.0';
+      const line = document.createElement('p');
+      line.textContent = item.expiry + ': ' + validQuoted + '/' + validTotal +
+        ' contracts quoted (' + pct + '%)' +
+        (item.chain_error ? ' · option-chain request unavailable' :
+          (validQuoted < validTotal ? ' · partial quote coverage' : ' · all discovered contracts quoted'));
+      coverage.appendChild(line);
+    }
+  }
+
   function renderScannerRows() {
     if (!scannerData || !scannerRows) {
       renderDerivativesSummary();
@@ -392,6 +419,7 @@
         throw new Error('Market data response is incomplete. Please retry.');
       }
       scannerData = payload.scanner;
+      renderExpiryCoverage(scannerData.expiries);
       scannerExpiry.replaceChildren();
       const allOption = document.createElement('option');
       allOption.value = '';
