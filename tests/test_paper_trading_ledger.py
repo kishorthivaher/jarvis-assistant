@@ -85,6 +85,9 @@ class PaperTradingLedgerRiskTests(unittest.TestCase):
             make_ledger(capital="NaN")
         with self.assertRaisesRegex(ValueError, "supported numeric range"):
             make_ledger(capital="1e999999999")
+        with self.assertRaisesRegex(ValueError, "supported numeric range"):
+            make_ledger(capital="1234567890123456789")
+        self.assertEqual(make_ledger(capital="999999999999999999").starting_capital, Decimal("999999999999999999"))
         ledger = make_ledger()
         with self.assertRaisesRegex(ValueError, "supported numeric range"):
             ledger.open_position(**open_args(entry="1e999999999"))
