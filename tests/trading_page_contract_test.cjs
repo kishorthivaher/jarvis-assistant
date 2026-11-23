@@ -186,6 +186,26 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
+test('AI Scanner does not claim zero-contract expiries are fully quoted and validates coverage counts', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('No discovered contracts to assess'));
+  assert.ok(js.includes('coverage counts unavailable or inconsistent'));
+  assert.ok(js.includes('quoted <= total'));
+  assert.ok(js.includes('no quotes returned'));
+});
+
+test('contracts from failed option-chain expiries cannot enter liquidity ranking', () => {
+  const ranking = require('../static/js/trading-ranking.js');
+  const entry = status => ({ expiry: '2026-12-03', contract: {
+    trading_symbol: status, lot_size: 75, quote_status: status,
+    quote: { last_price: 100, oi: 1000, volume: 500, top_bid_price: 99, top_ask_price: 101 }
+  }});
+  const ranked = ranking.rankAffordableContracts([
+    entry('available'), entry('chain_unavailable'), entry('not_returned')
+  ]);
+  assert.deepEqual(ranked.map(item => item.contract.quote_status), ['available']);
+});
+
 test('AI Scanner shows per-expiry quote coverage and flags chain failures separately', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
