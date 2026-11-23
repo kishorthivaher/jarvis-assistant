@@ -206,18 +206,30 @@
     return number.toLocaleString('en-IN', { maximumFractionDigits: digits });
   }
 
+  function safeFiniteNumber(value) {
+    if (value === null || value === undefined || typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '') ||
+        !['number', 'string'].includes(typeof value)) return NaN;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+
   function affordabilityLabel(contract) {
-    const capitalValue = Number(capital && capital.value);
-    const reserveValue = Number(reserve && reserve.value);
+    const quote = contract && contract.quote;
+    const capitalValue = safeFiniteNumber(capital && capital.value);
+    const reserveValue = safeFiniteNumber(reserve && reserve.value);
     const chargesText = estimatedCharges && estimatedCharges.value;
     const slippageText = estimatedSlippageBps && estimatedSlippageBps.value;
-    const premium = Number(contract.quote && contract.quote.last_price);
-    const lotSize = Number(contract.lot_size);
-    if (!Number.isFinite(capitalValue) || capitalValue <= 0 ||
-        !reserve || reserve.value === '' || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > capitalValue ||
-        !chargesText || !slippageText ||
-        !Number.isFinite(Number(chargesText)) || Number(chargesText) < 0 ||
-        !Number.isFinite(Number(slippageText)) || Number(slippageText) < 0 ||
+    const chargesValue = safeFiniteNumber(chargesText);
+    const slippageValue = safeFiniteNumber(slippageText);
+    const premium = safeFiniteNumber(quote && quote.last_price);
+    const lotSize = safeFiniteNumber(contract && contract.lot_size);
+    if (!contract || typeof contract !== 'object' ||
+        !quote || typeof quote !== 'object' || Array.isArray(quote) ||
+        !Number.isFinite(capitalValue) || capitalValue <= 0 ||
+        !reserve || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > capitalValue ||
+        !Number.isFinite(chargesValue) || chargesValue < 0 ||
+        !Number.isFinite(slippageValue) || slippageValue < 0 ||
         !Number.isFinite(premium) || premium <= 0 ||
         !Number.isInteger(lotSize) || lotSize <= 0 ||
         contract.quote_status !== 'available') {
@@ -225,8 +237,8 @@
     }
     const deployable = capitalValue - reserveValue;
     const premiumNotional = premium * lotSize;
-    const slippageCost = premiumNotional * (Number(slippageText) / 10000) * 2;
-    const totalEstimatedCost = premiumNotional + Number(chargesText) + slippageCost;
+    const slippageCost = premiumNotional * (slippageValue / 10000) * 2;
+    const totalEstimatedCost = premiumNotional + chargesValue + slippageCost;
     if (!Number.isFinite(totalEstimatedCost)) return 'Not verified';
     return totalEstimatedCost <= deployable
       ? 'Affordable · ₹' + displayValue(totalEstimatedCost)
