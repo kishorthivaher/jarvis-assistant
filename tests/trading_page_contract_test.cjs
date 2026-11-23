@@ -221,7 +221,8 @@ test('AI Scanner shows per-expiry quote coverage and flags chain failures separa
 test('AI Scanner reports IV and Greeks data quality separately for each expiry', () => {
   const js = read('static/js/trading.js');
   const ranking = read('static/js/trading-ranking.js');
-  assert.ok(js.includes('Analytics quality (' + diagnostics.total + ' quotes): missing/invalid IV '));
+  assert.ok(js.includes("analyticsLine.textContent = '  Analytics quality ('"));
+  assert.ok(js.includes("diagnostics.total + ' quotes): missing/invalid IV '"));
   assert.ok(js.includes('diagnostics.missingDelta + \'/\' + diagnostics.invalidDelta'));
   assert.ok(js.includes('Informational only; liquidity ranking is unchanged.'));
   assert.ok(js.includes('const sideFilter = scannerSide && scannerSide.value;'));
