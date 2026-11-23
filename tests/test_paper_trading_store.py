@@ -82,12 +82,25 @@ class PaperTradingStoreTests(unittest.TestCase):
         self.store.release_owner_lock("owner-a", "token-a")
         self.assertTrue(self.store.acquire_owner_lock("owner-a", "token-d"))
 
-    def test_expired_owner_lock_can_be_reclaimed(self):
+    def test_live_owner_lock_can_be_renewed_only_by_its_token(self):
+        self.assertTrue(self.store.acquire_owner_lock("owner-a", "token-a", lease_seconds=5))
+        self.now += 4
+        self.assertFalse(self.store.renew_owner_lock("owner-a", "wrong-token", lease_seconds=30))
+        self.assertTrue(self.store.renew_owner_lock("owner-a", "token-a", lease_seconds=30))
+        self.now += 2
+        self.assertFalse(self.store.acquire_owner_lock("owner-a", "token-b"))
+
+    def test_expired_owner_lock_cannot_be_revived_by_renewal(self):
         self.assertTrue(self.store.acquire_owner_lock("owner-a", "first", lease_seconds=5))
         self.now += 6
+        self.assertFalse(self.store.renew_owner_lock("owner-a", "first", lease_seconds=30))
         self.assertTrue(self.store.acquire_owner_lock("owner-a", "second", lease_seconds=5))
         self.store.release_owner_lock("owner-a", "first")
         self.assertFalse(self.store.acquire_owner_lock("owner-a", "third"))
+
+    def test_invalid_lock_renewal_lease_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "lease_seconds"):
+            self.store.renew_owner_lock("owner-a", "token-a", lease_seconds=0)
 
     def test_invalid_settings_and_payload_values_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "finite non-negative"):
