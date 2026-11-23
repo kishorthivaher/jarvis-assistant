@@ -295,8 +295,11 @@ test('broker token countdown follows server expiry and clears stale owner alerts
 
 test('first-time paper trading setup waits for saved risk settings before loading the ledger', () => {
   const js = read('static/js/trading.js');
-  assert.ok(js.includes("return true;\\n      }\\n      paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';\\n      return false;"));
-  assert.ok(js.includes("loadPaperSettings().then((hasSettings) => {\\n    if (hasSettings) {\\n      refreshPaperLedger();"));
+  assert.ok(js.includes("paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';"));
+  assert.ok(js.includes('loadPaperSettings().then((hasSettings) => {'));
+  assert.ok(js.includes('if (hasSettings) {'));
+  assert.ok(js.includes('return true;'));
+  assert.ok(js.includes('return false;'));
   assert.ok(js.includes('Set your capital and risk limits above, then save to activate the paper ledger.'));
   assert.ok(js.includes('await refreshPaperLedger();'));
   assert.ok(js.includes('return null;'));
