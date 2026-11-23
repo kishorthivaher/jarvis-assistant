@@ -374,7 +374,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
             response.headers.get("Referrer-Policy"),
             "strict-origin-when-cross-origin",
         )
-        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store, max-age=0")
 
     def test_login_page_redirects_only_when_server_session_is_valid(self):
         client = jarvis_app.app.test_client()
@@ -464,7 +464,7 @@ class ChatRouteIntegrationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"messages": expected})
-        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store, max-age=0")
         get_history.assert_called_once_with("integration-test-session")
 
     def test_history_route_requires_authentication(self):
