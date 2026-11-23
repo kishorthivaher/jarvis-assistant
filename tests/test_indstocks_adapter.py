@@ -248,7 +248,11 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
                         "oi": 1250, "previous_oi": 1000,
                         "top_bid_price": 99.9, "top_bid_quantity": 25,
                         "top_ask_price": 100.1, "top_ask_quantity": 30,
-                        "greeks": {"delta": 0.55, "gamma": 0.001},
+                        "greeks": {
+                            "delta": 0.55, "gamma": 0.001,
+                            "theta": -10.04, "vega": 13.39,
+                            "oi": 999999, "iv": 99.9,
+                        },
                     },
                     "pe": {"last_price": 110},
                 }
@@ -265,7 +269,11 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.assertEqual(result["expiries"][0]["quote_coverage_basis"], "discovered_contracts")
         self.assertEqual(rows[0]["quote_status"], "available")
         self.assertEqual(rows[0]["quote"]["delta"], 0.55)
+        self.assertEqual(rows[0]["quote"]["gamma"], 0.001)
+        self.assertEqual(rows[0]["quote"]["theta"], -10.04)
+        self.assertEqual(rows[0]["quote"]["vega"], 13.39)
         self.assertEqual(rows[0]["quote"]["iv"], 12.5)
+        self.assertEqual(rows[0]["quote"]["oi"], 1250)
         self.assertEqual(rows[0]["quote"]["oi_change"], 250)
         self.assertEqual(rows[0]["quote"]["oi_change_pct"], 25.0)
         self.assertEqual(rows[0]["quote"]["top_bid_price"], 99.9)
