@@ -341,6 +341,7 @@ test('scanner validates IV and Greeks before displaying provider metrics', () =>
   assert.ok(js.includes('displayMarketMetric(quote.vega, 4, 0, null)'));
   assert.match(js, /return 'Invalid'/);
   assert.match(js, /typeof value === 'boolean'/);
+  assert.ok(html.includes('<th>IV (%)</th>'));
 });
 
 test('options scanner summary reports quote coverage for the active filters', () => {
