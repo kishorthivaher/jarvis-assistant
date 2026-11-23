@@ -108,6 +108,16 @@ class PaperTradingStoreTests(unittest.TestCase):
                 "owner-a", starting_capital="NaN", reserve_amount="0",
                 max_trade_loss_amount="100", daily_loss_limit_amount="100",
             )
+        with self.assertRaisesRegex(ValueError, "supported numeric range"):
+            self.store.save_settings(
+                "owner-a", starting_capital="1e999999999", reserve_amount="0",
+                max_trade_loss_amount="100", daily_loss_limit_amount="100",
+            )
+        with self.assertRaisesRegex(ValueError, "supported numeric range"):
+            self.store.save_settings(
+                "owner-a", starting_capital="1000", reserve_amount="0",
+                max_trade_loss_amount="0.000000001", daily_loss_limit_amount="100",
+            )
         with self.assertRaisesRegex(ValueError, "valid JSON"):
             self.store.insert_trade(
                 "owner-a", trade_id="paper_trade_0002", symbol="NIFTY",
