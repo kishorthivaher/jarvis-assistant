@@ -474,3 +474,13 @@ test('AI Scanner diagnoses missing liquidity fields without relaxing ranking eli
   assert.equal(diagnostics.invalidVolume, 1);
   assert.equal(rankAffordableContracts(candidates).length, 1);
 });
+
+
+test('AI Scanner diagnoses quote quality independently of the capital filter', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('const quotedRows = [];'));
+  assert.ok(js.includes('quotedRows.push(entry)'));
+  assert.ok(js.includes('diagnoseAffordableContracts(quotedRows)'));
+  assert.ok(js.includes('Quote-data checks across all returned quotes:'));
+  assert.ok(js.includes('affordable and rankable:'));
+});
