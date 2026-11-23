@@ -4,7 +4,7 @@
 - This adapter exposes read-only contract/expiry discovery and option-chain methods only.
 - It has no order placement, modification, cancellation, or funds-transfer methods.
 - Authentication is handled separately by `indstocks_auth.py` and `indstocks_token_manager.py`; neither is exposed as a browser endpoint.
-- Managed mode generates a token server-side through INDstocks' documented TOTP endpoint and stores it encrypted in Turso. A legacy static `INDSTOCKS_ACCESS_TOKEN` remains supported when managed credentials are not configured.
+- Managed mode generates a token server-side through INDstocks' documented TOTP endpoint and stores it encrypted in Turso. A legacy static `INDSTOCKS_ACCESS_TOKEN` remains supported only when none of the managed credential settings are present; partial managed configuration is rejected rather than silently falling back.
 - Never put a broker token, MPIN, Client ID, TOTP secret, or encryption key in browser JavaScript, HTML, Git, logs, or chat.
 - The existing Render service and environment are not modified by this module.
 
