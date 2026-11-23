@@ -349,6 +349,47 @@ test('liquidity ranking excludes missing, zero and invalid OI or volume', () => 
   assert.equal(rankAffordableContracts([make({}), ...invalid]).length, 1);
 });
 
+test('liquidity ranking removes duplicate contracts without merging different expiries', () => {
+  const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
+  const make = (expiry, symbol, strike = 25000, side = 'CE', oi = 1000) => ({
+    expiry,
+    contract: {
+      trading_symbol: symbol, strike_price: strike, option_type: side,
+      lot_size: 75, quote_status: 'available',
+      quote: { last_price: 100, oi, volume: 500, top_bid_price: 99, top_ask_price: 101 }
+    }
+  });
+  const ranked = rankAffordableContracts([
+    make('2026-12-03', 'NIFTY25000CE', 25000, 'CE', 1000),
+    make('2026-12-03', 'NIFTY25000CE', 25000, 'CE', 9999),
+    make('2026-12-10', 'NIFTY25000CE', 25000, 'CE', 1000),
+    make('2026-12-03', '', 25000, 'PE'),
+    make('2026-12-03', '', 25000, 'PE', 2000)
+  ]);
+  assert.equal(ranked.length, 3);
+  assert.equal(ranked.filter(item => item.expiry === '2026-12-03' &&
+    item.contract.trading_symbol === 'NIFTY25000CE').length, 1);
+  assert.equal(ranked.filter(item => item.expiry === '2026-12-10').length, 1);
+  assert.equal(ranked.filter(item => item.contract.option_type === 'PE').length, 1);
+});
+
+test('liquidity ranking excludes malformed quote arrays and deterministically breaks symbol ties', () => {
+  const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
+  const make = (symbol, strike, quote) => ({
+    expiry: '2026-12-03',
+    contract: {
+      trading_symbol: symbol, strike_price: strike, option_type: 'CE',
+      lot_size: 75, quote_status: 'available',
+      quote: quote || { last_price: 100, oi: 1000, volume: 500, top_bid_price: 99, top_ask_price: 101 }
+    }
+  });
+  const ranked = rankAffordableContracts([
+    make('SAME', 25100), make('SAME', 25000),
+    make('ARRAY', 24900, [])
+  ]);
+  assert.deepEqual(ranked.map(item => item.contract.strike_price), [25000, 25100]);
+});
+
 test('equal OI and volume receive equal relative liquidity scores', () => {
   const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
   const make = symbol => ({ expiry: '2026-12-03', contract: {
