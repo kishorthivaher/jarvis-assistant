@@ -132,6 +132,10 @@ class PaperTradingService:
             record = None
             offset = 0
             while True:
+                if not self.store.renew_owner_lock(
+                    self.owner_id, lock_token, lease_seconds=30
+                ):
+                    raise ValueError("PAPER_LEDGER_LOCK_LOST")
                 page = self.store.list_trades(
                     self.owner_id, limit=500, offset=offset
                 )
