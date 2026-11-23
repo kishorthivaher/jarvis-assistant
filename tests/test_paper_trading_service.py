@@ -135,5 +135,34 @@ class PaperTradingServiceTests(unittest.TestCase):
             other.open_trade(trade_id="paper_trade_0002", **open_args())
 
 
+    def test_other_owner_cannot_close_an_existing_trade(self):
+        self.service.open_trade(trade_id="paper_trade_0001", **open_args())
+        self.store.save_settings(
+            "owner-b", starting_capital="5000", reserve_amount="500",
+            max_trade_loss_amount="250", daily_loss_limit_amount="300",
+        )
+        other = PaperTradingService(self.store, "owner-b", clock=lambda: self.now)
+        with self.assertRaisesRegex(ValueError, "paper position not found"):
+            other.close_trade(trade_id="paper_trade_0001", exit_price="120")
+        self.assertEqual(self.store.trades["paper_trade_0001"]["status"], "OPEN")
+
+    def test_owner_lock_blocks_concurrent_mutation(self):
+        self.assertTrue(self.store.acquire_owner_lock("owner-a", "existing-lock"))
+        with self.assertRaisesRegex(ValueError, "PAPER_LEDGER_BUSY_TRY_AGAIN"):
+            self.service.open_trade(trade_id="paper_trade_0001", **open_args())
+        self.assertEqual(self.store.trades, {})
+
+    def test_daily_loss_window_resets_at_ist_midnight(self):
+        self.service.open_trade(trade_id="paper_trade_0001", **open_args())
+        self.service.close_trade(trade_id="paper_trade_0001", exit_price="85")
+        previous_day_equity = self.now
+        self.now += 24 * 60 * 60
+        next_day = PaperTradingService(self.store, "owner-a", clock=lambda: self.now)
+        snapshot = next_day.snapshot()
+        self.assertEqual(snapshot["ledger"]["realized_daily_pnl"], 0)
+        self.assertEqual(snapshot["ledger"]["realized_pnl"], -150)
+        next_day.open_trade(trade_id="paper_trade_0002", **open_args())
+
+
 if __name__ == "__main__":
     unittest.main()
