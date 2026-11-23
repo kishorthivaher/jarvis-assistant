@@ -186,6 +186,17 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
+test('AI Scanner explains empty results using quote, budget and liquidity reasons', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('Live quotes:'));
+  assert.ok(js.includes('Affordable complete lots:'));
+  assert.ok(js.includes('over your deployable budget:'));
+  assert.ok(js.includes('No contracts match these expiry and option-side filters.'));
+  assert.ok(js.includes('No live quotes were returned for these contracts.'));
+  assert.ok(js.includes('no complete lot fits your available capital'));
+  assert.ok(js.includes('none has all the liquidity data needed for ranking'));
+});
+
 test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
