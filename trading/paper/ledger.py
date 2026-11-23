@@ -7,12 +7,25 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 def _amount(value, name):
+    raw = str(value)
+    if len(raw) > 64:
+        raise ValueError(f"{name} exceeds the supported numeric range")
     try:
-        result = Decimal(str(value))
+        result = Decimal(raw)
     except (InvalidOperation, TypeError, ValueError):
         raise ValueError(f"{name} must be a valid number")
     if not result.is_finite():
         raise ValueError(f"{name} must be finite")
+    if result:
+        parts = result.as_tuple()
+        digits = list(parts.digits)
+        exponent = parts.exponent
+        while digits and digits[-1] == 0:
+            digits.pop()
+            exponent += 1
+        adjusted = len(digits) + exponent - 1
+        if len(digits) > 24 or exponent < -8 or adjusted > 18:
+            raise ValueError(f"{name} exceeds the supported numeric range")
     return result
 
 
