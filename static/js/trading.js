@@ -195,6 +195,17 @@
     return Number.isFinite(number) ? number.toLocaleString('en-IN', { maximumFractionDigits: digits }) : '—';
   }
 
+  function displayMarketMetric(value, digits, minimum, maximum) {
+    if (value === null || value === undefined || typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '') ||
+        !['number', 'string'].includes(typeof value)) return '—';
+    const number = Number(value);
+    if (!Number.isFinite(number) ||
+        (minimum !== null && number < minimum) ||
+        (maximum !== null && number > maximum)) return 'Invalid';
+    return number.toLocaleString('en-IN', { maximumFractionDigits: digits });
+  }
+
   function affordabilityLabel(contract) {
     const capitalValue = Number(capital && capital.value);
     const reserveValue = Number(reserve && reserve.value);
@@ -412,11 +423,11 @@
         displayValue(quote.volume, 0),
         displayValue(item.liquidity_score, 1) + '/100',
         displayValue(item.spread_pct, 4) + '%',
-        displayValue(quote.iv),
-        displayValue(quote.delta, 4),
-        displayValue(quote.gamma, 6),
-        displayValue(quote.theta, 4),
-        displayValue(quote.vega, 4),
+        displayMarketMetric(quote.iv, 2, 0, null),
+        displayMarketMetric(quote.delta, 4, -1, 1),
+        displayMarketMetric(quote.gamma, 6, 0, null),
+        displayMarketMetric(quote.theta, 4, null, null),
+        displayMarketMetric(quote.vega, 4, 0, null),
         contract.quote_status || 'not_returned',
         affordabilityLabel(contract)
       ];
