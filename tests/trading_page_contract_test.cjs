@@ -423,6 +423,19 @@ test('liquidity ranking excludes malformed quote arrays and deterministically br
   assert.deepEqual(ranked.map(item => item.contract.strike_price), [25000, 25100]);
 });
 
+test('a single rankable contract receives a neutral relative-liquidity score', () => {
+  const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
+  const ranked = rankAffordableContracts([{
+    expiry: '2026-12-03',
+    contract: {
+      trading_symbol: 'ONLY-CANDIDATE', lot_size: 75, quote_status: 'available',
+      quote: { last_price: 100, oi: 1000, volume: 500, top_bid_price: 99, top_ask_price: 101 }
+    }
+  }]);
+  assert.equal(ranked.length, 1);
+  assert.equal(ranked[0].liquidity_score, 50);
+});
+
 test('equal OI and volume receive equal relative liquidity scores', () => {
   const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
   const make = symbol => ({ expiry: '2026-12-03', contract: {
