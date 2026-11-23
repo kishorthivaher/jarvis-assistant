@@ -174,8 +174,8 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('id="estimatedSlippageBps"'));
   assert.ok(html.includes('<th>Capital filter</th>'));
   assert.ok(js.includes('const premiumNotional = premium * lotSize;'));
-  assert.ok(js.includes('const slippageCost = premiumNotional * (Number(slippageText) / 10000) * 2;'));
-  assert.ok(js.includes('const totalEstimatedCost = premiumNotional + Number(chargesText) + slippageCost;'));
+  assert.ok(js.includes('const slippageCost = premiumNotional * (slippageValue / 10000) * 2;'));
+  assert.ok(js.includes('const totalEstimatedCost = premiumNotional + chargesValue + slippageCost;'));
   assert.ok(js.includes("contract.quote_status !== 'available'"));
   assert.ok(js.includes("!affordabilityLabel(contract).startsWith('Affordable')"));
   assert.ok(js.includes("return 'Not verified'"));
@@ -184,6 +184,19 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('role="region" aria-label="Option contracts table. Swipe horizontally to view all columns." tabindex="0"'));
   assert.ok(html.includes('aria-label="Option contract liquidity and quote details"'));
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
+});
+
+test('affordability rejects coercible booleans, blank numbers and malformed quote objects', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function safeFiniteNumber(value)'));
+  assert.ok(js.includes("typeof value === 'boolean'"));
+  assert.ok(js.includes("typeof value === 'string' && value.trim() === ''"));
+  assert.ok(js.includes("!quote || typeof quote !== 'object' || Array.isArray(quote)"));
+  assert.ok(js.includes('const chargesValue = safeFiniteNumber(chargesText);'));
+  assert.ok(js.includes('const slippageValue = safeFiniteNumber(slippageText);'));
+  assert.ok(js.includes('const premium = safeFiniteNumber(quote && quote.last_price);'));
+  assert.ok(js.includes('const lotSize = safeFiniteNumber(contract && contract.lot_size);'));
+  assert.ok(js.includes('const totalEstimatedCost = premiumNotional + chargesValue + slippageCost;'));
 });
 
 test('AI Scanner does not claim zero-contract expiries are fully quoted and validates coverage counts', () => {
