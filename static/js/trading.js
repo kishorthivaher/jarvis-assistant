@@ -369,6 +369,9 @@
     const quotedRows = [];
     let matchingContracts = 0;
     let quotedContracts = 0;
+    let chainUnavailableContracts = 0;
+    let quoteNotReturnedContracts = 0;
+    let malformedAvailableQuotes = 0;
     let overBudgetContracts = 0;
     let notVerifiedContracts = 0;
     for (const expiry of scannerData.expiries || []) {
@@ -380,6 +383,12 @@
         if (contract.quote_status === 'available' && contract.quote) {
           quotedContracts += 1;
           quotedRows.push(entry);
+        } else if (contract.quote_status === 'chain_unavailable') {
+          chainUnavailableContracts += 1;
+        } else if (contract.quote_status === 'not_returned') {
+          quoteNotReturnedContracts += 1;
+        } else if (contract.quote_status === 'available' && !contract.quote) {
+          malformedAvailableQuotes += 1;
         }
         const affordability = affordabilityLabel(contract);
         if (affordability.startsWith('Affordable')) {
@@ -408,7 +417,10 @@
         displayValue(scannerData.quote_strike_limit_per_expiry, 0) + ' strikes on each side of ATM (auto-expanded using discovered strikes, capped at 1,000 per expiry); ' +
         displayValue(scannerData.strike_request_truncated_expiry_count, 0) + ' expiry request(s) reached the 1,000-strikes-per-side cap (up to 2,001 strikes per expiry). Coverage is measured against discovered contracts. Affordable complete lots: ' + affordableRows.length +
         '; over your deployable budget: ' + overBudgetContracts +
-        '; not verified: ' + notVerifiedContracts + '. Top ' + rows.length +
+        '; not verified: ' + notVerifiedContracts +
+        '; chain request unavailable: ' + chainUnavailableContracts +
+        '; quote not returned: ' + quoteNotReturnedContracts +
+        '; inconsistent available quote: ' + malformedAvailableQuotes + '. Top ' + rows.length +
         ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
         'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). ' +
         (diagnostics ? 'Quote-data checks across all returned quotes: missing/invalid OI ' + diagnostics.invalidOi +
@@ -431,8 +443,18 @@
       td.colSpan = 17;
       if (!matchingContracts) {
         td.textContent = 'No contracts match these expiry and option-side filters. Choose another expiry or select CE + PE to broaden the results.';
+      } else if (!quotedContracts && chainUnavailableContracts === matchingContracts) {
+        td.textContent = 'The option-chain request was unavailable for all matching contracts. Check broker/API connectivity and retry; no live quotes were verified.';
+      } else if (!quotedContracts && chainUnavailableContracts > 0) {
+        td.textContent = 'No live quotes were verified. The option-chain request failed for ' + chainUnavailableContracts +
+          ' contracts and the provider returned no quote for ' + quoteNotReturnedContracts +
+          ' others. Check the broker/API status and retry later.';
+      } else if (!quotedContracts && quoteNotReturnedContracts > 0) {
+        td.textContent = 'The option-chain request completed, but the provider returned no quotes for ' +
+          quoteNotReturnedContracts + ' discovered contracts. This may be partial strike coverage; refresh or select another expiry.';
       } else if (!quotedContracts) {
-        td.textContent = 'No live quotes were returned for these contracts. Check the broker connection and retry loading the options chain.';
+        td.textContent = 'No valid quote payloads were available. ' + malformedAvailableQuotes +
+          ' contracts were marked available without quote details. Refresh market data and check the API response.';
       } else if (!affordableRows.length && overBudgetContracts > 0 && notVerifiedContracts === 0) {
         td.textContent = 'Quotes were received, but no complete lot fits your available capital after reserve, estimated charges and slippage. Review your capital and cost settings; do not increase risk just to create a result.';
       } else if (!affordableRows.length) {
