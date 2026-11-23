@@ -30,6 +30,7 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         kwargs = self.session.get.call_args.kwargs
         self.assertEqual(kwargs["headers"]["Authorization"], "test-token")
         self.assertTrue(self.session.get.call_args.args[0].startswith("https://"))
+        self.assertIs(self.session.get.call_args.kwargs["allow_redirects"], False)
 
     def test_token_provider_is_resolved_for_each_request(self):
         issued = iter(["first-token", "renewed-token"])
