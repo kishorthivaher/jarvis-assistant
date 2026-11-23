@@ -65,6 +65,45 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         ]
         self.assertEqual(headers, ["first-token", "renewed-token"])
 
+    def test_index_master_auth_rejection_invalidates_managed_token(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                invalidator = Mock()
+                client = INDstocksReadOnlyClient(
+                    token_provider=lambda: "private-issued-token",
+                    token_invalidator=invalidator,
+                    session=self.session,
+                    min_request_interval=0,
+                )
+                response = Mock(status_code=status, ok=False, text="private provider response")
+                self.session.get.return_value = response
+
+                with self.assertRaises(INDstocksAPIError) as caught:
+                    client.list_index_instruments()
+
+                self.assertEqual(caught.exception.status_code, status)
+                self.assertNotIn("private-issued-token", str(caught.exception))
+                invalidator.assert_called_once_with("private-issued-token")
+
+    def test_index_master_invalidation_failure_keeps_sanitized_auth_error(self):
+        invalidator = Mock(side_effect=RuntimeError("private token cache detail"))
+        client = INDstocksReadOnlyClient(
+            token_provider=lambda: "private-issued-token",
+            token_invalidator=invalidator,
+            session=self.session,
+            min_request_interval=0,
+        )
+        self.session.get.return_value = Mock(
+            status_code=403, ok=False, text="private provider response"
+        )
+
+        with self.assertRaises(INDstocksAPIError) as caught:
+            client.list_index_instruments()
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertNotIn("private-issued-token", str(caught.exception))
+        self.assertNotIn("private token cache detail", str(caught.exception))
+
     def test_index_master_rejects_empty_managed_token_before_network(self):
         client = INDstocksReadOnlyClient(
             token_provider=lambda: "   ",
