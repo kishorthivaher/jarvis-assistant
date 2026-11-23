@@ -1,6 +1,6 @@
 """Backend risk-guard tests for the long-option paper ledger.
 
-Run locally with: python -m unittest tests.test_paper_trading_ledger
+Run locally with: python -m unittest discover -s tests -p test_paper_trading_ledger.py
 These tests use no broker credentials, network calls, or real orders.
 """
 import unittest
