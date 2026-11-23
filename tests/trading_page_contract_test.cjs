@@ -496,6 +496,14 @@ test('scanner validates IV and Greeks before displaying provider metrics', () =>
   assert.ok(html.includes('<th>IV (%)</th>'));
 });
 
+test('empty and unrecognized quote objects are not treated as valid market data', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function isValidQuoteObject(quote)'));
+  assert.ok(js.includes("'last_price', 'oi', 'previous_oi', 'oi_change', 'oi_change_pct'"));
+  assert.ok(js.includes('knownQuoteFields.some(field => Object.prototype.hasOwnProperty.call(quote, field))'));
+  assert.ok(js.includes('return false;'));
+});
+
 test('per-expiry quote coverage counts only valid quote payloads', () => {
   const js = read('static/js/trading.js');
   assert.ok(js.includes(".filter(contract => contract.quote_status === 'available' && isValidQuoteObject(contract.quote))"));
