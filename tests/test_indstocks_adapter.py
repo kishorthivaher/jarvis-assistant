@@ -219,6 +219,16 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
             self.client.list_index_instruments()
 
 
+    def test_scanner_rejects_invalid_strike_count_before_provider_calls(self):
+        for value in (0, 101, -1, True, 1.5, "10"):
+            with self.subTest(strike_count=value):
+                self.client.get_index_security_id.reset_mock()
+                self.client.list_expiries.reset_mock()
+                with self.assertRaises(ValueError):
+                    self.client.scan_index_options("NIFTY", strike_count=value)
+                self.client.get_index_security_id.assert_not_called()
+                self.client.list_expiries.assert_not_called()
+
     def test_scanner_keeps_all_contracts_and_marks_missing_quotes(self):
         self.client.get_index_security_id = Mock(return_value={
             "underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"
