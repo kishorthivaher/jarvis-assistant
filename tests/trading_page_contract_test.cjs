@@ -490,9 +490,33 @@ test('AI Scanner diagnoses missing liquidity fields without relaxing ranking eli
   assert.equal(diagnostics.invalidBid, 1);
   assert.equal(diagnostics.invalidOi, 1);
   assert.equal(diagnostics.invalidVolume, 1);
+  assert.equal(diagnostics.missingIv, 4);
+  assert.equal(diagnostics.missingDelta, 4);
+  assert.equal(diagnostics.missingGamma, 4);
+  assert.equal(diagnostics.missingTheta, 4);
+  assert.equal(diagnostics.missingVega, 4);
   assert.equal(rankAffordableContracts(candidates).length, 1);
 });
 
+
+test('AI Scanner reports missing and invalid IV and Greeks without changing liquidity rank', () => {
+  const { rankAffordableContracts, diagnoseAffordableContracts } = require('../static/js/trading-ranking.js');
+  const quote = {
+    last_price: 100, oi: 1000, volume: 500, top_bid_price: 99, top_ask_price: 101,
+    iv: -2, delta: 1.5, gamma: 'bad', theta: null, vega: 0
+  };
+  const candidates = [{ expiry: '2026-12-03', contract: {
+    trading_symbol: 'ANALYTICS-CHECK', lot_size: 75, quote_status: 'available', quote
+  }}];
+  const diagnostics = diagnoseAffordableContracts(candidates);
+  assert.equal(diagnostics.invalidIv, 1);
+  assert.equal(diagnostics.invalidDelta, 1);
+  assert.equal(diagnostics.invalidGamma, 1);
+  assert.equal(diagnostics.missingTheta, 1);
+  assert.equal(diagnostics.missingVega, 0);
+  assert.equal(diagnostics.rankable, 1);
+  assert.equal(rankAffordableContracts(candidates).length, 1);
+});
 
 test('AI Scanner diagnoses quote quality independently of the capital filter', () => {
   const js = read('static/js/trading.js');
