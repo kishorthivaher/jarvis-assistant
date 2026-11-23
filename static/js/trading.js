@@ -310,7 +310,8 @@
       if (!item || typeof item.expiry !== 'string') continue;
       const allContracts = Array.isArray(item.contracts) ? item.contracts : [];
       const filteredContracts = allContracts.filter(contract =>
-        !sideFilter || contract.option_type === sideFilter
+        contract && typeof contract === 'object' &&
+        (!sideFilter || contract.option_type === sideFilter)
       );
       const total = filteredContracts.length;
       const quotedRows = filteredContracts
