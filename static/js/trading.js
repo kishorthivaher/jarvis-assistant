@@ -1,0 +1,946 @@
+'use strict';
+
+(function () {
+
+  const brokerRefreshButton = document.getElementById('refreshBrokerStatus');
+  const brokerTestButton = document.getElementById('testBrokerConnection');
+  const brokerConfigured = document.getElementById('brokerConfigured');
+  const brokerTokenState = document.getElementById('brokerTokenState');
+  const brokerTokenExpiry = document.getElementById('brokerTokenExpiry');
+  const brokerTokenRemaining = document.getElementById('brokerTokenRemaining');
+  const brokerStatusMessage = document.getElementById('brokerStatusMessage');
+  let brokerTokenExpiryEpoch = null;
+
+  function renderBrokerTokenCountdown() {
+    if (!brokerTokenRemaining) return;
+    if (!Number.isFinite(brokerTokenExpiryEpoch)) {
+      brokerTokenRemaining.textContent = 'Expired / unavailable';
+      return;
+    }
+    const remaining = Math.max(0, brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000));
+    brokerTokenRemaining.textContent = formatTokenRemaining(remaining);
+    if (remaining === 0 && brokerTokenState) brokerTokenState.textContent = 'expired';
+  }
+
+  function formatTokenRemaining(seconds) {
+    if (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0) return 'Expired / unavailable';
+    const total = Math.floor(Number(seconds));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return (days ? days + 'd ' : '') + hours + 'h ' + minutes + 'm';
+  }
+
+  async function refreshBrokerStatus() {
+    if (!brokerStatusMessage) return;
+    if (brokerRefreshButton) brokerRefreshButton.disabled = true;
+    brokerStatusMessage.textContent = 'Checking private broker configuration…';
+    try {
+      const response = await fetch('/api/trading/indstocks/status', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || 'Broker status is unavailable.');
+      }
+      const alertPanel = document.getElementById('brokerOwnerAlerts');
+      if (alertPanel) {
+        alertPanel.replaceChildren();
+        const alerts = Array.isArray(payload.owner_alerts) ? payload.owner_alerts : [];
+        for (const alert of alerts) {
+          const item = document.createElement('article');
+          item.className = 'broker-owner-alert ' + (alert.severity === 'critical' ? 'critical' : 'warning');
+          const heading = document.createElement('strong');
+          heading.textContent = String(alert.title || 'Broker notification');
+          const message = document.createElement('p');
+          message.textContent = String(alert.message || 'Broker authentication requires attention.');
+          const time = document.createElement('small');
+          time.textContent = alert.created_at
+            ? new Date(Number(alert.created_at) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'
+            : '';
+          item.append(heading, message, time);
+          alertPanel.appendChild(item);
+        }
+        if (payload.alerts_available === false) {
+          const item = document.createElement('article');
+          item.className = 'broker-owner-alert warning';
+          const heading = document.createElement('strong');
+          heading.textContent = 'Owner alerts unavailable';
+          const message = document.createElement('p');
+          message.textContent = 'JARVIS could not load saved broker alerts. Refresh the status later; do not assume there are no pending alerts.';
+          item.append(heading, message);
+          alertPanel.appendChild(item);
+        }
+        alertPanel.hidden = alerts.length === 0 && payload.alerts_available !== false;
+      }
+      if (brokerConfigured) brokerConfigured.textContent = payload.configured ? 'Configured' : 'Not configured';
+      if (brokerTokenState) brokerTokenState.textContent = String(payload.token_state || 'unknown').replaceAll('_', ' ');
+      if (brokerTokenExpiry) {
+        brokerTokenExpiry.textContent = payload.token_expires_at
+          ? new Date(Number(payload.token_expires_at) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'
+          : 'Not issued / not available';
+      }
+      const expiryEpoch = Number(payload.token_expires_at);
+      brokerTokenExpiryEpoch = Number.isSafeInteger(expiryEpoch) && expiryEpoch > 0
+        ? expiryEpoch : null;
+      renderBrokerTokenCountdown();
+      brokerStatusMessage.textContent = payload.status_available === false
+        ? 'Configuration is known, but token metadata could not be read. No credentials were exposed.'
+        : (payload.configured
+          ? 'Secure read-only connection configuration detected. Market API access is not verified until a request succeeds.'
+          : 'Add broker credentials securely in the server environment. Never paste them into this page or chat.');
+    } catch (error) {
+      const alertPanel = document.getElementById('brokerOwnerAlerts');
+      if (alertPanel) {
+        alertPanel.replaceChildren();
+        const item = document.createElement('article');
+        item.className = 'broker-owner-alert warning';
+        const heading = document.createElement('strong');
+        heading.textContent = 'Owner alerts could not be refreshed';
+        const message = document.createElement('p');
+        message.textContent = 'The latest broker alert status is unknown. Retry the status refresh; do not rely on previously displayed alerts.';
+        item.append(heading, message);
+        alertPanel.appendChild(item);
+        alertPanel.hidden = false;
+      }
+      if (brokerConfigured) brokerConfigured.textContent = 'Unavailable';
+      if (brokerTokenState) brokerTokenState.textContent = 'Status unavailable';
+      if (brokerTokenExpiry) brokerTokenExpiry.textContent = '—';
+      brokerTokenExpiryEpoch = null;
+      if (brokerTokenRemaining) brokerTokenRemaining.textContent = '—';
+      brokerStatusMessage.textContent = error instanceof Error ? error.message : 'Could not load broker status.';
+    } finally {
+      if (brokerRefreshButton) brokerRefreshButton.disabled = false;
+    }
+  }
+
+  async function testBrokerConnection() {
+    if (!brokerStatusMessage || !brokerTestButton) return;
+    brokerTestButton.disabled = true;
+    brokerStatusMessage.textContent = 'Testing read-only broker connection…';
+    let outcomeMessage = '';
+    let connected = false;
+    try {
+      const response = await fetch('/api/trading/indstocks/test-connection', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || 'Broker connection could not be verified.');
+      }
+      connected = true;
+      outcomeMessage =
+        'Broker connection verified successfully. Profile details were not retrieved or displayed. Live orders remain disabled.';
+    } catch (error) {
+      outcomeMessage =
+        error instanceof Error ? error.message : 'Broker connection test failed.';
+    } finally {
+      brokerTestButton.disabled = false;
+    }
+
+    // Reload token metadata and owner alerts after either result. A 401/403
+    // may have invalidated the cached token and created an owner alert.
+    await refreshBrokerStatus();
+    brokerStatusMessage.textContent = outcomeMessage;
+    if (connected && brokerTokenState &&
+        String(brokerTokenState.textContent).toLowerCase().includes('active')) {
+      brokerTokenState.textContent = 'Active · connection verified';
+    }
+  }
+
+  if (brokerRefreshButton) brokerRefreshButton.addEventListener('click', refreshBrokerStatus);
+  if (brokerTestButton) brokerTestButton.addEventListener('click', testBrokerConnection);
+  refreshBrokerStatus();
+  window.setInterval(renderBrokerTokenCountdown, 1000);
+
+  const capital = document.getElementById('tradingCapital');
+  const reserve = document.getElementById('tradingReserve');
+  const reserveAmount = document.getElementById('reserveAmount');
+  const deployableAmount = document.getElementById('deployableAmount');
+  const estimatedCharges = document.getElementById('estimatedCharges');
+  const estimatedSlippageBps = document.getElementById('estimatedSlippageBps');
+  const maxTradeLossInput = document.getElementById('paperMaxTradeLoss');
+  const dailyLossLimitInput = document.getElementById('paperDailyLossLimit');
+  const savePaperSettingsButton = document.getElementById('savePaperSettings');
+  const paperSettingsStatus = document.getElementById('paperSettingsStatus');
+
+  const scannerButton = document.getElementById('runScanner');
+  const scannerUnderlying = document.getElementById('scannerUnderlying');
+  const scannerExpiry = document.getElementById('scannerExpiry');
+  const scannerSide = document.getElementById('scannerSide');
+  const scannerStatus = document.getElementById('scannerStatus');
+  const scannerSummary = document.getElementById('scannerSummary');
+  const scannerRows = document.getElementById('scannerRows');
+  let scannerData = null;
+
+  function displayValue(value, digits = 2) {
+    if (value === null || value === undefined || value === '') return '—';
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toLocaleString('en-IN', { maximumFractionDigits: digits }) : '—';
+  }
+
+  function affordabilityLabel(contract) {
+    const capitalValue = Number(capital && capital.value);
+    const reserveValue = Number(reserve && reserve.value);
+    const chargesText = estimatedCharges && estimatedCharges.value;
+    const slippageText = estimatedSlippageBps && estimatedSlippageBps.value;
+    const premium = Number(contract.quote && contract.quote.last_price);
+    const lotSize = Number(contract.lot_size);
+    if (!Number.isFinite(capitalValue) || capitalValue <= 0 ||
+        !reserve || reserve.value === '' || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > capitalValue ||
+        !chargesText || !slippageText ||
+        !Number.isFinite(Number(chargesText)) || Number(chargesText) < 0 ||
+        !Number.isFinite(Number(slippageText)) || Number(slippageText) < 0 ||
+        !Number.isFinite(premium) || premium <= 0 ||
+        !Number.isInteger(lotSize) || lotSize <= 0 ||
+        contract.quote_status !== 'available') {
+      return 'Not verified';
+    }
+    const deployable = capitalValue - reserveValue;
+    const premiumNotional = premium * lotSize;
+    const slippageCost = premiumNotional * (Number(slippageText) / 10000) * 2;
+    const totalEstimatedCost = premiumNotional + Number(chargesText) + slippageCost;
+    if (!Number.isFinite(totalEstimatedCost)) return 'Not verified';
+    return totalEstimatedCost <= deployable
+      ? 'Affordable · ₹' + displayValue(totalEstimatedCost)
+      : 'Over budget · ₹' + displayValue(totalEstimatedCost);
+  }
+
+  function renderDerivativesSummary() {
+    const fields = {
+      call: document.getElementById('derivCallOi'),
+      put: document.getElementById('derivPutOi'),
+      pcr: document.getElementById('derivPcr'),
+      change: document.getElementById('derivOiChange')
+    };
+    if (!scannerData) {
+      for (const field of Object.values(fields)) if (field) field.textContent = 'Unavailable';
+      return;
+    }
+    const selectedExpiry = scannerExpiry && scannerExpiry.value;
+    const expiryRows = (scannerData.expiries || []).filter(item => !selectedExpiry || item.expiry === selectedExpiry);
+    const quoted = expiryRows.flatMap(item => (item.contracts || [])
+      .filter(contract => contract.quote_status === 'available' && contract.quote));
+    let callOi = 0, putOi = 0, previousOi = 0;
+    let currentComplete = quoted.length > 0;
+    let previousComplete = quoted.length > 0;
+    let callCount = 0, putCount = 0;
+    for (const contract of quoted) {
+      const quote = contract.quote;
+      const oi = Number(quote.oi);
+      if (!Number.isFinite(oi) || oi < 0) {
+        currentComplete = false;
+      } else {
+        if (contract.option_type === 'CE') { callOi += oi; callCount += 1; }
+        if (contract.option_type === 'PE') { putOi += oi; putCount += 1; }
+      }
+      const prior = Number(quote.previous_oi);
+      if (quote.previous_oi === null || quote.previous_oi === undefined ||
+          quote.previous_oi === '' || !Number.isFinite(prior) || prior < 0) {
+        previousComplete = false;
+      } else {
+        previousOi += prior;
+      }
+    }
+    if (fields.call) fields.call.textContent = callCount ? displayValue(callOi, 0) : 'Unavailable';
+    if (fields.put) fields.put.textContent = putCount ? displayValue(putOi, 0) : 'Unavailable';
+    if (fields.pcr) fields.pcr.textContent = currentComplete && callCount && putCount && callOi > 0
+      ? displayValue(putOi / callOi, 3) : 'Unavailable · current OI incomplete';
+    if (fields.change) fields.change.textContent = currentComplete && previousComplete && previousOi > 0
+      ? displayValue(((callOi + putOi - previousOi) / previousOi) * 100, 2) + '%'
+      : 'Unavailable · current or previous OI incomplete';
+  }
+
+  function renderScannerRows() {
+    if (!scannerData || !scannerRows) {
+      renderDerivativesSummary();
+      return;
+    }
+    renderDerivativesSummary();
+    const expiryFilter = scannerExpiry.value;
+    const sideFilter = scannerSide.value;
+    const affordableRows = [];
+    let matchingContracts = 0;
+    let quotedContracts = 0;
+    for (const expiry of scannerData.expiries || []) {
+      if (expiryFilter && expiry.expiry !== expiryFilter) continue;
+      for (const contract of expiry.contracts || []) {
+        if (sideFilter && contract.option_type !== sideFilter) continue;
+        matchingContracts += 1;
+        if (contract.quote_status === 'available' && contract.quote) quotedContracts += 1;
+        if (!affordabilityLabel(contract).startsWith('Affordable')) continue;
+        affordableRows.push({ expiry: expiry.expiry, contract });
+      }
+    }
+    const ranking = window.JarvisTradingRanking;
+    const rankedRows = ranking ? ranking.rankAffordableContracts(affordableRows) : [];
+    const rows = rankedRows.slice(0, 5);
+    scannerRows.replaceChildren();
+    if (scannerSummary) {
+      const quoteCoverage = matchingContracts
+        ? (quotedContracts / matchingContracts * 100).toFixed(1) + '%'
+        : '0.0%';
+      scannerSummary.textContent = 'Quotes available for ' + quotedContracts + '/' + matchingContracts +
+        ' matching contracts (' + quoteCoverage + '). Top ' + rows.length +
+        ' relative-liquidity candidates from ' + rankedRows.length + ' rankable / ' +
+        affordableRows.length + ' affordable contracts. Score = 40% OI percentile + 40% volume percentile + 20% tighter-spread percentile within the current filters. ' +
+        'Not a directional signal, profitability prediction or calibrated probability. Capital-fit estimate only; broker funds and strategy risk are not verified.';
+    }
+    if (!rows.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 17;
+      td.textContent = 'No rankable affordable contracts. A verified quote, positive OI and volume, valid bid/ask spread, valid lot size, and explicit cost/slippage estimates are required.';
+      tr.appendChild(td);
+      scannerRows.appendChild(tr);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    for (const item of rows) {
+      const contract = item.contract;
+      const quote = contract.quote || {};
+      const values = [
+        item.expiry,
+        displayValue(contract.strike_price, 2),
+        contract.option_type || '—',
+        contract.trading_symbol || '—',
+        displayValue(contract.lot_size, 0),
+        displayValue(quote.last_price),
+        displayValue(quote.oi, 0),
+        displayValue(quote.volume, 0),
+        displayValue(item.liquidity_score, 1) + '/100',
+        displayValue(item.spread_pct, 4) + '%',
+        displayValue(quote.iv),
+        displayValue(quote.delta, 4),
+        displayValue(quote.gamma, 6),
+        displayValue(quote.theta, 4),
+        displayValue(quote.vega, 4),
+        contract.quote_status || 'not_returned',
+        affordabilityLabel(contract)
+      ];
+      const tr = document.createElement('tr');
+      for (const value of values) {
+        const td = document.createElement('td');
+        td.textContent = String(value);
+        tr.appendChild(td);
+      }
+      fragment.appendChild(tr);
+    }
+    scannerRows.appendChild(fragment);
+  }
+
+  async function loadScanner() {
+    if (!scannerButton || !scannerUnderlying) return;
+    scannerButton.disabled = true;
+    scannerStatus.textContent = 'Connecting securely…';
+    scannerSummary.textContent = 'Requesting index IDs, expiries, contracts and available live quotes.';
+    try {
+      const symbol = scannerUnderlying.value;
+      const response = await fetch('/api/trading/indstocks/scan/' + encodeURIComponent(symbol), {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || 'Market data is not available.');
+      }
+      scannerData = payload.scanner;
+      scannerExpiry.replaceChildren();
+      const allOption = document.createElement('option');
+      allOption.value = '';
+      allOption.textContent = 'All expiries';
+      scannerExpiry.appendChild(allOption);
+      for (const item of scannerData.expiries || []) {
+        const option = document.createElement('option');
+        option.value = item.expiry;
+        option.textContent = item.expiry;
+        scannerExpiry.appendChild(option);
+      }
+      scannerSummary.textContent =
+        scannerData.contract_count + ' listed CE/PE contracts · ' +
+        scannerData.quoted_count + ' with quote data · ' +
+        scannerData.expiry_count + ' expiries loaded. Only verified affordable complete lots will be shown.';
+      scannerStatus.textContent = 'Read-only market data loaded';
+      renderScannerRows();
+    } catch (error) {
+      refreshBrokerStatus();
+      scannerData = null;
+      scannerRows.replaceChildren();
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 16;
+      td.textContent = error instanceof Error ? error.message : 'Market data connection failed.';
+      tr.appendChild(td);
+      scannerRows.appendChild(tr);
+      scannerSummary.textContent = 'No live data loaded. No recommendations or prices are being fabricated.';
+      scannerStatus.textContent = 'Connection unavailable';
+    } finally {
+      scannerButton.disabled = false;
+    }
+  }
+
+  if (scannerButton) scannerButton.addEventListener('click', loadScanner);
+  if (scannerExpiry) scannerExpiry.addEventListener('change', renderScannerRows);
+  if (scannerSide) scannerSide.addEventListener('change', renderScannerRows);
+
+  const researchUnderlying = document.getElementById('researchUnderlying');
+  const researchExpiryFrom = document.getElementById('researchExpiryFrom');
+  const researchExpiryTo = document.getElementById('researchExpiryTo');
+  const researchExpiry = document.getElementById('researchExpiry');
+  const researchContract = document.getElementById('researchContract');
+  const researchInterval = document.getElementById('researchInterval');
+  const researchStart = document.getElementById('researchStart');
+  const researchEnd = document.getElementById('researchEnd');
+  const researchCosts = document.getElementById('researchCosts');
+  const researchSlippage = document.getElementById('researchSlippage');
+  const researchStatus = document.getElementById('researchStatus');
+  const researchResults = document.getElementById('researchResults');
+
+  async function researchRequest(url) {
+    const response = await fetch(url, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.success) {
+      if (response.status === 503) refreshBrokerStatus();
+      throw new Error(payload.error || 'Historical research request failed.');
+    }
+    return payload;
+  }
+
+  function fillSelect(select, items, valueOf, labelOf, emptyLabel) {
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = emptyLabel;
+    select.appendChild(placeholder);
+    for (const item of items) {
+      const option = document.createElement('option');
+      option.value = valueOf(item);
+      option.textContent = labelOf(item);
+      select.appendChild(option);
+    }
+  }
+
+  async function loadResearchExpiries() {
+    if (!researchExpiryFrom.value || !researchExpiryTo.value) {
+      researchStatus.textContent = 'Choose both expiry-search dates.';
+      return;
+    }
+    researchStatus.textContent = 'Loading verified expired expiries…';
+    try {
+      const query = new URLSearchParams({
+        expiry_from: researchExpiryFrom.value,
+        expiry_to: researchExpiryTo.value
+      });
+      const payload = await researchRequest(
+        '/api/trading/indstocks/expired-expiries/' +
+        encodeURIComponent(researchUnderlying.value) + '?' + query.toString()
+      );
+      fillSelect(researchExpiry, payload.expiries || [], item => item, item => item, 'Select expiry');
+      researchContract.replaceChildren();
+      researchStatus.textContent = (payload.expiries || []).length +
+        ' expired expiries found. Select one to load its contracts.';
+    } catch (error) {
+      researchStatus.textContent = error instanceof Error ? error.message : 'Expiry lookup failed.';
+    }
+  }
+
+  async function loadResearchContracts() {
+    if (!researchExpiry.value) {
+      researchStatus.textContent = 'Select an expired expiry first.';
+      return;
+    }
+    researchStatus.textContent = 'Loading the verified expired CE / PE chain…';
+    try {
+      const payload = await researchRequest(
+        '/api/trading/indstocks/expired-contracts/' +
+        encodeURIComponent(researchUnderlying.value) + '/' +
+        encodeURIComponent(researchExpiry.value)
+      );
+      fillSelect(
+        researchContract,
+        payload.contracts || [],
+        item => item.trading_symbol,
+        item => item.trading_symbol + ' · ' + item.option_type + ' · strike ' + displayValue(item.strike_price, 2),
+        'Select contract'
+      );
+      researchStatus.textContent = (payload.contract_count || 0) +
+        ' verified contracts loaded. Select the exact CE or PE premium contract.';
+    } catch (error) {
+      researchStatus.textContent = error instanceof Error ? error.message : 'Contract lookup failed.';
+    }
+  }
+
+  function localDateEpoch(value, endOfDay) {
+    if (!value) return NaN;
+    return new Date(value + (endOfDay ? 'T23:59:59+05:30' : 'T00:00:00+05:30')).getTime();
+  }
+
+  async function runWalkForward() {
+    if (!researchExpiry.value || !researchContract.value ||
+        !researchStart.value || !researchEnd.value ||
+        researchCosts.value === '' || researchSlippage.value === '') {
+      researchStatus.textContent = 'Select expiry, contract, history dates, estimated round-trip costs and slippage.';
+      return;
+    }
+    const start = localDateEpoch(researchStart.value, false);
+    const end = localDateEpoch(researchEnd.value, true);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      researchStatus.textContent = 'History end date must be after its start date.';
+      return;
+    }
+    const button = document.getElementById('runWalkForward');
+    button.disabled = true;
+    researchStatus.textContent = 'Fetching actual expired option candles and evaluating held-out windows…';
+    researchResults.textContent = 'Evaluation in progress. No live orders will be sent.';
+    try {
+      const query = new URLSearchParams({
+        trading_symbol: researchContract.value,
+        interval: researchInterval.value,
+        start_time: String(start),
+        end_time: String(end),
+        round_trip_cost: researchCosts.value,
+        slippage_bps: researchSlippage.value,
+        train_bars: '260',
+        validation_bars: '40',
+        test_bars: '40'
+      });
+      const payload = await researchRequest(
+        '/api/trading/indstocks/walk-forward/' +
+        encodeURIComponent(researchUnderlying.value) + '/' +
+        encodeURIComponent(researchExpiry.value) + '?' + query.toString()
+      );
+      const evaluation = payload.evaluation;
+      const metrics = evaluation.metrics || {};
+      researchResults.textContent = [
+        payload.trading_symbol + ' · ' + payload.interval + ' · ' + payload.candle_count + ' candles',
+        'Status: ' + evaluation.status + ' · Test windows: ' + evaluation.split_count,
+        'Closed trades: ' + displayValue(metrics.trade_count, 0) + ' · Skipped: ' + displayValue(metrics.skipped_count, 0),
+        'Net P&L: ₹' + displayValue(metrics.net_pnl) + ' · Win rate: ' +
+          (metrics.win_rate === null ? 'Insufficient data' : displayValue(metrics.win_rate * 100) + '%'),
+        'Profit factor: ' + displayValue(metrics.profit_factor) + ' · Expectancy: ₹' +
+          displayValue(metrics.expectancy_per_trade) + ' · Max drawdown: ₹' + displayValue(metrics.max_drawdown),
+        'Historical target-before-stop rate (descriptive only): ' +
+          (metrics.target_before_stop_sample_rate === null ? 'Insufficient data' :
+            displayValue(metrics.target_before_stop_sample_rate * 100) + '%'),
+        'Resolved target/stop outcomes: ' + displayValue(metrics.target_before_stop_sample_count, 0) +
+          ' · Time exits excluded: ' + displayValue(metrics.time_exits, 0),
+        '95% Wilson confidence interval: ' +
+          (Array.isArray(metrics.target_before_stop_wilson_95_ci) &&
+            metrics.target_before_stop_wilson_95_ci.length === 2
+            ? displayValue(metrics.target_before_stop_wilson_95_ci[0] * 100) + '%–' +
+              displayValue(metrics.target_before_stop_wilson_95_ci[1] * 100) + '%'
+            : 'Insufficient data'),
+        'Calibrated probability: NOT AVAILABLE',
+        'Fees/slippage are user-supplied estimates, not broker-verified charges. Historical results do not predict future returns.'
+      ].join('\n');
+      researchStatus.textContent = 'Historical evaluation finished. Review sample size and each test window before drawing conclusions.';
+    } catch (error) {
+      researchResults.textContent = 'No valid evaluation result. Check the selected expired contract, date range and provider limits.';
+      researchStatus.textContent = error instanceof Error ? error.message : 'Walk-forward evaluation failed.';
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  const loadExpiriesButton = document.getElementById('loadResearchExpiries');
+  const loadContractsButton = document.getElementById('loadResearchContracts');
+  const runResearchButton = document.getElementById('runWalkForward');
+  if (loadExpiriesButton) loadExpiriesButton.addEventListener('click', loadResearchExpiries);
+  if (loadContractsButton) loadContractsButton.addEventListener('click', loadResearchContracts);
+  if (runResearchButton) runResearchButton.addEventListener('click', runWalkForward);
+
+  const indicatorButton = document.getElementById('loadIndicators');
+  const indicatorUnderlying = document.getElementById('indicatorUnderlying');
+  const indicatorInterval = document.getElementById('indicatorInterval');
+  const indicatorStart = document.getElementById('indicatorStart');
+  const indicatorEnd = document.getElementById('indicatorEnd');
+  const indicatorStatus = document.getElementById('indicatorStatus');
+  const indicatorMetrics = document.getElementById('indicatorMetrics');
+
+  function renderIndicatorMetrics(payload) {
+    indicatorMetrics.replaceChildren();
+    const snapshot = payload.indicators && payload.indicators.latest;
+    if (!snapshot) {
+      const empty = document.createElement('div');
+      empty.className = 'indicator-empty';
+      empty.textContent = payload.message || 'No indicator values are available for this date range.';
+      indicatorMetrics.appendChild(empty);
+      return;
+    }
+    const summary = document.createElement('div');
+    summary.className = 'indicator-metric indicator-summary';
+    const summaryTitle = document.createElement('small');
+    summaryTitle.textContent = 'Market structure snapshot';
+    const summaryText = document.createElement('strong');
+    const numeric = value => typeof value === 'number' && Number.isFinite(value);
+    const close = payload.indicators.latest_close;
+    const ema9 = snapshot.ema_9, ema20 = snapshot.ema_20;
+    const ema50 = snapshot.ema_50;
+    const rsi = snapshot.rsi_14, macdHist = snapshot.macd_histogram;
+    const adx = snapshot.adx_14;
+    const trendReady = [close, ema9, ema20, ema50].every(numeric);
+    const momentumReady = numeric(rsi) && numeric(macdHist);
+    const trend = !trendReady ? 'Trend: insufficient EMA history' :
+      (close > ema20 && ema9 > ema20 && ema20 > ema50) ? 'Trend alignment: bullish' :
+      (close < ema20 && ema9 < ema20 && ema20 < ema50) ? 'Trend alignment: bearish' :
+      'Trend alignment: mixed';
+    const momentum = !momentumReady ? 'Momentum: insufficient history' :
+      (rsi > 50 && macdHist > 0) ? 'Momentum: positive' :
+      (rsi < 50 && macdHist < 0) ? 'Momentum: negative' : 'Momentum: mixed';
+    const strength = !numeric(adx) ? 'Trend strength: unavailable' :
+      (adx >= 25 ? 'Trend strength: stronger directional movement' :
+        'Trend strength: weak / range-like');
+    summaryText.textContent = trend + ' · ' + momentum + ' · ' + strength +
+      '. Descriptive context only; not an entry signal or probability.';
+    summary.append(summaryTitle, summaryText);
+    indicatorMetrics.appendChild(summary);
+    const metrics = [
+      ['Index close', payload.indicators.latest_close, 2],
+      ['EMA 9', snapshot.ema_9, 2],
+      ['EMA 20', snapshot.ema_20, 2],
+      ['EMA 50', snapshot.ema_50, 2],
+      ['EMA 200', snapshot.ema_200, 2],
+      ['SMA 20', snapshot.sma_20, 2],
+      ['RSI 14', snapshot.rsi_14, 2],
+      ['MACD', snapshot.macd, 4],
+      ['MACD signal', snapshot.macd_signal, 4],
+      ['MACD histogram', snapshot.macd_histogram, 4],
+      ['VWAP', snapshot.vwap, 2],
+      ['ADX 14', snapshot.adx_14, 2],
+      ['ATR 14', snapshot.atr_14, 4],
+      ['Bollinger upper', snapshot.bollinger_upper, 2],
+      ['Bollinger middle', snapshot.bollinger_middle, 2],
+      ['Bollinger lower', snapshot.bollinger_lower, 2],
+      ['Stochastic %K', snapshot.stochastic_k_14, 2],
+      ['Stochastic %D', snapshot.stochastic_d_3, 2],
+      ['Supertrend', snapshot.supertrend_10_3, 2],
+      ['Supertrend direction', snapshot.supertrend_direction === 1 ? 'Bullish' : snapshot.supertrend_direction === -1 ? 'Bearish' : null, 2],
+      ['20-candle support', snapshot.support_20, 2],
+      ['20-candle resistance', snapshot.resistance_20, 2]
+    ];
+    for (const [label, value, digits] of metrics) {
+      const card = document.createElement('div');
+      card.className = 'indicator-metric';
+      const name = document.createElement('small');
+      name.textContent = label;
+      const reading = document.createElement('strong');
+      reading.textContent = typeof value === 'string' ? value : displayValue(value, digits);
+      card.append(name, reading);
+      indicatorMetrics.appendChild(card);
+    }
+  }
+
+  async function loadIndicators() {
+    if (!indicatorButton || !indicatorUnderlying || !indicatorInterval ||
+        !indicatorStart || !indicatorEnd || !indicatorStatus || !indicatorMetrics) return;
+    if (!indicatorStart.value || !indicatorEnd.value) {
+      indicatorStatus.textContent = 'Choose both start and end dates.';
+      return;
+    }
+    const start = localDateEpoch(indicatorStart.value, false);
+    const end = new Date(indicatorEnd.value + 'T00:00:00+05:30').getTime() + 86400000;
+    const interval = indicatorInterval.value;
+    const maxDays = interval === '1day' ? 365 : 7;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      indicatorStatus.textContent = 'End date must be on or after the start date.';
+      return;
+    }
+    if (end - start > maxDays * 86400000) {
+      indicatorStatus.textContent = 'Selected range exceeds the ' + maxDays + '-day limit for this interval.';
+      return;
+    }
+    indicatorButton.disabled = true;
+    indicatorStatus.textContent = 'Loading historical index candles and calculating indicators…';
+    indicatorMetrics.replaceChildren();
+    try {
+      const query = new URLSearchParams({
+        interval,
+        start_time: String(start),
+        end_time: String(end)
+      });
+      const response = await fetch(
+        '/api/trading/indstocks/indicators/' +
+        encodeURIComponent(indicatorUnderlying.value) + '?' + query.toString(),
+        { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } }
+      );
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || 'Historical indicator request failed.');
+      }
+      renderIndicatorMetrics(payload);
+      const status = payload.indicators ? payload.indicators.status : 'no_data';
+      const latest = payload.indicators && payload.indicators.latest_timestamp;
+      const latestDate = latest ? new Date(Number(latest) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'not available';
+      indicatorStatus.textContent = payload.candle_count + ' candles loaded for ' +
+        payload.underlying + ' · ' + interval + ' · ' + status.replaceAll('_', ' ') +
+        ' · Latest candle: ' + latestDate + ' IST.';
+    } catch (error) {
+      refreshBrokerStatus();
+      const empty = document.createElement('div');
+      empty.className = 'indicator-empty';
+      empty.textContent = error instanceof Error ? error.message : 'Indicator request failed.';
+      indicatorMetrics.replaceChildren(empty);
+      indicatorStatus.textContent = 'Historical indicator data unavailable.';
+    } finally {
+      indicatorButton.disabled = false;
+    }
+  }
+
+  if (indicatorButton) indicatorButton.addEventListener('click', loadIndicators);
+
+  function formatINR(value) {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 0
+    }).format(value);
+  }
+
+  function updateCapital() {
+    const amount = Number(capital && capital.value);
+    const reserveValue = Number(reserve && reserve.value);
+    if (!Number.isFinite(amount) || amount <= 0 || !reserve || reserve.value === '' || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > amount) {
+      reserveAmount.textContent = '—';
+      deployableAmount.textContent = '—';
+      return;
+    }
+    const held = reserveValue;
+    reserveAmount.textContent = formatINR(held);
+    deployableAmount.textContent = formatINR(amount - held);
+  }
+
+  if (capital && reserve && reserveAmount && deployableAmount) {
+    capital.addEventListener('input', () => { updateCapital(); renderScannerRows(); });
+    reserve.addEventListener('input', () => { updateCapital(); renderScannerRows(); });
+    updateCapital();
+  }
+  const paperTradeForm = document.getElementById('paperTradeForm');
+  const paperTradeStatus = document.getElementById('paperTradeStatus');
+  const paperCsrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
+  function paperMutationHeaders() {
+    if (!paperCsrfToken) throw new Error('Security token missing. Reload the Trading page.');
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-Jarvis-CSRF-Token': paperCsrfToken
+    };
+  }
+  const paperPositionRows = document.getElementById('paperPositionRows');
+  const paperRefreshButton = document.getElementById('refreshPaperLedger');
+
+  function formatPaperMoney(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    const number = Number(value);
+    return Number.isFinite(number) ? formatINR(number) : '—';
+  }
+
+  async function refreshPaperLedger() {
+    if (!paperTradeStatus) return;
+    if (paperRefreshButton) paperRefreshButton.disabled = true;
+    try {
+      const response = await fetch('/api/trading/paper/snapshot', {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'Paper ledger is unavailable.');
+      const ledger = payload.ledger;
+      const metrics = {
+        paperEquity: ledger.current_equity,
+        paperDeployed: ledger.deployed_capital,
+        paperAvailable: ledger.available_capital,
+        paperOpenRisk: ledger.open_risk_exposure,
+        paperRealizedPnl: ledger.realized_pnl
+      };
+      for (const [id, value] of Object.entries(metrics)) {
+        const node = document.getElementById(id);
+        if (node) node.textContent = formatPaperMoney(value);
+      }
+      const reserveNode = document.getElementById('paperReserveStatus');
+      if (reserveNode) reserveNode.textContent = ledger.reserve_protected ? 'Protected' : 'Reserve breached';
+      paperPositionRows.replaceChildren();
+      const positions = Array.isArray(ledger.positions) ? ledger.positions : [];
+      if (!positions.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 10;
+        cell.textContent = 'No paper positions yet.';
+        row.appendChild(cell);
+        paperPositionRows.appendChild(row);
+      }
+      for (const position of positions.slice().reverse()) {
+        const row = document.createElement('tr');
+        const values = [
+          position.symbol, position.side, position.quantity,
+          formatPaperMoney(position.entry_price), formatPaperMoney(position.stop_price),
+          formatPaperMoney(position.target_price), position.status,
+          formatPaperMoney(position.net_pnl), formatPaperMoney(position.exit_price)
+        ];
+        for (const value of values) {
+          const cell = document.createElement('td');
+          cell.textContent = String(value ?? '—');
+          row.appendChild(cell);
+        }
+        const actionCell = document.createElement('td');
+        if (position.status === 'OPEN') {
+          const exitInput = document.createElement('input');
+          exitInput.type = 'number';
+          exitInput.min = '0';
+          exitInput.step = '0.01';
+          exitInput.placeholder = 'Exit ₹';
+          exitInput.setAttribute('aria-label', 'Exit premium for ' + position.symbol);
+          const closeButton = document.createElement('button');
+          closeButton.type = 'button';
+          closeButton.textContent = 'Close paper';
+          closeButton.dataset.tradeId = position.trade_id;
+          closeButton.addEventListener('click', () => closePaperTrade(position.trade_id, exitInput.value));
+          actionCell.append(exitInput, closeButton);
+        } else {
+          actionCell.textContent = 'Closed';
+        }
+        row.appendChild(actionCell);
+        paperPositionRows.appendChild(row);
+      }
+      paperTradeStatus.textContent = 'Paper ledger loaded. All positions are simulated; no broker order was sent.';
+    } catch (error) {
+      paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper ledger could not be loaded.';
+    } finally {
+      if (paperRefreshButton) paperRefreshButton.disabled = false;
+    }
+  }
+
+  async function closePaperTrade(tradeId, exitPrice) {
+    if (!exitPrice || !Number.isFinite(Number(exitPrice)) || Number(exitPrice) < 0) {
+      paperTradeStatus.textContent = 'Enter a valid exit premium before closing.';
+      return;
+    }
+    paperTradeStatus.textContent = 'Closing simulated paper position…';
+    try {
+      const response = await fetch('/api/trading/paper/trades/' + encodeURIComponent(tradeId) + '/close', {
+        method: 'POST', credentials: 'same-origin',
+        headers: paperMutationHeaders(),
+        body: JSON.stringify({ exit_price: exitPrice })
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'Paper position could not be closed.');
+      paperTradeStatus.textContent = 'Paper position closed and P&L saved.';
+      await refreshPaperLedger();
+    } catch (error) {
+      paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper position could not be closed.';
+    }
+  }
+
+  if (paperTradeForm) {
+    paperTradeForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const values = {
+        symbol: document.getElementById('paperSymbol').value.trim(),
+        side: document.getElementById('paperSide').value,
+        entry_price: document.getElementById('paperEntry').value,
+        stop_price: document.getElementById('paperStop').value,
+        target_price: document.getElementById('paperTarget').value,
+        lot_size: Number(document.getElementById('paperLotSize').value),
+        lots: Number(document.getElementById('paperLots').value),
+        entry_charges: document.getElementById('paperEntryCharges').value,
+        exit_charges_estimate: document.getElementById('paperExitCharges').value,
+        slippage_per_unit: document.getElementById('paperSlippage').value
+      };
+      if (!paperTradeForm.reportValidity()) return;
+      const openButton = document.getElementById('paperOpenButton');
+      openButton.disabled = true;
+      paperTradeStatus.textContent = 'Checking owner risk limits and saving simulated position…';
+      try {
+        const response = await fetch('/api/trading/paper/trades', {
+          method: 'POST', credentials: 'same-origin',
+          headers: paperMutationHeaders(),
+          body: JSON.stringify(values)
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) throw new Error(payload.error || 'Paper position was rejected.');
+        paperTradeForm.reset();
+        paperTradeStatus.textContent = 'Paper position opened and saved. No broker order was sent.';
+        await refreshPaperLedger();
+      } catch (error) {
+        paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper position could not be opened.';
+      } finally {
+        openButton.disabled = false;
+      }
+    });
+  }
+  if (paperRefreshButton) paperRefreshButton.addEventListener('click', refreshPaperLedger);
+
+  async function loadPaperSettings() {
+    if (!paperSettingsStatus) return;
+    paperSettingsStatus.textContent = 'Loading your saved capital and risk settings…';
+    try {
+      const response = await fetch('/api/trading/paper/settings', {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be loaded.');
+      const settings = payload.settings;
+      if (settings) {
+        capital.value = settings.starting_capital;
+        reserve.value = settings.reserve_amount;
+        maxTradeLossInput.value = settings.max_trade_loss_amount;
+        dailyLossLimitInput.value = settings.daily_loss_limit_amount;
+        updateCapital();
+        renderScannerRows();
+        paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded.';
+      } else {
+        paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
+      }
+    } catch (error) {
+      paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be loaded.';
+    }
+  }
+
+  async function savePaperSettings() {
+    if (!paperSettingsStatus || !savePaperSettingsButton) return;
+    const values = {
+      starting_capital: capital.value,
+      reserve_amount: reserve.value,
+      max_trade_loss_amount: maxTradeLossInput.value,
+      daily_loss_limit_amount: dailyLossLimitInput.value
+    };
+    if (Object.values(values).some(value => value === '' || !Number.isFinite(Number(value)))) {
+      paperSettingsStatus.textContent = 'Enter valid amounts in all four fields before saving.';
+      return;
+    }
+    savePaperSettingsButton.disabled = true;
+    paperSettingsStatus.textContent = 'Saving your private settings…';
+    try {
+      const response = await fetch('/api/trading/paper/settings', {
+        method: 'PUT', credentials: 'same-origin', cache: 'no-store',
+        headers: paperMutationHeaders(),
+        body: JSON.stringify(values)
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be saved.');
+      paperSettingsStatus.textContent = 'Capital and risk settings saved securely to your JARVIS account.';
+      updateCapital();
+      renderScannerRows();
+    } catch (error) {
+      paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be saved.';
+    } finally {
+      savePaperSettingsButton.disabled = false;
+    }
+  }
+
+  if (savePaperSettingsButton) savePaperSettingsButton.addEventListener('click', savePaperSettings);
+  if (estimatedCharges) estimatedCharges.addEventListener('input', renderScannerRows);
+  if (estimatedSlippageBps) estimatedSlippageBps.addEventListener('input', renderScannerRows);
+  loadPaperSettings();
+  refreshPaperLedger();
+})();
