@@ -88,15 +88,27 @@ class PaperTradingService:
         return ledger, settings
 
     def snapshot(self, *, lock_token=None):
-        ledger, settings = self._ledger(lock_token=lock_token)
-        return {
-            "success": True,
-            "mode": "PAPER",
-            "live_orders_enabled": False,
-            "settings": settings,
-            "ledger": _json_value(ledger.snapshot()),
-            "trades": self.store.list_trades(self.owner_id, limit=200),
-        }
+        owns_lock = lock_token is None
+        if owns_lock:
+            lock_token = self._acquire_mutation_lock()
+        try:
+            ledger, settings = self._ledger(lock_token=lock_token)
+            if not self.store.renew_owner_lock(
+                self.owner_id, lock_token, lease_seconds=30
+            ):
+                raise ValueError("PAPER_LEDGER_LOCK_LOST")
+            trades = self.store.list_trades(self.owner_id, limit=200)
+            return {
+                "success": True,
+                "mode": "PAPER",
+                "live_orders_enabled": False,
+                "settings": settings,
+                "ledger": _json_value(ledger.snapshot()),
+                "trades": trades,
+            }
+        finally:
+            if owns_lock:
+                self.store.release_owner_lock(self.owner_id, lock_token)
 
     def _acquire_mutation_lock(self):
         token = secrets.token_urlsafe(24)
