@@ -74,6 +74,27 @@ class PaperTradingStore:
         ).fetchone()
         return bool(row and row.get("owner_id") == owner)
 
+    def renew_owner_lock(self, owner_id, lock_token, *, lease_seconds=30):
+        """Extend a live lock without allowing an expired token to revive it."""
+        owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
+        if (
+            isinstance(lease_seconds, bool)
+            or not isinstance(lease_seconds, int)
+            or not 1 <= lease_seconds <= 300
+        ):
+            raise ValueError("lease_seconds must be an integer between 1 and 300.")
+        now = int(self.clock())
+        row = self.db.execute(
+            """UPDATE jarvis_paper_owner_locks
+               SET expires_at = ?
+               WHERE owner_id = ? AND lock_token = ? AND expires_at > ?
+               RETURNING owner_id""",
+            [now + lease_seconds, owner, lock_token, now],
+        ).fetchone()
+        return bool(row and row.get("owner_id") == owner)
+
     def release_owner_lock(self, owner_id, lock_token):
         owner = self._owner(owner_id)
         self.db.execute(
