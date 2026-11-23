@@ -84,6 +84,7 @@ def generate_access_token(
                 headers={"x-api-key": client, "Content-Type": "application/json", "Accept": "application/json"},
                 json={"mpin": pin, "totp": code},
                 timeout=(3.05, 12.0),
+                allow_redirects=False,
             )
         except requests.RequestException as exc:
             raise INDstocksTokenGenerationError("INDstocks token-generation request failed.") from exc
