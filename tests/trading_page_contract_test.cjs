@@ -230,8 +230,8 @@ test('AI Scanner distinguishes failed option-chain requests from contracts with 
   const js = read('static/js/trading.js');
   assert.ok(js.includes("contract.quote_status === 'chain_unavailable'"));
   assert.ok(js.includes("contract.quote_status === 'not_returned'"));
-  assert.ok(js.includes('chain request unavailable: ' + chainUnavailableContracts));
-  assert.ok(js.includes('quote not returned: ' + quoteNotReturnedContracts));
+  assert.ok(js.includes("'; chain request unavailable: ' + chainUnavailableContracts"));
+  assert.ok(js.includes("'; quote not returned: ' + quoteNotReturnedContracts"));
   assert.ok(js.includes('The option-chain request was unavailable for all matching contracts.'));
   assert.ok(js.includes('The option-chain request completed, but the provider returned no quotes for '));
   assert.ok(js.includes('marked available without quote details.'));
