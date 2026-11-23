@@ -207,7 +207,13 @@
   }
 
   function isValidQuoteObject(quote) {
-    return !!quote && typeof quote === 'object' && !Array.isArray(quote);
+    if (!quote || typeof quote !== 'object' || Array.isArray(quote)) return false;
+    const knownQuoteFields = [
+      'last_price', 'oi', 'previous_oi', 'oi_change', 'oi_change_pct',
+      'volume', 'iv', 'delta', 'gamma', 'theta', 'vega',
+      'top_bid_price', 'top_bid_quantity', 'top_ask_price', 'top_ask_quantity'
+    ];
+    return knownQuoteFields.some(field => Object.prototype.hasOwnProperty.call(quote, field));
   }
 
   function safeFiniteNumber(value) {
