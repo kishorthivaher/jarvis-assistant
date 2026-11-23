@@ -29,8 +29,20 @@
       return (lower + (equal - 1) / 2) / (sorted.length - 1) * 100;
     });
   }
+  function contractIdentity(entry, contract) {
+    const expiry = String(entry && entry.expiry || '').trim();
+    const symbol = String(contract && contract.trading_symbol || '').trim().toUpperCase();
+    if (symbol) return expiry + '|symbol|' + symbol;
+    const strike = numeric(contract && contract.strike_price);
+    const side = String(contract && contract.option_type || '').trim().toUpperCase();
+    if (Number.isFinite(strike) && side) {
+      return expiry + '|strike|' + strike + '|side|' + side;
+    }
+    return null;
+  }
   function rankAffordableContracts(entries) {
     const eligible = [];
+    const seenContracts = new Set();
     for (const entry of Array.isArray(entries) ? entries : []) {
       const contract = entry && entry.contract;
       const quote = contract && contract.quote;
@@ -40,7 +52,9 @@
       const bid = numeric(quote && quote.top_bid_price);
       const ask = numeric(quote && quote.top_ask_price);
       const lotSize = numeric(contract && contract.lot_size);
-      if (!contract || contract.quote_status !== 'available' ||
+      if (!contract || typeof contract !== 'object' ||
+          !quote || typeof quote !== 'object' || Array.isArray(quote) ||
+          contract.quote_status !== 'available' ||
           !Number.isFinite(ltp) || ltp <= 0 ||
           !Number.isInteger(lotSize) || lotSize <= 0 ||
           !Number.isFinite(oi) || oi <= 0 ||
@@ -51,6 +65,9 @@
       if (!Number.isFinite(midpoint) || midpoint <= 0) continue;
       const spreadPct = ((ask - bid) / midpoint) * 100;
       if (!Number.isFinite(spreadPct) || spreadPct < 0) continue;
+      const identity = contractIdentity(entry, contract);
+      if (identity && seenContracts.has(identity)) continue;
+      if (identity) seenContracts.add(identity);
       eligible.push({
         expiry: entry.expiry, contract, oi: Math.log1p(oi),
         volume: Math.log1p(volume), spreadQuality: -spreadPct, spreadPct
@@ -74,7 +91,10 @@
       numeric(b.contract.quote.volume) - numeric(a.contract.quote.volume) ||
       numeric(b.contract.quote.oi) - numeric(a.contract.quote.oi) ||
       String(a.expiry || '').localeCompare(String(b.expiry || '')) ||
-      String(a.contract.trading_symbol || '').localeCompare(String(b.contract.trading_symbol || ''))
+      String(a.contract.trading_symbol || '').localeCompare(String(b.contract.trading_symbol || '')) ||
+      numeric(a.contract.strike_price) - numeric(b.contract.strike_price) ||
+      String(a.contract.option_type || '').localeCompare(String(b.contract.option_type || '')) ||
+      numeric(a.contract.lot_size) - numeric(b.contract.lot_size)
     );
   }
   function diagnoseAffordableContracts(entries) {
