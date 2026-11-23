@@ -7,12 +7,25 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 def _amount(value, name):
+    raw = str(value)
+    if len(raw) > 64:
+        raise ValueError(f"{name} exceeds the supported numeric range")
     try:
-        result = Decimal(str(value))
+        result = Decimal(raw)
     except (InvalidOperation, TypeError, ValueError):
         raise ValueError(f"{name} must be a valid number")
     if not result.is_finite():
         raise ValueError(f"{name} must be finite")
+    if result:
+        parts = result.as_tuple()
+        digits = list(parts.digits)
+        exponent = parts.exponent
+        while digits and digits[-1] == 0:
+            digits.pop()
+            exponent += 1
+        adjusted = len(digits) + exponent - 1
+        if len(digits) > 18 or exponent < -8 or adjusted > 18:
+            raise ValueError(f"{name} exceeds the supported numeric range")
     return result
 
 
@@ -76,10 +89,13 @@ class PaperTradingLedger:
             raise ValueError("symbol is required")
         if side not in {"CE", "PE"}:
             raise ValueError("only CE and PE long-option paper positions are supported")
-        if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size <= 0:
-            raise ValueError("lot_size must be a positive integer")
-        if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
-            raise ValueError("lots must be a positive integer")
+        if isinstance(lot_size, bool) or not isinstance(lot_size, int) or not 1 <= lot_size <= 100000:
+            raise ValueError("lot_size must be an integer between 1 and 100000")
+        if isinstance(lots, bool) or not isinstance(lots, int) or not 1 <= lots <= 100000:
+            raise ValueError("lots must be an integer between 1 and 100000")
+        quantity = lot_size * lots
+        if quantity > 1000000:
+            raise ValueError("total paper quantity exceeds the supported limit")
         entry = _amount(entry_price, "entry_price")
         stop = _amount(stop_price, "stop_price")
         target = _amount(target_price, "target_price")
@@ -91,7 +107,6 @@ class PaperTradingLedger:
         if min(entry_fee, exit_fee, slip) < 0:
             raise ValueError("charges and slippage cannot be negative")
 
-        quantity = lot_size * lots
         entry_cost = entry * quantity + entry_fee + slip * quantity
         stop_loss = (entry - stop) * quantity + entry_fee + exit_fee + (slip * quantity * 2)
         remaining_daily = min(

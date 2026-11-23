@@ -191,8 +191,8 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('Top 5 · Relative liquidity only'));
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
-  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-brokercountdown1"));
-  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-brokercountdown1"));
+  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1"));
+  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-papersettingsguard1"));
   assert.ok(js.includes('ranking.rankAffordableContracts(affordableRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
   assert.ok(html.includes('provider quote freshness is not supplied'));
@@ -284,10 +284,44 @@ test('options scanner summary reports quote coverage for the active filters', ()
 test('broker token countdown follows server expiry and clears stale owner alerts on status failure', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
-  assert.ok(html.includes('20261123-brokercountdown1'));
+  assert.ok(html.includes('20261123-papersettingsguard1'));
   assert.ok(js.includes('function renderBrokerTokenCountdown()'));
   assert.ok(js.includes('brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000)'));
   assert.ok(js.includes('window.setInterval(renderBrokerTokenCountdown, 1000)'));
   assert.ok(js.includes("heading.textContent = 'Owner alerts could not be refreshed'"));
   assert.ok(js.includes('do not rely on previously displayed alerts'));
+});
+
+
+test('first-time paper trading setup waits for saved risk settings before loading the ledger', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes("paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';"));
+  assert.ok(js.includes('loadPaperSettings().then((hasSettings) => {'));
+  assert.ok(js.includes('if (hasSettings) {'));
+  assert.ok(js.includes('return true;'));
+  assert.ok(js.includes('return false;'));
+  assert.ok(js.includes('Set your capital and risk limits above, then save to activate the paper ledger.'));
+  assert.ok(js.includes('await refreshPaperLedger();'));
+  assert.ok(js.includes('return null;'));
+  assert.ok(js.includes('hasSettings === false'));
+});
+
+
+test('paper position entry stays disabled until saved risk settings are verified', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes("let paperSettingsReady = false;"));
+  assert.ok(js.includes('if (paperOpenButton) paperOpenButton.disabled = true;'));
+  assert.ok(js.includes('if (!paperSettingsReady) {'));
+  assert.ok(js.includes('paperSettingsReady = true;'));
+  assert.ok(js.includes('openButton.disabled = !paperSettingsReady;'));
+});
+
+test('editing any saved capital or risk amount relocks paper position entry until resaved', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function markPaperSettingsDirty()'));
+  assert.ok(js.includes('paperSettingsReady = false;'));
+  assert.ok(js.includes('if (paperOpenButton) paperOpenButton.disabled = true;'));
+  assert.ok(js.includes('for (const field of [capital, reserve, maxTradeLossInput, dailyLossLimitInput])'));
+  assert.ok(js.includes("field.addEventListener('input', markPaperSettingsDirty)"));
+  assert.ok(js.includes('Save and verify the updated amounts before opening a paper position.'));
 });

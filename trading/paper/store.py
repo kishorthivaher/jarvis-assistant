@@ -74,6 +74,27 @@ class PaperTradingStore:
         ).fetchone()
         return bool(row and row.get("owner_id") == owner)
 
+    def renew_owner_lock(self, owner_id, lock_token, *, lease_seconds=30):
+        """Extend a live lock without allowing an expired token to revive it."""
+        owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
+        if (
+            isinstance(lease_seconds, bool)
+            or not isinstance(lease_seconds, int)
+            or not 1 <= lease_seconds <= 300
+        ):
+            raise ValueError("lease_seconds must be an integer between 1 and 300.")
+        now = int(self.clock())
+        row = self.db.execute(
+            """UPDATE jarvis_paper_owner_locks
+               SET expires_at = ?
+               WHERE owner_id = ? AND lock_token = ? AND expires_at > ?
+               RETURNING owner_id""",
+            [now + lease_seconds, owner, lock_token, now],
+        ).fetchone()
+        return bool(row and row.get("owner_id") == owner)
+
     def release_owner_lock(self, owner_id, lock_token):
         owner = self._owner(owner_id)
         self.db.execute(
@@ -129,12 +150,25 @@ class PaperTradingStore:
             ("starting_capital", "reserve_amount", "max_trade_loss_amount", "daily_loss_limit_amount"),
             values,
         ):
+            raw = str(value)
+            if len(raw) > 64:
+                raise ValueError(f"{name} exceeds the supported numeric range.")
             try:
-                number = Decimal(str(value))
+                number = Decimal(raw)
             except (InvalidOperation, TypeError, ValueError) as exc:
                 raise ValueError(f"{name} must be a valid amount.") from exc
             if not number.is_finite() or number < 0:
                 raise ValueError(f"{name} must be a finite non-negative amount.")
+            if number:
+                parts = number.as_tuple()
+                digits = list(parts.digits)
+                exponent = parts.exponent
+                while digits and digits[-1] == 0:
+                    digits.pop()
+                    exponent += 1
+                adjusted = len(digits) + exponent - 1
+                if len(digits) > 18 or exponent < -8 or adjusted > 18:
+                    raise ValueError(f"{name} exceeds the supported numeric range.")
             parsed.append(format(number, "f"))
         if Decimal(parsed[0]) <= 0 or Decimal(parsed[1]) > Decimal(parsed[0]):
             raise ValueError("Reserve must be between zero and starting capital.")
@@ -197,8 +231,10 @@ class PaperTradingStore:
             })
         return result
 
-    def insert_trade(self, owner_id, *, trade_id, symbol, payload):
+    def insert_trade(self, owner_id, *, trade_id, symbol, payload, lock_token):
         owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
         if not isinstance(trade_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", trade_id):
             raise ValueError("Invalid paper trade ID.")
         if not isinstance(symbol, str) or not symbol.strip() or len(symbol) > 120:
@@ -206,16 +242,27 @@ class PaperTradingStore:
         if not isinstance(payload, dict):
             raise ValueError("Paper trade payload must be an object.")
         now = int(self.clock())
-        self.db.execute(
+        row = self.db.execute(
             """INSERT INTO jarvis_paper_trades (
                    trade_id, owner_id, status, symbol, payload, created_at, updated_at
-               ) VALUES (?, ?, 'OPEN', ?, ?, ?, ?)""",
-            [trade_id, owner, symbol.strip(), self._json(payload), now, now],
-        )
+               )
+               SELECT ?, ?, 'OPEN', ?, ?, ?, ?
+               WHERE EXISTS (
+                   SELECT 1 FROM jarvis_paper_owner_locks
+                   WHERE owner_id = ? AND lock_token = ? AND expires_at > ?
+               )
+               RETURNING trade_id""",
+            [trade_id, owner, symbol.strip(), self._json(payload), now, now,
+             owner, lock_token, now],
+        ).fetchone()
+        if not row:
+            raise PaperStoreError("PAPER_LEDGER_LOCK_LOST")
         return True
 
-    def update_trade(self, owner_id, *, trade_id, payload):
+    def update_trade(self, owner_id, *, trade_id, payload, lock_token):
         owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
         if not isinstance(trade_id, str) or not trade_id:
             raise ValueError("Invalid paper trade ID.")
         if not isinstance(payload, dict):
@@ -225,7 +272,13 @@ class PaperTradingStore:
             """UPDATE jarvis_paper_trades
                SET status = 'CLOSED', payload = ?, updated_at = ?
                WHERE owner_id = ? AND trade_id = ? AND status = 'OPEN'
+                 AND EXISTS (
+                     SELECT 1 FROM jarvis_paper_owner_locks
+                     WHERE owner_id = ? AND lock_token = ? AND expires_at > ?
+                 )
                RETURNING trade_id""",
-            [self._json(payload), now, owner, trade_id],
+            [self._json(payload), now, owner, trade_id, owner, lock_token, now],
         ).fetchone()
-        return bool(row and row.get("trade_id") == trade_id)
+        if not row:
+            raise PaperStoreError("PAPER_LEDGER_LOCK_LOST_OR_TRADE_UNAVAILABLE")
+        return row.get("trade_id") == trade_id

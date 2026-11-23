@@ -726,6 +726,9 @@
   }
   const paperTradeForm = document.getElementById('paperTradeForm');
   const paperTradeStatus = document.getElementById('paperTradeStatus');
+  const paperOpenButton = document.getElementById('paperOpenButton');
+  let paperSettingsReady = false;
+  if (paperOpenButton) paperOpenButton.disabled = true;
   const paperCsrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
   function paperMutationHeaders() {
     if (!paperCsrfToken) throw new Error('Security token missing. Reload the Trading page.');
@@ -855,8 +858,12 @@
         exit_charges_estimate: document.getElementById('paperExitCharges').value,
         slippage_per_unit: document.getElementById('paperSlippage').value
       };
+      if (!paperSettingsReady) {
+        paperTradeStatus.textContent = 'Save and verify your capital and risk limits before opening a paper position.';
+        return;
+      }
       if (!paperTradeForm.reportValidity()) return;
-      const openButton = document.getElementById('paperOpenButton');
+      const openButton = paperOpenButton;
       openButton.disabled = true;
       paperTradeStatus.textContent = 'Checking owner risk limits and saving simulated position…';
       try {
@@ -873,7 +880,7 @@
       } catch (error) {
         paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper position could not be opened.';
       } finally {
-        openButton.disabled = false;
+        openButton.disabled = !paperSettingsReady;
       }
     });
   }
@@ -898,11 +905,15 @@
         updateCapital();
         renderScannerRows();
         paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded.';
-      } else {
-        paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
+        paperSettingsReady = true;
+        if (paperOpenButton) paperOpenButton.disabled = false;
+        return true;
       }
+      paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
+      return false;
     } catch (error) {
       paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be loaded.';
+      return null;
     }
   }
 
@@ -929,8 +940,11 @@
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be saved.');
       paperSettingsStatus.textContent = 'Capital and risk settings saved securely to your JARVIS account.';
+      paperSettingsReady = true;
+      if (paperOpenButton) paperOpenButton.disabled = false;
       updateCapital();
       renderScannerRows();
+      await refreshPaperLedger();
     } catch (error) {
       paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be saved.';
     } finally {
@@ -938,9 +952,33 @@
     }
   }
 
+  function markPaperSettingsDirty() {
+    paperSettingsReady = false;
+    if (paperOpenButton) paperOpenButton.disabled = true;
+    if (paperSettingsStatus) {
+      paperSettingsStatus.textContent =
+        'Risk settings changed. Save and verify the updated amounts before opening a paper position.';
+    }
+  }
+
+  for (const field of [capital, reserve, maxTradeLossInput, dailyLossLimitInput]) {
+    if (field) field.addEventListener('input', markPaperSettingsDirty);
+  }
+
   if (savePaperSettingsButton) savePaperSettingsButton.addEventListener('click', savePaperSettings);
   if (estimatedCharges) estimatedCharges.addEventListener('input', renderScannerRows);
   if (estimatedSlippageBps) estimatedSlippageBps.addEventListener('input', renderScannerRows);
-  loadPaperSettings();
-  refreshPaperLedger();
+  // Load owner settings before requesting a paper-ledger snapshot. A first-time
+  // user has no ledger until all four risk settings have been saved.
+  loadPaperSettings().then((hasSettings) => {
+    if (hasSettings) {
+      refreshPaperLedger();
+    } else if (hasSettings === false && paperTradeStatus) {
+      paperTradeStatus.textContent =
+        'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
+    } else if (paperTradeStatus) {
+      paperTradeStatus.textContent =
+        'Saved capital and risk settings could not be verified. Retry loading settings before opening a paper position.';
+    }
+  });
 })();

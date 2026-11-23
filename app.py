@@ -4535,6 +4535,13 @@ def trading_paper_settings():
                     "success": False,
                     "error": "Close all open paper positions before changing capital or risk limits.",
                 }), 409
+            # The lock may expire while a large trade history is paginated.
+            # Revalidate ownership immediately before changing risk settings.
+            if not store.renew_owner_lock(owner_id, lock_token, lease_seconds=30):
+                return jsonify({
+                    "success": False,
+                    "error": "Paper trading lock expired. Please retry.",
+                }), 409
             data = request_json_object()
             settings = store.save_settings(
                 owner_id,
