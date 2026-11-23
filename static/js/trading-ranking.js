@@ -1,9 +1,20 @@
 (function (root) {
   'use strict';
   function numeric(value) {
-    if (value === null || value === undefined || value === '') return NaN;
+    if (value === null || value === undefined || typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '') ||
+        !['number', 'string'].includes(typeof value)) return NaN;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  function metricState(value, minimum, maximum) {
+    if (value === null || value === undefined ||
+        (typeof value === 'string' && value.trim() === '')) return 'missing';
+    const parsed = numeric(value);
+    if (!Number.isFinite(parsed) ||
+        (minimum !== null && parsed < minimum) ||
+        (maximum !== null && parsed > maximum)) return 'invalid';
+    return 'valid';
   }
   function percentileRanks(values) {
     const sorted = values.slice().sort((a, b) => a - b);
@@ -70,7 +81,12 @@
     const counts = {
       total: 0, rankable: 0, invalidLtp: 0, invalidLotSize: 0,
       invalidOi: 0, invalidVolume: 0, invalidBid: 0, invalidAsk: 0,
-      crossedBook: 0
+      crossedBook: 0,
+      missingIv: 0, invalidIv: 0,
+      missingDelta: 0, invalidDelta: 0,
+      missingGamma: 0, invalidGamma: 0,
+      missingTheta: 0, invalidTheta: 0,
+      missingVega: 0, invalidVega: 0
     };
     for (const entry of Array.isArray(entries) ? entries : []) {
       const contract = entry && entry.contract;
@@ -89,6 +105,16 @@
       if (!Number.isFinite(bid) || bid <= 0) counts.invalidBid += 1;
       if (!Number.isFinite(ask) || ask <= 0) counts.invalidAsk += 1;
       if (Number.isFinite(bid) && Number.isFinite(ask) && ask < bid) counts.crossedBook += 1;
+
+      const analytics = [
+        ['iv', 0, null], ['delta', -1, 1], ['gamma', 0, null],
+        ['theta', null, null], ['vega', 0, null]
+      ];
+      for (const [field, minimum, maximum] of analytics) {
+        const state = metricState(quote && quote[field], minimum, maximum);
+        if (state === 'missing') counts['missing' + field[0].toUpperCase() + field.slice(1)] += 1;
+        if (state === 'invalid') counts['invalid' + field[0].toUpperCase() + field.slice(1)] += 1;
+      }
     }
     counts.rankable = rankAffordableContracts(entries).length;
     return counts;
