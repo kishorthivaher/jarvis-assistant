@@ -316,6 +316,9 @@ test('derivatives panel calculates OI, PCR and previous-OI change without fabric
   assert.ok(html.includes('id="derivPutOi"'));
   assert.ok(html.includes('id="derivPcr"'));
   assert.ok(html.includes('id="derivOiChange"'));
+  assert.ok(html.includes('id="derivCallOiChange"'));
+  assert.ok(html.includes('id="derivPutOiChange"'));
+  assert.ok(js.includes('side.current - side.previous'));
   assert.ok(js.includes('Number(quote.previous_oi)'));
   assert.ok(js.includes('putOi / callOi'));
   assert.ok(js.includes('previous OI incomplete'));
