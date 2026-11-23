@@ -148,6 +148,29 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.assertEqual([row["security_id"] for row in rows], ["1", "2", "3"])
         self.assertEqual(self.session.get.call_count, 2)
 
+    def test_rate_limit_is_shared_across_client_instances_in_worker(self):
+        from unittest.mock import patch
+
+        first = INDstocksReadOnlyClient(
+            "first-token", session=Mock(), min_request_interval=0.21,
+        )
+        second = INDstocksReadOnlyClient(
+            "second-token", session=Mock(), min_request_interval=0.21,
+        )
+        first.session.get.return_value = Mock(
+            status_code=200, ok=True, json=lambda: {"status": "success", "data": []},
+        )
+        second.session.get.return_value = Mock(
+            status_code=200, ok=True, json=lambda: {"status": "success", "data": []},
+        )
+        # First request at t=100; second client starts at 100.01 and must wait.
+        with patch("trading.brokers.indstocks.time.monotonic", side_effect=[100.0, 100.01, 100.22]), \
+             patch("trading.brokers.indstocks.time.sleep") as sleep:
+            first._get("/test")
+            second._get("/test")
+        sleep.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 0.20, places=2)
+
     def test_rate_limit_is_reported_without_retry(self):
         self.response({"error": "Rate limit exceeded"}, status=429)
         with self.assertRaises(INDstocksAPIError) as caught:
