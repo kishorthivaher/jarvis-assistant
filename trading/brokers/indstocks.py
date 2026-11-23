@@ -651,7 +651,12 @@ class INDstocksReadOnlyClient:
                             # liquidity ranking; do not synthesize missing prices or timestamps.
                             greeks = normalized_quote.pop("greeks", {})
                             if isinstance(greeks, dict):
-                                normalized_quote.update(greeks)
+                                # The provider documents exactly four Greek fields.
+                                # Do not let unexpected nested keys overwrite top-level
+                                # market fields such as OI, IV, LTP or bid/ask.
+                                for greek_name in ("delta", "gamma", "theta", "vega"):
+                                    if greek_name in greeks:
+                                        normalized_quote[greek_name] = greeks[greek_name]
                             # INDstocks supplies current and previous OI, but no
                             # precomputed OI-change field. Derive it without
                             # replacing or mutating the provider's raw values.
