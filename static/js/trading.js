@@ -1155,8 +1155,24 @@
       max_trade_loss_amount: maxTradeLossInput.value,
       daily_loss_limit_amount: dailyLossLimitInput.value
     };
-    if (Object.values(values).some(value => value === '' || !Number.isFinite(Number(value)))) {
-      paperSettingsStatus.textContent = 'Enter valid amounts in all four fields before saving.';
+    const amounts = Object.values(values).map(value =>
+      value === '' || typeof value !== 'string' ? NaN : Number(value)
+    );
+    const [startingCapital, reserveValue, maxTradeLoss, dailyLossLimit] = amounts;
+    if (amounts.some(value => !Number.isFinite(value))) {
+      paperSettingsStatus.textContent = 'Enter valid numeric amounts in all four fields before saving.';
+      return;
+    }
+    if (startingCapital <= 0) {
+      paperSettingsStatus.textContent = 'Starting capital must be greater than ₹0.';
+      return;
+    }
+    if (reserveValue < 0 || reserveValue > startingCapital) {
+      paperSettingsStatus.textContent = 'Reserve must be between ₹0 and your starting capital.';
+      return;
+    }
+    if (maxTradeLoss <= 0 || dailyLossLimit <= 0) {
+      paperSettingsStatus.textContent = 'Maximum trade loss and daily loss limit must both be greater than ₹0.';
       return;
     }
     savePaperSettingsButton.disabled = true;
