@@ -282,14 +282,21 @@
       if (!item || typeof item.expiry !== 'string') continue;
       const total = Number(item.contract_count);
       const quoted = Number(item.quoted_count);
-      const validTotal = Number.isFinite(total) && total >= 0 ? total : 0;
-      const validQuoted = Number.isFinite(quoted) && quoted >= 0 ? quoted : 0;
-      const pct = validTotal ? (validQuoted / validTotal * 100).toFixed(1) : '0.0';
+      const validCounts = Number.isInteger(total) && total >= 0 &&
+        Number.isInteger(quoted) && quoted >= 0 && quoted <= total;
       const line = document.createElement('p');
-      line.textContent = item.expiry + ': ' + validQuoted + '/' + validTotal +
-        ' contracts quoted (' + pct + '%)' +
-        (item.chain_error ? ' · option-chain request unavailable' :
-          (validQuoted < validTotal ? ' · partial quote coverage' : ' · all discovered contracts quoted'));
+      if (!validCounts) {
+        line.textContent = item.expiry + ': coverage counts unavailable or inconsistent';
+      } else {
+        const pct = total ? (quoted / total * 100).toFixed(1) : '0.0';
+        let status = 'No discovered contracts to assess';
+        if (item.chain_error) status = 'option-chain request unavailable';
+        else if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
+        else if (quoted > 0) status = 'partial quote coverage';
+        else if (total > 0) status = 'no quotes returned';
+        line.textContent = item.expiry + ': ' + quoted + '/' + total +
+          ' contracts quoted (' + pct + '%) · ' + status;
+      }
       coverage.appendChild(line);
     }
   }
