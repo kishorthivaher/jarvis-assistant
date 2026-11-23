@@ -218,6 +218,14 @@ test('AI Scanner shows per-expiry quote coverage and flags chain failures separa
   assert.ok(js.includes('renderExpiryCoverage(scannerData.expiries)'));
 });
 
+test('AI Scanner refreshes expiry analytics for CE/PE filters and distinguishes unverified affordability', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('renderExpiryCoverage(scannerData.expiries);'));
+  assert.ok(js.includes('overBudgetContracts > 0 && notVerifiedContracts === 0'));
+  assert.ok(js.includes('affordability could not be verified for '));
+  assert.ok(js.includes('Check that capital, reserve, estimated charges, slippage, lot size and LTP are complete and valid'));
+});
+
 test('AI Scanner reports IV and Greeks data quality separately for each expiry', () => {
   const js = read('static/js/trading.js');
   const ranking = read('static/js/trading-ranking.js');
