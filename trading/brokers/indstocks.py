@@ -590,6 +590,10 @@ class INDstocksReadOnlyClient:
         quotes are merged where present; contracts outside the provider's returned
         strike window remain in the result with quote_status='not_returned'.
         """
+        if isinstance(strike_count, bool) or not isinstance(strike_count, int):
+            raise ValueError("strike_count must be an integer.")
+        if not 1 <= strike_count <= 100:
+            raise ValueError("strike_count must be between 1 and 100.")
         symbol = self._validate_underlying(underlying)
         index = self.get_index_security_id(symbol)
         expiries = self.list_expiries(symbol)
