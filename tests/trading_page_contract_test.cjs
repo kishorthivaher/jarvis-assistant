@@ -191,8 +191,8 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('Top 5 · Relative liquidity only'));
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
-  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1"));
-  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-papersettingsguard1"));
+  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-friendlyui1"));
+  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-friendlyui1"));
   assert.ok(js.includes('ranking.rankAffordableContracts(affordableRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
   assert.ok(html.includes('provider quote freshness is not supplied'));
@@ -284,7 +284,7 @@ test('options scanner summary reports quote coverage for the active filters', ()
 test('broker token countdown follows server expiry and clears stale owner alerts on status failure', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
-  assert.ok(html.includes('20261123-papersettingsguard1'));
+  assert.ok(html.includes('20261123-friendlyui1'));
   assert.ok(js.includes('function renderBrokerTokenCountdown()'));
   assert.ok(js.includes('brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000)'));
   assert.ok(js.includes('window.setInterval(renderBrokerTokenCountdown, 1000)'));
@@ -324,4 +324,26 @@ test('editing any saved capital or risk amount relocks paper position entry unti
   assert.ok(js.includes('for (const field of [capital, reserve, maxTradeLossInput, dailyLossLimitInput])'));
   assert.ok(js.includes("field.addEventListener('input', markPaperSettingsDirty)"));
   assert.ok(js.includes('Save and verify the updated amounts before opening a paper position.'));
+});
+
+
+test('AI Trading provides mobile-friendly quick navigation to every major workspace section', () => {
+  const html = read('templates/trading/index.html');
+  const css = read('static/css/trading.css');
+  for (const id of ['overview', 'scanner', 'analysis', 'backtest', 'paper', 'settings']) {
+    assert.ok(html.includes('href="#' + id + '"'));
+    assert.ok(html.includes('id="' + id + '"'));
+  }
+  assert.ok(css.includes('.trading-quick-nav'));
+  assert.ok(css.includes('overflow-x: auto'));
+  assert.ok(css.includes('position: sticky'));
+});
+
+test('AI Trading overview reflects broker configuration instead of a hard-coded disconnected label', () => {
+  const html = read('templates/trading/index.html');
+  const js = read('static/js/trading.js');
+  assert.ok(html.includes('id="brokerConnectionSummary"'));
+  assert.ok(html.includes('id="brokerConnectionDetail"'));
+  assert.ok(js.includes("document.getElementById('brokerConnectionSummary')"));
+  assert.ok(js.includes("document.getElementById('brokerConnectionDetail')"));
 });
