@@ -726,6 +726,9 @@
   }
   const paperTradeForm = document.getElementById('paperTradeForm');
   const paperTradeStatus = document.getElementById('paperTradeStatus');
+  const paperOpenButton = document.getElementById('paperOpenButton');
+  let paperSettingsReady = false;
+  if (paperOpenButton) paperOpenButton.disabled = true;
   const paperCsrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
   function paperMutationHeaders() {
     if (!paperCsrfToken) throw new Error('Security token missing. Reload the Trading page.');
@@ -855,8 +858,12 @@
         exit_charges_estimate: document.getElementById('paperExitCharges').value,
         slippage_per_unit: document.getElementById('paperSlippage').value
       };
+      if (!paperSettingsReady) {
+        paperTradeStatus.textContent = 'Save and verify your capital and risk limits before opening a paper position.';
+        return;
+      }
       if (!paperTradeForm.reportValidity()) return;
-      const openButton = document.getElementById('paperOpenButton');
+      const openButton = paperOpenButton;
       openButton.disabled = true;
       paperTradeStatus.textContent = 'Checking owner risk limits and saving simulated position…';
       try {
@@ -873,7 +880,7 @@
       } catch (error) {
         paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper position could not be opened.';
       } finally {
-        openButton.disabled = false;
+        openButton.disabled = !paperSettingsReady;
       }
     });
   }
@@ -898,6 +905,8 @@
         updateCapital();
         renderScannerRows();
         paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded.';
+        paperSettingsReady = true;
+        if (paperOpenButton) paperOpenButton.disabled = false;
         return true;
       }
       paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
@@ -931,6 +940,8 @@
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be saved.');
       paperSettingsStatus.textContent = 'Capital and risk settings saved securely to your JARVIS account.';
+      paperSettingsReady = true;
+      if (paperOpenButton) paperOpenButton.disabled = false;
       updateCapital();
       renderScannerRows();
       await refreshPaperLedger();
