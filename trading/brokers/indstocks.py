@@ -108,6 +108,7 @@ class INDstocksReadOnlyClient:
                 params=dict(params or {}),
                 headers={"Authorization": token.strip(), "Accept": "application/json"},
                 timeout=self._timeout,
+                allow_redirects=False,
             )
         except requests.RequestException as exc:
             raise INDstocksAPIError("INDstocks network request failed.") from exc
