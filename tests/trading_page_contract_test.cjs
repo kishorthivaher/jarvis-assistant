@@ -418,3 +418,38 @@ test('AI Scanner error rows span all 17 table columns', () => {
   const js = read('static/js/trading.js');
   assert.match(js, /td\.colSpan = 17;\s*td\.textContent = error instanceof Error/);
 });
+
+
+test('liquidity ranking rejects invalid LTP, lot size and incomplete or invalid quote books', () => {
+  const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
+  const make = (symbol, quote = {}, lotSize = 75) => ({
+    expiry: '2026-12-03',
+    contract: {
+      trading_symbol: symbol,
+      lot_size: lotSize,
+      quote_status: 'available',
+      quote: {
+        last_price: 100,
+        oi: 1000,
+        volume: 500,
+        top_bid_price: 99,
+        top_ask_price: 101,
+        ...quote
+      }
+    }
+  });
+  const candidates = [
+    make('VALID'),
+    make('ZERO-LTP', { last_price: 0 }),
+    make('MISSING-LTP', { last_price: null }),
+    make('ZERO-LOT', {}, 0),
+    make('FRACTIONAL-LOT', {}, 75.5),
+    make('NEGATIVE-BID', { top_bid_price: -1 }),
+    make('MISSING-ASK', { top_ask_price: null }),
+    make('INVALID-ASK', { top_ask_price: 'not-a-price' })
+  ];
+  assert.deepEqual(
+    rankAffordableContracts(candidates).map(item => item.contract.trading_symbol),
+    ['VALID']
+  );
+});
