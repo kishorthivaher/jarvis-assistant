@@ -349,7 +349,8 @@
         : '0.0%';
       scannerSummary.textContent = 'Live quotes: ' + quotedContracts + '/' + matchingContracts +
         ' matching contracts (' + quoteCoverage + '). Option-chain request: up to ' +
-        displayValue(scannerData.quote_strike_limit_per_expiry, 0) + ' strikes on each side of ATM (auto-expanded using discovered strikes); coverage is measured against discovered contracts. Affordable complete lots: ' + affordableRows.length +
+        displayValue(scannerData.quote_strike_limit_per_expiry, 0) + ' strikes on each side of ATM (auto-expanded using discovered strikes, capped at 1,000 per expiry); ' +
+        displayValue(scannerData.strike_request_truncated_expiry_count, 0) + ' expiry request(s) reached the cap. Coverage is measured against discovered contracts. Affordable complete lots: ' + affordableRows.length +
         '; over your deployable budget: ' + overBudgetContracts +
         '; not verified: ' + notVerifiedContracts + '. Top ' + rows.length +
         ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
