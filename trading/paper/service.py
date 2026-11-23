@@ -119,6 +119,7 @@ class PaperTradingService:
                 trade_id=trade_id,
                 symbol=symbol,
                 payload={"open_args": _json_value({"trade_id": trade_id, **open_args})},
+                lock_token=lock_token,
             )
             return self.snapshot(lock_token=lock_token)
         finally:
@@ -163,7 +164,8 @@ class PaperTradingService:
                 "exit_charges": None if exit_charges is None else str(exit_charges),
             }
             if not self.store.update_trade(
-                self.owner_id, trade_id=trade_id, payload=payload
+                self.owner_id, trade_id=trade_id, payload=payload,
+                lock_token=lock_token,
             ):
                 raise ValueError("paper position was already closed or is unavailable")
             return self.snapshot(lock_token=lock_token)
