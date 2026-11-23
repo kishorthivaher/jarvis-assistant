@@ -87,6 +87,34 @@ class PaperTradingLedgerRiskTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lots must be a positive integer"):
             ledger.open_position(**open_args(lots=True))
 
+    def test_trade_limit_includes_entry_exit_charges_and_round_trip_slippage(self):
+        ledger = make_ledger(max_trade_loss="120")
+        with self.assertRaisesRegex(ValueError, "MAX_STOP_LOSS_EXCEEDS_OWNER_TRADE_LIMIT"):
+            ledger.open_position(**open_args(
+                entry_charges="5", exit_charges_estimate="5",
+                slippage_per_unit="1",
+            ))
+        # Stop risk = 100 price loss + 5 + 5 charges + 20 round-trip slippage.
+        ledger = make_ledger(max_trade_loss="130")
+        ledger.open_position(**open_args(
+            entry_charges="5", exit_charges_estimate="5",
+            slippage_per_unit="1",
+        ))
+        self.assertEqual(ledger.open_risk_exposure, Decimal("130"))
+
+    def test_realized_loss_reduces_remaining_open_risk_allowance(self):
+        ledger = make_ledger(max_trade_loss="500", daily_loss_limit="200")
+        ledger.open_position(**open_args(trade_id="paper_test_0001"))
+        ledger.close_position(trade_id="paper_test_0001", exit_price="95")
+        # Realized loss is 50, leaving 150 for additional open stop risk.
+        ledger.open_position(**open_args(
+            trade_id="paper_test_0002", stop="95",
+        ))
+        with self.assertRaisesRegex(ValueError, "OWNER_DAILY_LOSS_LIMIT_REACHED"):
+            ledger.open_position(**open_args(
+                trade_id="paper_test_0003", stop="95",
+            ))
+
     def test_snapshot_explicitly_disables_live_orders(self):
         snapshot = make_ledger().snapshot()
         self.assertEqual(snapshot["mode"], "PAPER")
