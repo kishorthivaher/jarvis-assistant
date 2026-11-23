@@ -19,7 +19,8 @@
   function percentileRanks(values) {
     const sorted = values.slice().sort((a, b) => a - b);
     return values.map(value => {
-      if (sorted.length <= 1) return 100;
+      if (sorted.length === 0) return 0;
+      if (sorted.length === 1) return 50;
       let lower = 0;
       let equal = 0;
       for (const candidate of sorted) {
