@@ -66,7 +66,34 @@
       String(a.contract.trading_symbol || '').localeCompare(String(b.contract.trading_symbol || ''))
     );
   }
-  const api = { rankAffordableContracts };
+  function diagnoseAffordableContracts(entries) {
+    const counts = {
+      total: 0, rankable: 0, invalidLtp: 0, invalidLotSize: 0,
+      invalidOi: 0, invalidVolume: 0, invalidBid: 0, invalidAsk: 0,
+      crossedBook: 0
+    };
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      const contract = entry && entry.contract;
+      const quote = contract && contract.quote;
+      counts.total += 1;
+      const ltp = numeric(quote && quote.last_price);
+      const lotSize = numeric(contract && contract.lot_size);
+      const oi = numeric(quote && quote.oi);
+      const volume = numeric(quote && quote.volume);
+      const bid = numeric(quote && quote.top_bid_price);
+      const ask = numeric(quote && quote.top_ask_price);
+      if (!Number.isFinite(ltp) || ltp <= 0) counts.invalidLtp += 1;
+      if (!Number.isInteger(lotSize) || lotSize <= 0) counts.invalidLotSize += 1;
+      if (!Number.isFinite(oi) || oi <= 0) counts.invalidOi += 1;
+      if (!Number.isFinite(volume) || volume <= 0) counts.invalidVolume += 1;
+      if (!Number.isFinite(bid) || bid <= 0) counts.invalidBid += 1;
+      if (!Number.isFinite(ask) || ask <= 0) counts.invalidAsk += 1;
+      if (Number.isFinite(bid) && Number.isFinite(ask) && ask < bid) counts.crossedBook += 1;
+    }
+    counts.rankable = rankAffordableContracts(entries).length;
+    return counts;
+  }
+  const api = { rankAffordableContracts, diagnoseAffordableContracts };
   root.JarvisTradingRanking = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
