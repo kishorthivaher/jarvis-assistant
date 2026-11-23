@@ -45,16 +45,13 @@ class FakePaperStore:
         return True
 
     def renew_owner_lock(self, owner_id, token, *, lease_seconds=30):
+        if getattr(self, "fail_next_renew", False):
+            self.fail_next_renew = False
+            return False
         if self.locks.get(owner_id) != token:
             return False
         self.renewals.append((owner_id, token, lease_seconds))
         return True
-
-    def renew_owner_lock(self, owner_id, token, *, lease_seconds=30):
-        if getattr(self, "fail_next_renew", False):
-            self.fail_next_renew = False
-            return False
-        return self.locks.get(owner_id) == token
 
     def release_owner_lock(self, owner_id, token):
         if self.locks.get(owner_id) == token:
