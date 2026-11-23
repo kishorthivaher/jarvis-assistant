@@ -227,7 +227,9 @@
       call: document.getElementById('derivCallOi'),
       put: document.getElementById('derivPutOi'),
       pcr: document.getElementById('derivPcr'),
-      change: document.getElementById('derivOiChange')
+      change: document.getElementById('derivOiChange'),
+      callChange: document.getElementById('derivCallOiChange'),
+      putChange: document.getElementById('derivPutOiChange')
     };
     if (!scannerData) {
       for (const field of Object.values(fields)) if (field) field.textContent = 'Unavailable';
@@ -237,25 +239,34 @@
     const expiryRows = (scannerData.expiries || []).filter(item => !selectedExpiry || item.expiry === selectedExpiry);
     const quoted = expiryRows.flatMap(item => (item.contracts || [])
       .filter(contract => contract.quote_status === 'available' && contract.quote));
+    const sides = {
+      CE: { current: 0, previous: 0, count: 0, currentComplete: quoted.length > 0, previousComplete: quoted.length > 0 },
+      PE: { current: 0, previous: 0, count: 0, currentComplete: quoted.length > 0, previousComplete: quoted.length > 0 }
+    };
     let callOi = 0, putOi = 0, previousOi = 0;
     let currentComplete = quoted.length > 0;
     let previousComplete = quoted.length > 0;
     let callCount = 0, putCount = 0;
     for (const contract of quoted) {
       const quote = contract.quote;
+      const side = sides[contract.option_type];
       const oi = Number(quote.oi);
       if (!Number.isFinite(oi) || oi < 0) {
         currentComplete = false;
+        if (side) side.currentComplete = false;
       } else {
         if (contract.option_type === 'CE') { callOi += oi; callCount += 1; }
         if (contract.option_type === 'PE') { putOi += oi; putCount += 1; }
+        if (side) { side.current += oi; side.count += 1; }
       }
       const prior = Number(quote.previous_oi);
       if (quote.previous_oi === null || quote.previous_oi === undefined ||
           quote.previous_oi === '' || !Number.isFinite(prior) || prior < 0) {
         previousComplete = false;
+        if (side) side.previousComplete = false;
       } else {
         previousOi += prior;
+        if (side) side.previous += prior;
       }
     }
     if (fields.call) fields.call.textContent = callCount ? displayValue(callOi, 0) : 'Unavailable';
@@ -265,8 +276,14 @@
     if (fields.change) fields.change.textContent = currentComplete && previousComplete && previousOi > 0
       ? displayValue(((callOi + putOi - previousOi) / previousOi) * 100, 2) + '%'
       : 'Unavailable · current or previous OI incomplete';
+    for (const [sideName, field] of [['CE', fields.callChange], ['PE', fields.putChange]]) {
+      const side = sides[sideName];
+      if (!field) continue;
+      field.textContent = side.count > 0 && side.currentComplete && side.previousComplete && side.previous > 0
+        ? displayValue(((side.current - side.previous) / side.previous) * 100, 2) + '%'
+        : 'Unavailable · side OI incomplete';
+    }
   }
-
   function renderExpiryCoverage(expiries) {
     const coverage = document.getElementById('scannerExpiryCoverage');
     if (!coverage) return;
