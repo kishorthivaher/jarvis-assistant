@@ -952,6 +952,19 @@
     }
   }
 
+  function markPaperSettingsDirty() {
+    paperSettingsReady = false;
+    if (paperOpenButton) paperOpenButton.disabled = true;
+    if (paperSettingsStatus) {
+      paperSettingsStatus.textContent =
+        'Risk settings changed. Save and verify the updated amounts before opening a paper position.';
+    }
+  }
+
+  for (const field of [capital, reserve, maxTradeLossInput, dailyLossLimitInput]) {
+    if (field) field.addEventListener('input', markPaperSettingsDirty);
+  }
+
   if (savePaperSettingsButton) savePaperSettingsButton.addEventListener('click', savePaperSettings);
   if (estimatedCharges) estimatedCharges.addEventListener('input', renderScannerRows);
   if (estimatedSlippageBps) estimatedSlippageBps.addEventListener('input', renderScannerRows);
