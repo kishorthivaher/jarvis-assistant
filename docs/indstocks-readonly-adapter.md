@@ -2,9 +2,10 @@
 
 ## Safety boundary
 - This adapter exposes read-only contract/expiry discovery and option-chain methods only.
-- It has no order placement, modification, cancellation, funds transfer, or TOTP/token-generation methods.
-- The access token is read from the server environment variable `INDSTOCKS_ACCESS_TOKEN`.
-- Never put a broker token in browser JavaScript, HTML, Git, logs, or chat.
+- It has no order placement, modification, cancellation, or funds-transfer methods.
+- Authentication is handled separately by `indstocks_auth.py` and `indstocks_token_manager.py`; neither is exposed as a browser endpoint.
+- Managed mode generates a token server-side through INDstocks' documented TOTP endpoint and stores it encrypted in Turso. A legacy static `INDSTOCKS_ACCESS_TOKEN` remains supported when managed credentials are not configured.
+- Never put a broker token, MPIN, Client ID, TOTP secret, or encryption key in browser JavaScript, HTML, Git, logs, or chat.
 - The existing Render service and environment are not modified by this module.
 
 ## Implemented endpoints
@@ -21,10 +22,14 @@ The API's contract-search endpoint is the authoritative source for complete list
 - A hard page limit prevents runaway pagination.
 - HTTP 429 is surfaced to the caller; no aggressive retry loop is used.
 - HTTP 401/403 is surfaced as a sanitized expired/invalid-token error.
-- Token generation is intentionally not automated. INDstocks documents 24-hour token expiry and a single active TOTP-generated token; multiple workers must not rotate tokens independently.
+- INDstocks officially supports server-side TOTP token generation through `POST /generate/token` using Client ID, MPIN and a current TOTP code. The setup/enrolment of TOTP remains a one-time website action; JARVIS does not automate enrolment.
+- Tokens expire 24 hours after generation, and only one TOTP-generated token is live at a time. A successful new generation invalidates the previous token.
+- The managed token manager stores the token encrypted server-side, shares one database-backed refresh lease across workers, and enforces the provider's one-generation-per-60-seconds cooldown. It attempts renewal five minutes before expiry only when the managed credentials and encryption key are configured.
+- A provider-rejected token is invalidated only if it is still the exact cached token; a delayed 401/403 must not erase a newer token.
+- If managed credentials are absent, incomplete, or rejected, JARVIS does not expose secrets or retry aggressively; the owner must correct the server-side configuration or re-authenticate.
 
 ## Not yet connected
-No live credentials are configured. The module is validated with mocked HTTP responses only. A real account read-only smoke test requires the owner to configure an INDstocks access token securely in an approved server-side secret store. Do not deploy or alter Render settings as part of this task.
+No production broker credentials are configured or tested. The adapter and token lifecycle are covered by automated tests, including an isolated non-production Turso integration test. A real account read-only smoke test still requires the owner to configure managed credentials or a static token securely in the approved server-side secret store. Do not deploy or alter Render settings as part of this task.
 
 ## Index security-ID discovery
 The `source=index` instrument master is a CSV with positional index names and security IDs. The adapter parses the documented `EXCH,SEGMENT,SECURITY_ID` columns and resolves:
