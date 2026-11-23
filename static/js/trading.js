@@ -331,7 +331,7 @@
       );
       const total = filteredContracts.length;
       const quotedRows = filteredContracts
-        .filter(contract => contract.quote_status === 'available' && contract.quote)
+        .filter(contract => contract.quote_status === 'available' && isValidQuoteObject(contract.quote))
         .map(contract => ({ expiry: item.expiry, contract }));
       const quoted = quotedRows.length;
       const chainUnavailable = filteredContracts.filter(contract =>
