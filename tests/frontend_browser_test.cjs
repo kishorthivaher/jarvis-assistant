@@ -55,7 +55,7 @@ async function startFlaskBackend() {
 
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (backendProcess.exitCode !== null) {
-      throw new Error(`Flask E2E server exited early:\\n${backendOutput}`);
+      throw new Error(`Flask E2E server exited early:\n${backendOutput}`);
     }
     try {
       const response = await fetch(`${backendUrl}/login`);
@@ -65,7 +65,7 @@ async function startFlaskBackend() {
     }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  throw new Error(`Flask E2E server did not become ready:\\n${backendOutput}`);
+  throw new Error(`Flask E2E server did not become ready:\n${backendOutput}`);
 }
 
 test.before(async () => {
@@ -686,8 +686,8 @@ test('Chromium AI Trading workspace navigation and tables fit a narrow mobile vi
   const tradingHtml = fs.readFileSync(path.join(root, 'templates/trading/index.html'), 'utf8');
   const tradingCss = fs.readFileSync(path.join(root, 'static/css/trading.css'), 'utf8');
   const mobilePage = tradingHtml
-    .replace(/<link[^>]+trading\\.css[^>]*>/i, '<style>' + tradingCss + '</style>')
-    .replace(/<script[\\s\\S]*?<\\/script>/gi, '');
+    .replace(/<link[^>]+trading\.css[^>]*>/i, '<style>' + tradingCss + '</style>')
+    .replace(/<script[\s\S]*?<\/script>/gi, '');
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
   await page.setContent(mobilePage);
   const result = await page.evaluate(() => {
