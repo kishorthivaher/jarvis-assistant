@@ -157,14 +157,15 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         second = INDstocksReadOnlyClient(
             "second-token", session=Mock(), min_request_interval=0.21,
         )
-        first.session.get.return_value = Mock(
+        first._session.get.return_value = Mock(
             status_code=200, ok=True, json=lambda: {"status": "success", "data": []},
         )
-        second.session.get.return_value = Mock(
+        second._session.get.return_value = Mock(
             status_code=200, ok=True, json=lambda: {"status": "success", "data": []},
         )
         # First request at t=100; second client starts at 100.01 and must wait.
-        with patch("trading.brokers.indstocks.time.monotonic", side_effect=[100.0, 100.01, 100.22]), \
+        with patch("trading.brokers.indstocks._last_request_at", 0.0), \
+             patch("trading.brokers.indstocks.time.monotonic", side_effect=[100.0, 100.01, 100.22]), \
              patch("trading.brokers.indstocks.time.sleep") as sleep:
             first._get("/test")
             second._get("/test")
