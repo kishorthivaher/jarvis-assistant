@@ -24,7 +24,7 @@ def _amount(value, name):
             digits.pop()
             exponent += 1
         adjusted = len(digits) + exponent - 1
-        if len(digits) > 24 or exponent < -8 or adjusted > 18:
+        if len(digits) > 18 or exponent < -8 or adjusted > 18:
             raise ValueError(f"{name} exceeds the supported numeric range")
     return result
 
