@@ -150,12 +150,25 @@ class PaperTradingStore:
             ("starting_capital", "reserve_amount", "max_trade_loss_amount", "daily_loss_limit_amount"),
             values,
         ):
+            raw = str(value)
+            if len(raw) > 64:
+                raise ValueError(f"{name} exceeds the supported numeric range.")
             try:
-                number = Decimal(str(value))
+                number = Decimal(raw)
             except (InvalidOperation, TypeError, ValueError) as exc:
                 raise ValueError(f"{name} must be a valid amount.") from exc
             if not number.is_finite() or number < 0:
                 raise ValueError(f"{name} must be a finite non-negative amount.")
+            if number:
+                parts = number.as_tuple()
+                digits = list(parts.digits)
+                exponent = parts.exponent
+                while digits and digits[-1] == 0:
+                    digits.pop()
+                    exponent += 1
+                adjusted = len(digits) + exponent - 1
+                if len(digits) > 24 or exponent < -8 or adjusted > 18:
+                    raise ValueError(f"{name} exceeds the supported numeric range.")
             parsed.append(format(number, "f"))
         if Decimal(parsed[0]) <= 0 or Decimal(parsed[1]) > Decimal(parsed[0]):
             raise ValueError("Reserve must be between zero and starting capital.")
