@@ -115,6 +115,11 @@ class PaperTradingStoreTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "supported numeric range"):
             self.store.save_settings(
+                "owner-a", starting_capital="1234567890123456789", reserve_amount="0",
+                max_trade_loss_amount="100", daily_loss_limit_amount="100",
+            )
+        with self.assertRaisesRegex(ValueError, "supported numeric range"):
+            self.store.save_settings(
                 "owner-a", starting_capital="1000", reserve_amount="0",
                 max_trade_loss_amount="0.000000001", daily_loss_limit_amount="100",
             )
