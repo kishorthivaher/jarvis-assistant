@@ -346,20 +346,33 @@
   }
 
   async function loadScanner() {
-    if (!scannerButton || !scannerUnderlying) return;
+    if (!scannerButton || !scannerUnderlying || !scannerExpiry || !scannerRows) return;
     scannerButton.disabled = true;
     scannerStatus.textContent = 'Connecting securely…';
     scannerSummary.textContent = 'Requesting index IDs, expiries, contracts and available live quotes.';
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 90000);
     try {
       const symbol = scannerUnderlying.value;
       const response = await fetch('/api/trading/indstocks/scan/' + encodeURIComponent(symbol), {
         method: 'GET',
         credentials: 'same-origin',
-        headers: { 'Accept': 'application/json' }
+        headers: { 'Accept': 'application/json' },
+        signal: controller.signal
       });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.error || 'Market data is not available.');
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (_parseError) {
+        throw new Error('Market data service returned an unreadable response. Please retry.');
+      }
+      if (!response.ok || !payload || !payload.success) {
+        throw new Error(payload && payload.error
+          ? payload.error
+          : 'Market data is temporarily unavailable. Please retry.');
+      }
+      if (!payload.scanner || !Array.isArray(payload.scanner.expiries)) {
+        throw new Error('Market data response is incomplete. Please retry.');
       }
       scannerData = payload.scanner;
       scannerExpiry.replaceChildren();
@@ -367,7 +380,8 @@
       allOption.value = '';
       allOption.textContent = 'All expiries';
       scannerExpiry.appendChild(allOption);
-      for (const item of scannerData.expiries || []) {
+      for (const item of scannerData.expiries) {
+        if (!item || typeof item.expiry !== 'string') continue;
         const option = document.createElement('option');
         option.value = item.expiry;
         option.textContent = item.expiry;
@@ -386,12 +400,15 @@
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 17;
-      td.textContent = error instanceof Error ? error.message : 'Market data connection failed.';
+      td.textContent = error && error.name === 'AbortError'
+        ? 'Market data request timed out after 90 seconds. Check the connection and retry.'
+        : (error instanceof Error ? error.message : 'Market data connection failed. Please retry.');
       tr.appendChild(td);
       scannerRows.appendChild(tr);
       scannerSummary.textContent = 'No live data loaded. No recommendations or prices are being fabricated.';
-      scannerStatus.textContent = 'Connection unavailable';
+      scannerStatus.textContent = 'Connection unavailable · Retry available';
     } finally {
+      window.clearTimeout(timeoutId);
       scannerButton.disabled = false;
     }
   }
