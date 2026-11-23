@@ -88,8 +88,12 @@ class PaperTradingLedgerRiskTests(unittest.TestCase):
         ledger = make_ledger()
         with self.assertRaisesRegex(ValueError, "supported numeric range"):
             ledger.open_position(**open_args(entry="1e999999999"))
-        with self.assertRaisesRegex(ValueError, "lots must be a positive integer"):
+        with self.assertRaisesRegex(ValueError, "lots must be an integer"):
             ledger.open_position(**open_args(lots=True))
+        with self.assertRaisesRegex(ValueError, "total paper quantity"):
+            ledger.open_position(**open_args(lot_size=1000, lots=1001))
+        with self.assertRaisesRegex(ValueError, "lots must be an integer"):
+            ledger.open_position(**open_args(lots=100001))
 
     def test_trade_limit_includes_entry_exit_charges_and_round_trip_slippage(self):
         ledger = make_ledger(max_trade_loss="120")
