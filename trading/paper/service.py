@@ -37,7 +37,11 @@ class PaperTradingService:
         self.owner_id = owner_id
         self.clock = clock or time.time
 
-    def _ledger(self):
+    def _ledger(self, *, lock_token=None):
+        if lock_token and not self.store.renew_owner_lock(
+            self.owner_id, lock_token, lease_seconds=30
+        ):
+            raise ValueError("PAPER_LEDGER_LOCK_LOST")
         settings = self.store.get_settings(self.owner_id)
         if not settings:
             raise ValueError("PAPER_SETTINGS_REQUIRED")
@@ -51,6 +55,10 @@ class PaperTradingService:
         records = []
         offset = 0
         while True:
+            if lock_token and not self.store.renew_owner_lock(
+                self.owner_id, lock_token, lease_seconds=30
+            ):
+                raise ValueError("PAPER_LEDGER_LOCK_LOST")
             page = self.store.list_trades(
                 self.owner_id, limit=500, offset=offset
             )
@@ -75,8 +83,8 @@ class PaperTradingService:
                 )
         return ledger, settings
 
-    def snapshot(self):
-        ledger, settings = self._ledger()
+    def snapshot(self, *, lock_token=None):
+        ledger, settings = self._ledger(lock_token=lock_token)
         return {
             "success": True,
             "mode": "PAPER",
@@ -95,8 +103,12 @@ class PaperTradingService:
     def open_trade(self, *, trade_id, **open_args):
         lock_token = self._acquire_mutation_lock()
         try:
-            ledger, _ = self._ledger()
+            ledger, _ = self._ledger(lock_token=lock_token)
             ledger.open_position(trade_id=trade_id, **open_args)
+            if not self.store.renew_owner_lock(
+                self.owner_id, lock_token, lease_seconds=30
+            ):
+                raise ValueError("PAPER_LEDGER_LOCK_LOST")
             symbol = open_args.get("symbol")
             self.store.insert_trade(
                 self.owner_id,
@@ -104,14 +116,14 @@ class PaperTradingService:
                 symbol=symbol,
                 payload={"open_args": _json_value({"trade_id": trade_id, **open_args})},
             )
-            return self.snapshot()
+            return self.snapshot(lock_token=lock_token)
         finally:
             self.store.release_owner_lock(self.owner_id, lock_token)
 
     def close_trade(self, *, trade_id, exit_price, exit_charges=None):
         lock_token = self._acquire_mutation_lock()
         try:
-            ledger, _ = self._ledger()
+            ledger, _ = self._ledger(lock_token=lock_token)
             ledger.close_position(
                 trade_id=trade_id,
                 exit_price=exit_price,
@@ -132,6 +144,10 @@ class PaperTradingService:
                 offset += len(page)
             if not record or record["status"] != "OPEN":
                 raise ValueError("paper position not found or already closed")
+            if not self.store.renew_owner_lock(
+                self.owner_id, lock_token, lease_seconds=30
+            ):
+                raise ValueError("PAPER_LEDGER_LOCK_LOST")
             payload = dict(record["trade"])
             payload["close_args"] = {
                 "trade_id": trade_id,
@@ -142,6 +158,6 @@ class PaperTradingService:
                 self.owner_id, trade_id=trade_id, payload=payload
             ):
                 raise ValueError("paper position was already closed or is unavailable")
-            return self.snapshot()
+            return self.snapshot(lock_token=lock_token)
         finally:
             self.store.release_owner_lock(self.owner_id, lock_token)
