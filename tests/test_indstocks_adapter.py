@@ -254,6 +254,7 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
             }
         })
         result = self.client.scan_index_options("NIFTY")
+        self.assertEqual(result["quote_strike_limit_per_expiry"], 100)
         rows = result["expiries"][0]["contracts"]
         self.assertEqual(result["contract_count"], 3)
         self.assertEqual(result["quoted_count"], 2)
