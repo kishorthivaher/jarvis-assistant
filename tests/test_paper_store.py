@@ -178,6 +178,25 @@ class PaperStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.acquire_owner_lock("owner-a", "x" * 121)
 
+    def test_rejects_invalid_owner_lock_lease_duration(self):
+        for lease_seconds in (True, False, 0, -1, 301, 1.5, "30", None):
+            with self.subTest(lease_seconds=lease_seconds):
+                with self.assertRaises(ValueError):
+                    self.store.acquire_owner_lock(
+                        "owner-a", "token-invalid", lease_seconds=lease_seconds,
+                    )
+        self.assertFalse(getattr(self.db, "locks", {}))
+
+    def test_accepts_owner_lock_lease_duration_boundaries(self):
+        self.assertTrue(self.store.acquire_owner_lock(
+            "owner-a", "token-min", lease_seconds=1,
+        ))
+        self.store.release_owner_lock("owner-a", "token-min")
+        self.assertTrue(self.store.acquire_owner_lock(
+            "owner-a", "token-max", lease_seconds=300,
+        ))
+        self.assertEqual(self.db.locks["owner-a"]["expires_at"], 1534)
+
     def test_rejects_non_json_payload(self):
         with self.assertRaises(ValueError):
             self.store.insert_trade(
