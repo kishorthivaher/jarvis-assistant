@@ -315,3 +315,13 @@ test('paper position entry stays disabled until saved risk settings are verified
   assert.ok(js.includes('paperSettingsReady = true;'));
   assert.ok(js.includes('openButton.disabled = !paperSettingsReady;'));
 });
+
+test('editing any saved capital or risk amount relocks paper position entry until resaved', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function markPaperSettingsDirty()'));
+  assert.ok(js.includes('paperSettingsReady = false;'));
+  assert.ok(js.includes('if (paperOpenButton) paperOpenButton.disabled = true;'));
+  assert.ok(js.includes('for (const field of [capital, reserve, maxTradeLossInput, dailyLossLimitInput])'));
+  assert.ok(js.includes("field.addEventListener('input', markPaperSettingsDirty)"));
+  assert.ok(js.includes('Save and verify the updated amounts before opening a paper position.'));
+});
