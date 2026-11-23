@@ -433,8 +433,11 @@
         td.textContent = 'No contracts match these expiry and option-side filters. Choose another expiry or select CE + PE to broaden the results.';
       } else if (!quotedContracts) {
         td.textContent = 'No live quotes were returned for these contracts. Check the broker connection and retry loading the options chain.';
-      } else if (!affordableRows.length) {
+      } else if (!affordableRows.length && overBudgetContracts > 0 && notVerifiedContracts === 0) {
         td.textContent = 'Quotes were received, but no complete lot fits your available capital after reserve, estimated charges and slippage. Review your capital and cost settings; do not increase risk just to create a result.';
+      } else if (!affordableRows.length) {
+        td.textContent = 'Quotes were received, but affordability could not be verified for ' + notVerifiedContracts +
+          ' contracts. Check that capital, reserve, estimated charges, slippage, lot size and LTP are complete and valid; no trade is being recommended.';
       } else {
         td.textContent = 'Some lots fit your estimated budget, but none has all the liquidity data needed for ranking. Positive open interest, traded volume and a valid bid/ask spread are required. Try refreshing market data later.';
       }
