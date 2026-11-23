@@ -220,7 +220,7 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
 
 
     def test_scanner_rejects_invalid_strike_count_before_provider_calls(self):
-        for value in (0, 101, -1, True, 1.5, "10"):
+        for value in (0, 1001, -1, True, 1.5, "10"):
             with self.subTest(strike_count=value):
                 with patch.object(self.client, "get_index_security_id") as index_lookup:
                     with patch.object(self.client, "list_expiries") as expiry_lookup:
@@ -270,6 +270,31 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.assertEqual(rows[0]["quote"]["top_ask_price"], 100.1)
         self.assertEqual(rows[0]["quote"]["top_ask_quantity"], 30)
         self.assertEqual(rows[2]["quote_status"], "not_returned")
+
+
+    def test_scanner_expands_chain_request_to_cover_discovered_strikes(self):
+        self.client.get_index_security_id = Mock(return_value={
+            "underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"
+        })
+        self.client.list_expiries = Mock(return_value=["2026-12-01"])
+        self.client.search_option_contracts = Mock(return_value=[
+            {"security_id": str(index), "strike_price": 20000 + index * 50,
+             "option_type": "CE"}
+            for index in range(130)
+        ])
+        self.client.get_option_chain = Mock(return_value={"strikes": {}})
+
+        result = self.client.scan_index_options("NIFTY")
+
+        self.assertEqual(
+            self.client.get_option_chain.call_args.kwargs["strike_count"], 130
+        )
+        self.assertEqual(result["quote_strike_limit_per_expiry"], 130)
+        self.assertEqual(
+            result["expiries"][0]["requested_strike_count"], 130
+        )
+        self.assertEqual(result["contract_count"], 130)
+        self.assertEqual(result["quoted_count"], 0)
 
 
     def test_historical_candles_normalize_provider_fields_and_query(self):
