@@ -5026,6 +5026,8 @@ def trading_indstocks_expired_candles(underlying, expiry):
         contracts = client.get_expired_option_contracts(underlying, expiry)
         allowed_symbols = {row["trading_symbol"] for row in contracts}
         raw_symbols = request.args.get("trading_symbols", "")
+        if len(raw_symbols) > 5000:
+            raise ValueError("Selected contract list is too long.")
         symbols = [item.strip().upper() for item in raw_symbols.split(",") if item.strip()]
         if not symbols or len(symbols) > 50:
             raise ValueError("Select between one and fifty contracts.")
