@@ -336,6 +336,8 @@ test('options scanner summary reports quote coverage for the active filters', ()
   assert.match(js, /quotedContracts \/ matchingContracts/);
   assert.match(js, /Quotes available for /);
   assert.match(js, /matching contracts \('/);
+  assert.ok(js.includes('1,000-strikes-per-side cap'));
+  assert.ok(js.includes('up to 2,001 strikes per expiry'));
 });
 
 
