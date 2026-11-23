@@ -564,6 +564,17 @@ test('paper risk settings validate capital, reserve and positive loss limits bef
   assert.ok(js.includes('amounts.some(value => !Number.isFinite(value))'));
 });
 
+test('paper trading refuses to unlock entries when saved risk settings are invalid', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('const savedSettingsValid = savedAmounts.every(Number.isFinite)'));
+  assert.ok(js.includes('savedCapital > 0'));
+  assert.ok(js.includes('savedReserve >= 0 && savedReserve <= savedCapital'));
+  assert.ok(js.includes('savedTradeLoss > 0 && savedDailyLoss > 0'));
+  assert.ok(js.includes('Saved risk settings are invalid or incomplete.'));
+  assert.ok(js.includes('paperSettingsReady = false;'));
+  assert.ok(js.includes('if (paperOpenButton) paperOpenButton.disabled = true;'));
+});
+
 test('editing any saved capital or risk amount relocks paper position entry until resaved', () => {
   const js = read('static/js/trading.js');
   assert.ok(js.includes('function markPaperSettingsDirty()'));
