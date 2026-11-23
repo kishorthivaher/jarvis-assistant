@@ -17,7 +17,7 @@ The API's contract-search endpoint is the authoritative source for complete list
 
 ## Runtime limits and behavior
 - HTTPS only.
-- Serialized read requests with at least 200 ms between requests (below the published 5 requests/second data limit).
+- Serialized read requests with at least 200 ms between requests across all adapter instances in one Python worker. The shared in-process limiter prevents each new HTTP request's client instance from resetting the pacing window. A distributed limiter across multiple Render workers is still pending before relying on the provider's aggregate 5 requests/second limit under multi-worker load.
 - Search pages contain at most 100 rows and stop at the provider's reported count.
 - A hard page limit prevents runaway pagination.
 - HTTP 429 is surfaced to the caller; no aggressive retry loop is used.
