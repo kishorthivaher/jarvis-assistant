@@ -32,17 +32,27 @@
   function contractIdentity(entry, contract) {
     const expiry = String(entry && entry.expiry || '').trim();
     const symbol = String(contract && contract.trading_symbol || '').trim().toUpperCase();
-    if (symbol) return expiry + '|symbol|' + symbol;
     const strike = numeric(contract && contract.strike_price);
     const side = String(contract && contract.option_type || '').trim().toUpperCase();
+    if (symbol && Number.isFinite(strike) && side) {
+      return expiry + '|symbol|' + symbol + '|strike|' + strike + '|side|' + side;
+    }
     if (Number.isFinite(strike) && side) {
       return expiry + '|strike|' + strike + '|side|' + side;
     }
-    return null;
+    return symbol ? expiry + '|symbol|' + symbol : null;
+  }
+  function isBetterDuplicate(candidate, current) {
+    const a = candidate.contract.quote;
+    const b = current.contract.quote;
+    return numeric(a.oi) > numeric(b.oi) ||
+      (numeric(a.oi) === numeric(b.oi) && numeric(a.volume) > numeric(b.volume)) ||
+      (numeric(a.oi) === numeric(b.oi) && numeric(a.volume) === numeric(b.volume) &&
+        candidate.spreadPct < current.spreadPct);
   }
   function rankAffordableContracts(entries) {
-    const eligible = [];
-    const seenContracts = new Set();
+    const byIdentity = new Map();
+    let anonymousIndex = 0;
     for (const entry of Array.isArray(entries) ? entries : []) {
       const contract = entry && entry.contract;
       const quote = contract && contract.quote;
@@ -65,14 +75,15 @@
       if (!Number.isFinite(midpoint) || midpoint <= 0) continue;
       const spreadPct = ((ask - bid) / midpoint) * 100;
       if (!Number.isFinite(spreadPct) || spreadPct < 0) continue;
-      const identity = contractIdentity(entry, contract);
-      if (identity && seenContracts.has(identity)) continue;
-      if (identity) seenContracts.add(identity);
-      eligible.push({
+      const candidate = {
         expiry: entry.expiry, contract, oi: Math.log1p(oi),
         volume: Math.log1p(volume), spreadQuality: -spreadPct, spreadPct
-      });
+      };
+      const identity = contractIdentity(entry, contract) || 'anonymous|' + (++anonymousIndex);
+      const current = byIdentity.get(identity);
+      if (!current || isBetterDuplicate(candidate, current)) byIdentity.set(identity, candidate);
     }
+    const eligible = Array.from(byIdentity.values());
     if (!eligible.length) return [];
     const oiPercentiles = percentileRanks(eligible.map(item => item.oi));
     const volumePercentiles = percentileRanks(eligible.map(item => item.volume));
