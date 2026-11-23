@@ -67,7 +67,11 @@ class PaperTradingService:
                 break
             offset += len(page)
         records.sort(key=lambda item: (int(item["created_at"]), item["trade_id"]))
-        for record in records:
+        for index, record in enumerate(records):
+            if lock_token and index % 500 == 0 and not self.store.renew_owner_lock(
+                self.owner_id, lock_token, lease_seconds=30
+            ):
+                raise ValueError("PAPER_LEDGER_LOCK_LOST")
             payload = record["trade"]
             open_args = payload.get("open_args")
             if not isinstance(open_args, dict):
