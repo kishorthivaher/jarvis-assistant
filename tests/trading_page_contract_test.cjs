@@ -284,7 +284,7 @@ test('options scanner summary reports quote coverage for the active filters', ()
 test('broker token countdown follows server expiry and clears stale owner alerts on status failure', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
-  assert.ok(html.includes('20261123-brokercountdown1'));
+  assert.ok(html.includes('20261123-papersettingsguard1'));
   assert.ok(js.includes('function renderBrokerTokenCountdown()'));
   assert.ok(js.includes('brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000)'));
   assert.ok(js.includes('window.setInterval(renderBrokerTokenCountdown, 1000)'));
@@ -304,4 +304,14 @@ test('first-time paper trading setup waits for saved risk settings before loadin
   assert.ok(js.includes('await refreshPaperLedger();'));
   assert.ok(js.includes('return null;'));
   assert.ok(js.includes('hasSettings === false'));
+});
+
+
+test('paper position entry stays disabled until saved risk settings are verified', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes("let paperSettingsReady = false;"));
+  assert.ok(js.includes('if (paperOpenButton) paperOpenButton.disabled = true;'));
+  assert.ok(js.includes('if (!paperSettingsReady) {'));
+  assert.ok(js.includes('paperSettingsReady = true;'));
+  assert.ok(js.includes('openButton.disabled = !paperSettingsReady;'));
 });
