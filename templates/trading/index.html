@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261123-papersettingsguard1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261123-friendlyui1">
 </head>
 <body class="trading-body">
   <div class="trading-shell">
@@ -35,8 +35,8 @@
       <header class="trading-header">
         <div>
           <div class="eyebrow">PERSONAL MARKET INTELLIGENCE</div>
-          <h1>AI Trading Terminal</h1>
-          <p>Stocks and index options analysis for your private JARVIS workspace.</p>
+          <h1>AI Trading</h1>
+          <p>Your market tools, analysis and paper trades — organized in one place.</p>
         </div>
         <div class="mode-stack">
           <span class="mode-pill">PAPER MODE</span>
@@ -44,7 +44,11 @@
         </div>
       </header>
 
-      <section class="capital-card">
+      <nav class="trading-quick-nav" aria-label="AI Trading sections">
+        <a href="#overview">Overview</a><a href="#scanner">AI Scanner</a><a href="#analysis">Analysis</a><a href="#backtest">Backtest</a><a href="#paper">Paper Trading</a><a href="#settings">Risk Settings</a>
+      </nav>
+
+      <section class="capital-card" id="settings">
         <div class="capital-intro">
           <div class="eyebrow">CAPITAL & RISK FILTER</div>
           <h2>Set your trading budget</h2>
@@ -85,26 +89,26 @@
         <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
       </section>
 
-      <section class="trading-stat-grid">
+      <section class="trading-stat-grid" id="overview">
         <article class="trading-stat"><small>MARKETS IN SCOPE</small><strong>03</strong><span>NIFTY · BANK NIFTY · SENSEX</span></article>
         <article class="trading-stat"><small>OPTIONS SIDES</small><strong>CE + PE</strong><span>All listed strikes and expiries</span></article>
-        <article class="trading-stat"><small>DATA CONNECTION</small><strong class="status-pending">Not connected</strong><span>Broker API setup pending</span></article>
+        <article class="trading-stat"><small>DATA CONNECTION</small><strong id="brokerConnectionSummary" class="status-pending">Checking…</strong><span id="brokerConnectionDetail">Checking secure broker status</span></article>
         <article class="trading-stat"><small>EXECUTION</small><strong>Paper only</strong><span>Live trading locked</span></article>
       </section>
 
-      <section class="trading-section">
+      <section class="trading-section" id="markets">
         <div class="trading-section-head">
           <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Index options watchlist</h2></div>
           <span class="neutral-chip">Waiting for live data</span>
         </div>
         <div class="market-grid">
-          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Available in AI Scanner</span></article>
           <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
           <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
         </div>
       </section>
 
-      <section class="trading-section">
+      <section class="trading-section" id="scanner">
         <div class="trading-section-head">
           <div><div class="eyebrow">LIQUIDITY SHORTLIST</div><h2>Top 5 option contracts</h2></div>
           <span class="neutral-chip">Top 5 · Relative liquidity only</span>
@@ -133,7 +137,7 @@
         </div>
       </section>
 
-      <section class="trading-grid-two">
+      <section class="trading-grid-two" id="analysis">
         <article class="trading-section">
           <div class="eyebrow">TECHNICAL ANALYSIS</div>
           <h2>Indicator engine</h2>
@@ -170,7 +174,7 @@
         </article>
       </section>
 
-      <section class="trading-grid-two">
+      <section class="trading-grid-two" id="intelligence">
         <article class="trading-section probability-card">
           <div class="eyebrow">CALIBRATED AI ESTIMATE</div>
           <h2>Target-before-stop probability</h2>
@@ -203,7 +207,7 @@
         </article>
       </section>
 
-      <section class="trading-section historical-research">
+      <section class="trading-section historical-research" id="backtest">
         <div class="eyebrow">HISTORICAL RESEARCH · READ ONLY</div>
         <h2>Walk-forward option backtest</h2>
         <p>Choose one expired CE/PE contract. Evaluation uses its actual historical premium candles, not index candles. No orders are placed.</p>
@@ -234,7 +238,7 @@
         <div id="researchResults" class="scanner-summary">No backtest result yet. Probability remains unavailable until separate calibration validation.</div>
       </section>
 
-      <section class="trading-section paper-ledger-section">
+      <section class="trading-section paper-ledger-section" id="paper">
         <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
         <h2>Paper Trading Ledger</h2>
         <p>Record a simulated long CE/PE position using your own entry, stop, target, lot size and cost estimates. JARVIS checks your saved capital and rupee risk limits before saving it.</p>
@@ -281,7 +285,7 @@
       <footer class="trading-footer"><a href="/">← Return to JARVIS</a><span>JARVIS AI TRADING · PRIVATE OWNER WORKSPACE</span></footer>
     </main>
   </div>
-  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261123-papersettingsguard1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261123-friendlyui1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261123-friendlyui1" defer></script>
 </body>
 </html>
