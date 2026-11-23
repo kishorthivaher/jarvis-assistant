@@ -387,7 +387,13 @@
           ', volume ' + diagnostics.invalidVolume + ', bid ' + diagnostics.invalidBid +
           ', ask ' + diagnostics.invalidAsk + ', invalid LTP ' + diagnostics.invalidLtp +
           ', invalid lot size ' + diagnostics.invalidLotSize + ', crossed books ' + diagnostics.crossedBook +
-          '. Liquidity-eligible quotes: ' + diagnostics.rankable + '/' + diagnostics.total +
+          '. Analytics data (missing/invalid): IV ' + diagnostics.missingIv + '/' + diagnostics.invalidIv +
+          ', Delta ' + diagnostics.missingDelta + '/' + diagnostics.invalidDelta +
+          ', Gamma ' + diagnostics.missingGamma + '/' + diagnostics.invalidGamma +
+          ', Theta ' + diagnostics.missingTheta + '/' + diagnostics.invalidTheta +
+          ', Vega ' + diagnostics.missingVega + '/' + diagnostics.invalidVega +
+          '. These analytics checks do not independently exclude otherwise valid liquidity quotes. ' +
+          'Liquidity-eligible quotes: ' + diagnostics.rankable + '/' + diagnostics.total +
           '; affordable and rankable: ' + rankedRows.length + '. ' : '') +
         'This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
     }
