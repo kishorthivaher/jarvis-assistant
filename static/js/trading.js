@@ -898,11 +898,13 @@
         updateCapital();
         renderScannerRows();
         paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded.';
-      } else {
-        paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
+        return true;
       }
+      paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
+      return false;
     } catch (error) {
       paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be loaded.';
+      return false;
     }
   }
 
@@ -931,6 +933,7 @@
       paperSettingsStatus.textContent = 'Capital and risk settings saved securely to your JARVIS account.';
       updateCapital();
       renderScannerRows();
+      await refreshPaperLedger();
     } catch (error) {
       paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be saved.';
     } finally {
@@ -941,6 +944,14 @@
   if (savePaperSettingsButton) savePaperSettingsButton.addEventListener('click', savePaperSettings);
   if (estimatedCharges) estimatedCharges.addEventListener('input', renderScannerRows);
   if (estimatedSlippageBps) estimatedSlippageBps.addEventListener('input', renderScannerRows);
-  loadPaperSettings();
-  refreshPaperLedger();
+  // Load owner settings before requesting a paper-ledger snapshot. A first-time
+  // user has no ledger until all four risk settings have been saved.
+  loadPaperSettings().then((hasSettings) => {
+    if (hasSettings) {
+      refreshPaperLedger();
+    } else if (paperTradeStatus) {
+      paperTradeStatus.textContent =
+        'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
+    }
+  });
 })();
