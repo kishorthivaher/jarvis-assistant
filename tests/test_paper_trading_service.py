@@ -69,6 +69,8 @@ class FakePaperStore:
         ]
 
     def insert_trade(self, owner_id, *, trade_id, symbol, payload, lock_token):
+        if self.locks.get(owner_id) != lock_token:
+            raise ValueError("PAPER_LEDGER_LOCK_LOST")
         if trade_id in self.trades:
             raise ValueError("duplicate trade id")
         now = int(self.clock())
@@ -79,6 +81,8 @@ class FakePaperStore:
         return True
 
     def update_trade(self, owner_id, *, trade_id, payload, lock_token):
+        if self.locks.get(owner_id) != lock_token:
+            raise ValueError("PAPER_LEDGER_LOCK_LOST")
         row = self.trades.get(trade_id)
         if not row or row["owner_id"] != owner_id or row["status"] != "OPEN":
             return False
@@ -169,6 +173,29 @@ class PaperTradingServiceTests(unittest.TestCase):
             self.service.open_trade(trade_id="paper_trade_0001", **open_args())
         self.assertEqual(self.store.trades, {})
         self.assertEqual(self.store.locks, {})
+
+    def test_expired_lock_cannot_persist_open_trade(self):
+        original_insert = self.store.insert_trade
+        def replace_lock_then_insert(owner_id, **kwargs):
+            self.store.locks[owner_id] = "new-owner-lock"
+            return original_insert(owner_id, **kwargs)
+        self.store.insert_trade = replace_lock_then_insert
+        with self.assertRaisesRegex(ValueError, "PAPER_LEDGER_LOCK_LOST"):
+            self.service.open_trade(trade_id="paper_trade_0003", **open_args())
+        self.assertNotIn("paper_trade_0003", self.store.trades)
+        self.assertEqual(self.store.locks.get("owner-a"), "new-owner-lock")
+
+    def test_expired_lock_cannot_close_trade(self):
+        self.service.open_trade(trade_id="paper_trade_0004", **open_args())
+        original_update = self.store.update_trade
+        def replace_lock_then_update(owner_id, **kwargs):
+            self.store.locks[owner_id] = "new-owner-lock"
+            return original_update(owner_id, **kwargs)
+        self.store.update_trade = replace_lock_then_update
+        with self.assertRaisesRegex(ValueError, "PAPER_LEDGER_LOCK_LOST"):
+            self.service.close_trade(trade_id="paper_trade_0004", exit_price="120")
+        self.assertEqual(self.store.trades["paper_trade_0004"]["status"], "OPEN")
+        self.assertEqual(self.store.locks.get("owner-a"), "new-owner-lock")
 
     def test_daily_loss_window_resets_at_ist_midnight(self):
         self.service.open_trade(trade_id="paper_trade_0001", **open_args())
