@@ -186,6 +186,16 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
+test('AI Scanner displays successful fetch time without claiming provider quote freshness', () => {
+  const html = read('templates/trading/index.html');
+  const js = read('static/js/trading.js');
+  assert.ok(html.includes('id="scannerUpdatedAt"'));
+  assert.ok(html.includes('Provider quote timestamp is not supplied'));
+  assert.ok(js.includes("timeZone: 'Asia/Kolkata'"));
+  assert.ok(js.includes('Last successful fetch:'));
+  assert.ok(js.includes('freshness cannot be independently verified'));
+});
+
 test('AI Scanner explains empty results using quote, budget and liquidity reasons', () => {
   const js = read('static/js/trading.js');
   assert.ok(js.includes('Live quotes:'));
