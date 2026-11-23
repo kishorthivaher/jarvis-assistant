@@ -619,7 +619,14 @@ class INDstocksReadOnlyClient:
                     continue
                 if math.isfinite(strike_value) and strike_value > 0:
                     unique_strikes.add(strike_value)
-            requested_strike_count = max(strike_count, len(unique_strikes))
+            discovered_strike_count = len(unique_strikes)
+            # Keep requests within the adapter's validated upper bound. If the
+            # discovered universe is larger, report truncation instead of
+            # allowing get_option_chain validation to abort the entire scan.
+            requested_strike_count = min(
+                max(strike_count, discovered_strike_count), 1000
+            )
+            strike_request_truncated = discovered_strike_count > requested_strike_count
             quotes_by_key = {}
             chain_error = None
             try:
@@ -678,6 +685,8 @@ class INDstocksReadOnlyClient:
                 ) if expiry_contract_count else 0.0,
                 "quote_coverage_basis": "discovered_contracts",
                 "requested_strike_count": requested_strike_count,
+                "discovered_strike_count": discovered_strike_count,
+                "strike_request_truncated": strike_request_truncated,
                 "chain_error": chain_error,
                 "contracts": rows,
             })
@@ -696,6 +705,9 @@ class INDstocksReadOnlyClient:
             "quote_coverage_basis": "discovered_contracts",
             "quote_strike_limit_per_expiry": max(
                 (item["requested_strike_count"] for item in results), default=strike_count
+            ),
+            "strike_request_truncated_expiry_count": sum(
+                1 for item in results if item["strike_request_truncated"]
             ),
             "expiries": results,
             "mode": "read_only",
