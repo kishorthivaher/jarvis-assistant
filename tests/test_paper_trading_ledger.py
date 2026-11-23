@@ -80,10 +80,14 @@ class PaperTradingLedgerRiskTests(unittest.TestCase):
                 trade_id="paper_test_0002", stop="100",
             ))
 
-    def test_rejects_non_finite_amounts_and_boolean_lot_counts(self):
+    def test_rejects_non_finite_and_extreme_amounts_and_boolean_lot_counts(self):
         with self.assertRaisesRegex(ValueError, "must be finite"):
             make_ledger(capital="NaN")
+        with self.assertRaisesRegex(ValueError, "supported numeric range"):
+            make_ledger(capital="1e999999999")
         ledger = make_ledger()
+        with self.assertRaisesRegex(ValueError, "supported numeric range"):
+            ledger.open_position(**open_args(entry="1e999999999"))
         with self.assertRaisesRegex(ValueError, "lots must be a positive integer"):
             ledger.open_position(**open_args(lots=True))
 
