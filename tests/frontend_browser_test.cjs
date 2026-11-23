@@ -680,3 +680,35 @@ test('Chromium dashboard remains within a narrow mobile viewport', async () => {
   );
   await page.close();
 });
+
+
+test('Chromium AI Trading workspace navigation and tables fit a narrow mobile viewport', async () => {
+  const tradingHtml = fs.readFileSync(path.join(root, 'templates/trading/index.html'), 'utf8');
+  const tradingCss = fs.readFileSync(path.join(root, 'static/css/trading.css'), 'utf8');
+  const mobilePage = tradingHtml
+    .replace(/<link[^>]+trading\\.css[^>]*>/i, '<style>' + tradingCss + '</style>')
+    .replace(/<script[\\s\\S]*?<\\/script>/gi, '');
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await page.setContent(mobilePage);
+  const result = await page.evaluate(() => {
+    const nav = document.querySelector('.trading-quick-nav');
+    const tableWrap = document.querySelector('.scanner-table-wrap');
+    return {
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      navLinks: nav ? nav.querySelectorAll('a[href^="#"]').length : 0,
+      navScrollable: nav ? nav.scrollWidth > nav.clientWidth : false,
+      tableWrapWidth: tableWrap ? tableWrap.getBoundingClientRect().width : 0,
+      tableWidth: tableWrap ? tableWrap.scrollWidth : 0,
+      liveTradingLocked: document.body.innerText.includes('Live trading is locked.')
+    };
+  });
+  assert.ok(result.document <= result.viewport + 1,
+    'AI Trading page overflows mobile viewport: ' + JSON.stringify(result));
+  assert.equal(result.navLinks, 6);
+  assert.ok(result.navScrollable, 'Quick navigation should scroll horizontally on mobile');
+  assert.ok(result.tableWrapWidth <= result.viewport);
+  assert.ok(result.tableWidth >= result.tableWrapWidth);
+  assert.ok(result.liveTradingLocked);
+  await page.close();
+});
