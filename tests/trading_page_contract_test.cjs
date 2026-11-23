@@ -226,6 +226,17 @@ test('AI Scanner refreshes expiry analytics for CE/PE filters and distinguishes 
   assert.ok(js.includes('Check that capital, reserve, estimated charges, slippage, lot size and LTP are complete and valid'));
 });
 
+test('AI Scanner distinguishes failed option-chain requests from contracts with no returned quotes', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes("contract.quote_status === 'chain_unavailable'"));
+  assert.ok(js.includes("contract.quote_status === 'not_returned'"));
+  assert.ok(js.includes('chain request unavailable: ' + chainUnavailableContracts));
+  assert.ok(js.includes('quote not returned: ' + quoteNotReturnedContracts));
+  assert.ok(js.includes('The option-chain request was unavailable for all matching contracts.'));
+  assert.ok(js.includes('The option-chain request completed, but the provider returned no quotes for '));
+  assert.ok(js.includes('marked available without quote details.'));
+});
+
 test('AI Scanner reports IV and Greeks data quality separately for each expiry', () => {
   const js = read('static/js/trading.js');
   const ranking = read('static/js/trading-ranking.js');
