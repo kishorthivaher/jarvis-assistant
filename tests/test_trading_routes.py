@@ -613,5 +613,19 @@ class TradingRouteIntegrationTests(unittest.TestCase):
         self.assertFalse(payload["live_orders_enabled"])
 
 
+    def test_trading_workspace_and_api_responses_are_never_cached(self):
+        page = self.client.get("/trading")
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.headers.get("Cache-Control"), "no-store, max-age=0")
+        self.assertEqual(page.headers.get("Pragma"), "no-cache")
+        self.assertEqual(page.headers.get("Expires"), "0")
+
+        api = self.client.get("/api/trading/cache-policy-probe")
+        self.assertEqual(api.status_code, 404)
+        self.assertEqual(api.headers.get("Cache-Control"), "no-store, max-age=0")
+        self.assertEqual(api.headers.get("Pragma"), "no-cache")
+        self.assertEqual(api.headers.get("Expires"), "0")
+
+
 if __name__ == "__main__":
     unittest.main()
