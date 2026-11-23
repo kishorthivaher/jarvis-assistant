@@ -1128,13 +1128,34 @@
       if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be loaded.');
       const settings = payload.settings;
       if (settings) {
-        capital.value = settings.starting_capital;
-        reserve.value = settings.reserve_amount;
-        maxTradeLossInput.value = settings.max_trade_loss_amount;
-        dailyLossLimitInput.value = settings.daily_loss_limit_amount;
+        const savedAmounts = [
+          settings.starting_capital,
+          settings.reserve_amount,
+          settings.max_trade_loss_amount,
+          settings.daily_loss_limit_amount
+        ].map(value => {
+          if (value === null || value === undefined || value === '' || typeof value === 'boolean') return NaN;
+          return Number(value);
+        });
+        const [savedCapital, savedReserve, savedTradeLoss, savedDailyLoss] = savedAmounts;
+        const savedSettingsValid = savedAmounts.every(Number.isFinite) &&
+          savedCapital > 0 &&
+          savedReserve >= 0 && savedReserve <= savedCapital &&
+          savedTradeLoss > 0 && savedDailyLoss > 0;
+        if (!savedSettingsValid) {
+          paperSettingsReady = false;
+          if (paperOpenButton) paperOpenButton.disabled = true;
+          paperSettingsStatus.textContent =
+            'Saved risk settings are invalid or incomplete. Correct all four amounts and save again before paper trading.';
+          return false;
+        }
+        capital.value = String(savedCapital);
+        reserve.value = String(savedReserve);
+        maxTradeLossInput.value = String(savedTradeLoss);
+        dailyLossLimitInput.value = String(savedDailyLoss);
         updateCapital();
         renderScannerRows();
-        paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded.';
+        paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded and verified.';
         paperSettingsReady = true;
         if (paperOpenButton) paperOpenButton.disabled = false;
         return true;
