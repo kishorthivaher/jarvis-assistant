@@ -55,6 +55,12 @@ class PaperTradingStore:
         owner = self._owner(owner_id)
         if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
             raise ValueError("Invalid paper lock token.")
+        if (
+            isinstance(lease_seconds, bool)
+            or not isinstance(lease_seconds, int)
+            or not 1 <= lease_seconds <= 300
+        ):
+            raise ValueError("lease_seconds must be an integer between 1 and 300.")
         now = int(self.clock())
         row = self.db.execute(
             """INSERT INTO jarvis_paper_owner_locks (owner_id, lock_token, expires_at)
