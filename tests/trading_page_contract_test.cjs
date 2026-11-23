@@ -347,3 +347,13 @@ test('AI Trading overview reflects broker configuration instead of a hard-coded 
   assert.ok(js.includes("document.getElementById('brokerConnectionSummary')"));
   assert.ok(js.includes("document.getElementById('brokerConnectionDetail')"));
 });
+
+
+test('AI Trading page explains common options terms in plain language', () => {
+  const html = read('templates/trading/index.html');
+  assert.ok(html.includes('CE = Call option'));
+  assert.ok(html.includes('PE = Put option'));
+  assert.ok(html.includes('OI = Open Interest'));
+  assert.ok(html.includes('not a buy/sell signal'));
+  assert.ok(html.includes('Select in AI Scanner'));
+});
