@@ -348,6 +348,17 @@ class TradingRouteIntegrationTests(unittest.TestCase):
         self.assertNotIn("do-not-return-this", response.get_data(as_text=True))
         self.assertFalse(payload["live_orders_enabled"])
 
+    def test_expired_candles_rejects_oversized_contract_query_before_provider_call(self):
+        with patch.dict(os.environ, {"INDSTOCKS_ACCESS_TOKEN": "test-only-token"}):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                response = self.client.get(
+                    "/api/trading/indstocks/expired-candles/NIFTY/2025-06-26"
+                    "?trading_symbols=" + ("A" * 5001)
+                )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("too long", response.get_json()["error"].lower())
+        client_factory.assert_not_called()
+
     def test_walk_forward_uses_verified_expired_option_premium_candles(self):
         symbol = "NIFTY25JUN2625000CE"
         contracts = [
