@@ -98,13 +98,13 @@
 
       <section class="trading-section" id="markets">
         <div class="trading-section-head">
-          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Index options watchlist</h2></div>
+          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Choose a market</h2><p class="section-footnote">Pick NIFTY, BANK NIFTY or SENSEX in the AI Scanner to request its options data.</p></div>
           <span class="neutral-chip">Waiting for live data</span>
         </div>
         <div class="market-grid">
           <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Available in AI Scanner</span></article>
-          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
-          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
+          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
         </div>
       </section>
 
@@ -113,6 +113,7 @@
           <div><div class="eyebrow">LIQUIDITY SHORTLIST</div><h2>Top 5 option contracts</h2></div>
           <span class="neutral-chip">Top 5 · Relative liquidity only</span>
         </div>
+        <p class="section-footnote">Choose an index, then load its options chain. CE = Call option · PE = Put option. The shortlist ranks liquidity; it is not a buy/sell signal.</p>
         <div class="scanner-controls">
           <label>Index
             <select id="scannerUnderlying">
@@ -161,7 +162,8 @@
         </article>
         <article class="trading-section">
           <div class="eyebrow">OPTIONS INTELLIGENCE</div>
-          <h2>Derivatives analysis</h2>
+          <h2>Understand market activity</h2>
+          <p class="section-footnote">OI = Open Interest (contracts still open). PCR compares PE open interest with CE open interest. These values describe activity, not guaranteed direction.</p>
           <div class="analysis-list">
             <div><span>Aggregate CE open interest</span><b id="derivCallOi">Unavailable</b></div>
             <div><span>Aggregate PE open interest</span><b id="derivPutOi">Unavailable</b></div>
