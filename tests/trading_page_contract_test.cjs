@@ -186,6 +186,14 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
+test('available quotes must be plain objects before counting as returned market data', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('function isValidQuoteObject(quote)'));
+  assert.ok(js.includes("return !!quote && typeof quote === 'object' && !Array.isArray(quote);"));
+  assert.ok(js.includes("contract.quote_status === 'available' && isValidQuoteObject(contract.quote)"));
+  assert.ok(js.includes("contract.quote_status === 'available' && !isValidQuoteObject(contract.quote)"));
+});
+
 test('affordability rejects coercible booleans, blank numbers and malformed quote objects', () => {
   const js = read('static/js/trading.js');
   assert.ok(js.includes('function safeFiniteNumber(value)'));
