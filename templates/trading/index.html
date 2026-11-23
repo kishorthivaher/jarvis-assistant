@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="Private JARVIS AI Trading workspace">
+  <meta name="jarvis-csrf-token" content="{{ paper_csrf_token }}">
+  <title>JARVIS — AI Trading</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261123-brokercountdown1">
+</head>
+<body class="trading-body">
+  <div class="trading-shell">
+    <aside class="trading-sidebar">
+      <a class="brand" href="/" aria-label="JARVIS home">
+        <span class="brand-orb">J</span>
+        <span><strong>JARVIS</strong><small>PERSONAL AI SYSTEM</small></span>
+      </a>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="trading-navigation" aria-label="Trading navigation">
+        <a class="trading-nav-link" href="/">← JARVIS Command Center</a>
+        <a class="trading-nav-link active" href="/trading">⌁ AI Trading</a>
+      </nav>
+      <div class="trading-sidebar-note">
+        <span class="pulse-dot"></span>
+        <div><strong>PRIVATE WORKSPACE</strong><small>Owner access only</small></div>
+      </div>
+    </aside>
+
+    <main class="trading-main">
+      <header class="trading-header">
+        <div>
+          <div class="eyebrow">PERSONAL MARKET INTELLIGENCE</div>
+          <h1>AI Trading Terminal</h1>
+          <p>Stocks and index options analysis for your private JARVIS workspace.</p>
+        </div>
+        <div class="mode-stack">
+          <span class="mode-pill">PAPER MODE</span>
+          <small>Live orders disabled</small>
+        </div>
+      </header>
+
+      <section class="capital-card">
+        <div class="capital-intro">
+          <div class="eyebrow">CAPITAL & RISK FILTER</div>
+          <h2>Set your trading budget</h2>
+          <p>Enter your own capital and reserve amounts. JARVIS recalculates the usable budget from those values; no preset rupee amount is assumed.</p>
+        </div>
+        <div class="capital-controls">
+          <label>Starting capital (₹)
+            <input id="tradingCapital" type="number" min="1" step="100" placeholder="Enter your capital amount" inputmode="numeric" required>
+          </label>
+          <label>Reserve amount (₹)
+            <input id="tradingReserve" type="number" min="0" step="100" placeholder="Enter amount to keep aside" inputmode="numeric" required>
+          </label>
+        </div>
+        <div class="capital-results">
+          <div><small>Reserve amount</small><strong id="reserveAmount">Not set</strong></div>
+          <div><small>Maximum deployable</small><strong id="deployableAmount">Not set</strong></div>
+        </div>
+        <div class="capital-controls">
+          <label>Maximum loss per trade (₹)
+            <input id="paperMaxTradeLoss" type="number" min="0.01" step="0.01" placeholder="Enter your limit" inputmode="decimal" required>
+          </label>
+          <label>Maximum daily loss (₹)
+            <input id="paperDailyLossLimit" type="number" min="0.01" step="0.01" placeholder="Enter your limit" inputmode="decimal" required>
+          </label>
+        </div>
+        <div class="capital-controls">
+          <button id="savePaperSettings" type="button">Save capital & risk settings</button>
+          <small id="paperSettingsStatus" role="status">Enter your amounts and save. Settings are private to your JARVIS account.</small>
+        </div>
+        <div class="capital-controls">
+          <label>Estimated round-trip charges & taxes per lot (₹)
+            <input id="estimatedCharges" type="number" min="0" step="0.01" placeholder="Required estimate" inputmode="decimal">
+          </label>
+          <label>Estimated slippage (bps each side)
+            <input id="estimatedSlippageBps" type="number" min="0" max="9999" step="0.1" placeholder="Required estimate" inputmode="decimal">
+          </label>
+        </div>
+        <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
+      </section>
+
+      <section class="trading-stat-grid">
+        <article class="trading-stat"><small>MARKETS IN SCOPE</small><strong>03</strong><span>NIFTY · BANK NIFTY · SENSEX</span></article>
+        <article class="trading-stat"><small>OPTIONS SIDES</small><strong>CE + PE</strong><span>All listed strikes and expiries</span></article>
+        <article class="trading-stat"><small>DATA CONNECTION</small><strong class="status-pending">Not connected</strong><span>Broker API setup pending</span></article>
+        <article class="trading-stat"><small>EXECUTION</small><strong>Paper only</strong><span>Live trading locked</span></article>
+      </section>
+
+      <section class="trading-section">
+        <div class="trading-section-head">
+          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Index options watchlist</h2></div>
+          <span class="neutral-chip">Waiting for live data</span>
+        </div>
+        <div class="market-grid">
+          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+        </div>
+      </section>
+
+      <section class="trading-section">
+        <div class="trading-section-head">
+          <div><div class="eyebrow">LIQUIDITY SHORTLIST</div><h2>Top 5 option contracts</h2></div>
+          <span class="neutral-chip">Top 5 · Relative liquidity only</span>
+        </div>
+        <div class="scanner-controls">
+          <label>Index
+            <select id="scannerUnderlying">
+              <option value="NIFTY">NIFTY 50</option>
+              <option value="BANKNIFTY">BANK NIFTY</option>
+              <option value="SENSEX">SENSEX</option>
+            </select>
+          </label>
+          <button id="runScanner" type="button">Load full options chain</button>
+          <span id="scannerStatus" role="status" aria-live="polite">Waiting for secure broker connection</span>
+        </div>
+        <div class="scanner-filters">
+          <label>Expiry <select id="scannerExpiry"><option value="">All expiries</option></select></label>
+          <label>Option side <select id="scannerSide"><option value="">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></label>
+        </div>
+        <div id="scannerSummary" class="scanner-summary">No live prices or trade recommendations are being fabricated. Connect the broker feed to display verified market data. Ranking uses relative OI, volume and top-of-book spread; provider quote freshness is not supplied, so verify current prices before acting. This is not a buy/sell signal.</div>
+        <div class="scanner-table-wrap">
+          <table class="scanner-table">
+            <thead><tr><th>Expiry</th><th>Strike</th><th>Side</th><th>Symbol</th><th>Lot</th><th>LTP</th><th>OI</th><th>Volume</th><th>Liquidity score</th><th>Spread %</th><th>IV</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Quote status</th><th>Capital filter</th></tr></thead>
+            <tbody id="scannerRows"><tr><td colspan="17">Data not connected</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="trading-grid-two">
+        <article class="trading-section">
+          <div class="eyebrow">TECHNICAL ANALYSIS</div>
+          <h2>Indicator engine</h2>
+          <p class="section-footnote">Historical underlying-index candles only. Select a period to calculate indicators; this is not an option-premium chart or a buy/sell recommendation.</p>
+          <div class="scanner-controls indicator-controls">
+            <label>Index
+              <select id="indicatorUnderlying"><option value="NIFTY">NIFTY 50</option><option value="BANKNIFTY">BANK NIFTY</option><option value="SENSEX">SENSEX</option></select>
+            </label>
+            <label>Interval
+              <select id="indicatorInterval"><option value="5minute">5 minute · max 7 days</option><option value="15minute">15 minute · max 7 days</option><option value="1day">1 day · max 365 days</option></select>
+            </label>
+            <label>From <input id="indicatorStart" type="date" required></label>
+            <label>To <input id="indicatorEnd" type="date" required></label>
+            <button id="loadIndicators" type="button">Calculate indicators</button>
+          </div>
+          <p id="indicatorStatus" class="scanner-summary" role="status" aria-live="polite">Choose an index and historical date range. No market data has been requested yet.</p>
+          <div id="indicatorMetrics" class="indicator-metrics" aria-live="polite">
+            <div class="indicator-empty">Indicator values will appear here after historical candles are loaded.</div>
+          </div>
+          <p id="indicatorFootnote" class="section-footnote">Warm-up values remain blank until enough candles are available. The latest returned candle is not guaranteed to be real-time.</p>
+        </article>
+        <article class="trading-section">
+          <div class="eyebrow">OPTIONS INTELLIGENCE</div>
+          <h2>Derivatives analysis</h2>
+          <div class="analysis-list">
+            <div><span>Aggregate CE open interest</span><b id="derivCallOi">Unavailable</b></div>
+            <div><span>Aggregate PE open interest</span><b id="derivPutOi">Unavailable</b></div>
+            <div><span>Put-Call Ratio (OI)</span><b id="derivPcr">Unavailable</b></div>
+            <div><span>Aggregate OI change</span><b id="derivOiChange">Unavailable</b></div>
+            <div><span>Implied Volatility & Greeks</span><b>Shown per contract above</b></div>
+            <div><span>Bid / Ask spread & liquidity</span><b>Shown per contract above</b></div>
+          </div>
+          <p class="section-footnote">OI and PCR are calculated from quoted strikes returned by the provider for the selected expiry; this may be a partial strike ladder, not the entire listed universe. OI change is shown only when previous OI exists for every quoted contract.</p>
+        </article>
+      </section>
+
+      <section class="trading-grid-two">
+        <article class="trading-section probability-card">
+          <div class="eyebrow">CALIBRATED AI ESTIMATE</div>
+          <h2>Target-before-stop probability</h2>
+          <div class="probability-placeholder">— —</div>
+          <p>We will show a percentage only after out-of-sample historical backtesting, with sample size, time horizon and accuracy report. Otherwise the result will say “Insufficient data”.</p>
+        </article>
+        <article class="trading-section">
+          <div class="eyebrow">BROKER CONNECTIVITY</div>
+          <h2>API integration status</h2>
+          <div id="brokerOwnerAlerts" class="broker-owner-alerts" hidden aria-live="assertive"></div>
+          <div class="broker-status-panel" aria-live="polite">
+            <div class="broker-status-heading">
+              <strong>INDstocks connection</strong>
+              <div class="broker-status-actions"><button id="testBrokerConnection" type="button">Test connection</button><button id="refreshBrokerStatus" type="button">Refresh status</button></div>
+            </div>
+            <div class="analysis-list">
+              <div><span>Configuration</span><b id="brokerConfigured" class="status-pending">Checking…</b></div>
+              <div><span>Token status</span><b id="brokerTokenState">Checking…</b></div>
+              <div><span>Token expiry (IST)</span><b id="brokerTokenExpiry">—</b></div>
+              <div><span>Time remaining</span><b id="brokerTokenRemaining">—</b></div>
+              <div><span>Execution permission</span><b>Read-only · Live orders disabled</b></div>
+            </div>
+            <p id="brokerStatusMessage" class="section-footnote" role="status">Loading secure broker status…</p>
+          </div>
+          <div class="analysis-list">
+            <div><span>Groww</span><b>Optional adapter · Not connected</b></div>
+            <div><span>MarketWolf signal API</span><b>Not verified</b></div>
+          </div>
+          <p class="section-footnote">Credentials and token values are never displayed in this workspace.</p>
+        </article>
+      </section>
+
+      <section class="trading-section historical-research">
+        <div class="eyebrow">HISTORICAL RESEARCH · READ ONLY</div>
+        <h2>Walk-forward option backtest</h2>
+        <p>Choose one expired CE/PE contract. Evaluation uses its actual historical premium candles, not index candles. No orders are placed.</p>
+        <div class="scanner-controls">
+          <label>Underlying
+            <select id="researchUnderlying"><option value="NIFTY">NIFTY 50</option><option value="BANKNIFTY">BANK NIFTY</option><option value="SENSEX">SENSEX</option></select>
+          </label>
+          <label>Expiry search from <input id="researchExpiryFrom" type="date"></label>
+          <label>Expiry search to <input id="researchExpiryTo" type="date"></label>
+          <button id="loadResearchExpiries" type="button">Load expired expiries</button>
+        </div>
+        <div class="scanner-controls">
+          <label>Expired expiry <select id="researchExpiry"><option value="">Select expiry</option></select></label>
+          <button id="loadResearchContracts" type="button">Load CE / PE contracts</button>
+          <label>Contract <select id="researchContract"><option value="">Select contract</option></select></label>
+        </div>
+        <div class="scanner-controls">
+          <label>Candle interval <select id="researchInterval"><option value="5minute">5 minute</option><option value="15minute">15 minute</option><option value="1day">1 day</option></select></label>
+          <label>History from <input id="researchStart" type="date" required></label>
+          <label>History to <input id="researchEnd" type="date" required></label>
+        </div>
+        <div class="scanner-controls">
+          <label>Round-trip costs (₹) <input id="researchCosts" type="number" min="0" step="0.01" placeholder="Enter estimated total costs" required></label>
+          <label>Slippage (bps each side) <input id="researchSlippage" type="number" min="0" max="9999" step="0.1" placeholder="Enter estimate" required></label>
+          <button id="runWalkForward" type="button">Run historical evaluation</button>
+        </div>
+        <p id="researchStatus" role="status" aria-live="polite">Broker token and expired option history are required. No historical data has been fetched yet.</p>
+        <div id="researchResults" class="scanner-summary">No backtest result yet. Probability remains unavailable until separate calibration validation.</div>
+      </section>
+
+      <section class="trading-section paper-ledger-section">
+        <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
+        <h2>Paper Trading Ledger</h2>
+        <p>Record a simulated long CE/PE position using your own entry, stop, target, lot size and cost estimates. JARVIS checks your saved capital and rupee risk limits before saving it.</p>
+        <form id="paperTradeForm">
+          <div class="scanner-controls">
+            <label>Contract symbol <input id="paperSymbol" type="text" maxlength="120" placeholder="Example: NIFTY26DEC25000CE" required></label>
+            <label>Option side <select id="paperSide"><option value="CE">CE</option><option value="PE">PE</option></select></label>
+            <label>Entry premium (₹) <input id="paperEntry" type="number" min="0.01" step="0.01" required></label>
+            <label>Stop premium (₹) <input id="paperStop" type="number" min="0" step="0.01" required></label>
+            <label>Target premium (₹) <input id="paperTarget" type="number" min="0.01" step="0.01" required></label>
+          </div>
+          <div class="scanner-controls">
+            <label>Lot size <input id="paperLotSize" type="number" min="1" step="1" required></label>
+            <label>Number of lots <input id="paperLots" type="number" min="1" step="1" value="1" required></label>
+            <label>Entry charges (₹) <input id="paperEntryCharges" type="number" min="0" step="0.01" required></label>
+            <label>Estimated exit charges (₹) <input id="paperExitCharges" type="number" min="0" step="0.01" required></label>
+            <label>Slippage per unit (₹) <input id="paperSlippage" type="number" min="0" step="0.01" required></label>
+            <button id="paperOpenButton" type="submit">Open paper position</button>
+          </div>
+        </form>
+        <p id="paperTradeStatus" class="scanner-summary" role="status" aria-live="polite">Save your capital and risk settings first. Paper trading is not connected to broker execution.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Contract</th><th>Side</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>Net P&amp;L</th><th>Exit premium</th><th>Action</th></tr></thead>
+            <tbody id="paperPositionRows"><tr><td colspan="10">No paper positions loaded.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="analysis-list">
+          <div><span>Current equity</span><b id="paperEquity">—</b></div>
+          <div><span>Deployed capital</span><b id="paperDeployed">—</b></div>
+          <div><span>Available capital</span><b id="paperAvailable">—</b></div>
+          <div><span>Open risk exposure</span><b id="paperOpenRisk">—</b></div>
+          <div><span>Realized P&amp;L</span><b id="paperRealizedPnl">—</b></div>
+          <div><span>Reserve protection</span><b id="paperReserveStatus">—</b></div>
+        </div>
+        <button id="refreshPaperLedger" type="button">Refresh paper ledger</button>
+      </section>
+
+      <section class="safety-banner">
+        <strong>Live trading is locked.</strong>
+        <p>Before any real order is enabled, broker permissions, static-IP requirements, applicable retail-algo rules, compliant execution hosting, risk limits and emergency-stop tests must all be verified. This website page will not send live orders.</p>
+      </section>
+
+      <footer class="trading-footer"><a href="/">← Return to JARVIS</a><span>JARVIS AI TRADING · PRIVATE OWNER WORKSPACE</span></footer>
+    </main>
+  </div>
+  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261123-brokercountdown1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261123-brokercountdown1" defer></script>
+</body>
+</html>

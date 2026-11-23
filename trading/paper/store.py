@@ -1,0 +1,231 @@
+"""Turso persistence primitives for owner-scoped paper trading.
+
+Only paper positions and user-entered risk settings are stored. This module
+contains no broker order submission or live-trading functionality.
+"""
+import json
+import re
+import time
+
+
+class PaperStoreError(RuntimeError):
+    pass
+
+
+class PaperTradingStore:
+    def __init__(self, db, *, clock=None):
+        self.db = db
+        self.clock = clock or (lambda: int(time.time()))
+
+    def initialize(self):
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS jarvis_paper_settings (
+                owner_id TEXT PRIMARY KEY,
+                starting_capital TEXT NOT NULL,
+                reserve_amount TEXT NOT NULL,
+                max_trade_loss_amount TEXT NOT NULL,
+                daily_loss_limit_amount TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+        """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS jarvis_paper_trades (
+                trade_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('OPEN', 'CLOSED')),
+                symbol TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+        """)
+        self.db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_jarvis_paper_owner_status
+            ON jarvis_paper_trades(owner_id, status, created_at)
+        """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS jarvis_paper_owner_locks (
+                owner_id TEXT PRIMARY KEY,
+                lock_token TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+        """)
+
+    def acquire_owner_lock(self, owner_id, lock_token, *, lease_seconds=30):
+        owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
+        if (
+            isinstance(lease_seconds, bool)
+            or not isinstance(lease_seconds, int)
+            or not 1 <= lease_seconds <= 300
+        ):
+            raise ValueError("lease_seconds must be an integer between 1 and 300.")
+        now = int(self.clock())
+        row = self.db.execute(
+            """INSERT INTO jarvis_paper_owner_locks (owner_id, lock_token, expires_at)
+               VALUES (?, ?, ?)
+               ON CONFLICT(owner_id) DO UPDATE SET
+                   lock_token = excluded.lock_token,
+                   expires_at = excluded.expires_at
+               WHERE jarvis_paper_owner_locks.expires_at <= ?
+               RETURNING owner_id""",
+            [owner, lock_token, now + lease_seconds, now],
+        ).fetchone()
+        return bool(row and row.get("owner_id") == owner)
+
+    def release_owner_lock(self, owner_id, lock_token):
+        owner = self._owner(owner_id)
+        self.db.execute(
+            """DELETE FROM jarvis_paper_owner_locks
+               WHERE owner_id = ? AND lock_token = ?""",
+            [owner, lock_token],
+        )
+
+    @staticmethod
+    def _owner(owner_id):
+        if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id) > 200:
+            raise ValueError("Invalid owner scope.")
+        return owner_id
+
+    @staticmethod
+    def _json(payload):
+        try:
+            return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Paper trade data must be valid JSON values.") from exc
+
+    def get_settings(self, owner_id):
+        owner = self._owner(owner_id)
+        row = self.db.execute(
+            """SELECT starting_capital, reserve_amount, max_trade_loss_amount,
+                      daily_loss_limit_amount, updated_at
+               FROM jarvis_paper_settings WHERE owner_id = ?""",
+            [owner],
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "starting_capital": row["starting_capital"],
+            "reserve_amount": row["reserve_amount"],
+            "max_trade_loss_amount": row["max_trade_loss_amount"],
+            "daily_loss_limit_amount": row["daily_loss_limit_amount"],
+            "updated_at": int(row["updated_at"]),
+        }
+
+    def save_settings(
+        self, owner_id, *, starting_capital, reserve_amount,
+        max_trade_loss_amount, daily_loss_limit_amount,
+    ):
+        owner = self._owner(owner_id)
+        values = [
+            starting_capital, reserve_amount,
+            max_trade_loss_amount, daily_loss_limit_amount,
+        ]
+        # Decimal validation and range checks are enforced by the risk engine.
+        from decimal import Decimal, InvalidOperation
+        parsed = []
+        for name, value in zip(
+            ("starting_capital", "reserve_amount", "max_trade_loss_amount", "daily_loss_limit_amount"),
+            values,
+        ):
+            try:
+                number = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError) as exc:
+                raise ValueError(f"{name} must be a valid amount.") from exc
+            if not number.is_finite() or number < 0:
+                raise ValueError(f"{name} must be a finite non-negative amount.")
+            parsed.append(format(number, "f"))
+        if Decimal(parsed[0]) <= 0 or Decimal(parsed[1]) > Decimal(parsed[0]):
+            raise ValueError("Reserve must be between zero and starting capital.")
+        if Decimal(parsed[2]) <= 0 or Decimal(parsed[3]) <= 0:
+            raise ValueError("Trade and daily loss limits must be positive.")
+        now = int(self.clock())
+        self.db.execute(
+            """INSERT INTO jarvis_paper_settings (
+                   owner_id, starting_capital, reserve_amount,
+                   max_trade_loss_amount, daily_loss_limit_amount, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(owner_id) DO UPDATE SET
+                   starting_capital = excluded.starting_capital,
+                   reserve_amount = excluded.reserve_amount,
+                   max_trade_loss_amount = excluded.max_trade_loss_amount,
+                   daily_loss_limit_amount = excluded.daily_loss_limit_amount,
+                   updated_at = excluded.updated_at""",
+            [owner, *parsed, now],
+        )
+        return self.get_settings(owner)
+
+    def list_trades(self, owner_id, *, status=None, limit=200, offset=0):
+        owner = self._owner(owner_id)
+        if status not in (None, "OPEN", "CLOSED"):
+            raise ValueError("Invalid paper trade status.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 10000000:
+            raise ValueError("offset must be between 0 and 10000000.")
+        if status:
+            rows = self.db.execute(
+                """SELECT trade_id, status, symbol, payload, created_at, updated_at
+                   FROM jarvis_paper_trades
+                   WHERE owner_id = ? AND status = ?
+                   ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?""",
+                [owner, status, limit, offset],
+            ).fetchall()
+        else:
+            rows = self.db.execute(
+                """SELECT trade_id, status, symbol, payload, created_at, updated_at
+                   FROM jarvis_paper_trades WHERE owner_id = ?
+                   ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?""",
+                [owner, limit, offset],
+            ).fetchall()
+        result = []
+        for row in rows or []:
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, ValueError) as exc:
+                raise PaperStoreError("Stored paper trade data is invalid.") from exc
+            if not isinstance(payload, dict):
+                raise PaperStoreError("Stored paper trade data is invalid.")
+            result.append({
+                "trade_id": row["trade_id"],
+                "status": row["status"],
+                "symbol": row["symbol"],
+                "trade": payload,
+                "created_at": int(row["created_at"]),
+                "updated_at": int(row["updated_at"]),
+            })
+        return result
+
+    def insert_trade(self, owner_id, *, trade_id, symbol, payload):
+        owner = self._owner(owner_id)
+        if not isinstance(trade_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", trade_id):
+            raise ValueError("Invalid paper trade ID.")
+        if not isinstance(symbol, str) or not symbol.strip() or len(symbol) > 120:
+            raise ValueError("Invalid paper trade symbol.")
+        if not isinstance(payload, dict):
+            raise ValueError("Paper trade payload must be an object.")
+        now = int(self.clock())
+        self.db.execute(
+            """INSERT INTO jarvis_paper_trades (
+                   trade_id, owner_id, status, symbol, payload, created_at, updated_at
+               ) VALUES (?, ?, 'OPEN', ?, ?, ?, ?)""",
+            [trade_id, owner, symbol.strip(), self._json(payload), now, now],
+        )
+        return True
+
+    def update_trade(self, owner_id, *, trade_id, payload):
+        owner = self._owner(owner_id)
+        if not isinstance(trade_id, str) or not trade_id:
+            raise ValueError("Invalid paper trade ID.")
+        if not isinstance(payload, dict):
+            raise ValueError("Paper trade payload must be an object.")
+        now = int(self.clock())
+        row = self.db.execute(
+            """UPDATE jarvis_paper_trades
+               SET status = 'CLOSED', payload = ?, updated_at = ?
+               WHERE owner_id = ? AND trade_id = ? AND status = 'OPEN'
+               RETURNING trade_id""",
+            [self._json(payload), now, owner, trade_id],
+        ).fetchone()
+        return bool(row and row.get("trade_id") == trade_id)

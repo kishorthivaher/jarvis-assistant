@@ -1,0 +1,147 @@
+"""Persistence-backed paper ledger orchestration.
+
+Rehydrates the ledger from owner-scoped Turso rows on each request. It never
+submits broker orders. Daily realized P&L is rebuilt from trades closed today;
+positions opened on earlier days remain part of open exposure.
+"""
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+import secrets
+
+from trading.paper.ledger import PaperTradingLedger
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def _today_epoch_start(now):
+    local = datetime.fromtimestamp(int(now), IST)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(midnight.timestamp())
+
+
+def _json_value(value):
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, dict):
+        return {str(k): _json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(v) for v in value]
+    return value
+
+
+class PaperTradingService:
+    def __init__(self, store, owner_id, *, clock=None):
+        import time
+        self.store = store
+        self.owner_id = owner_id
+        self.clock = clock or time.time
+
+    def _ledger(self):
+        settings = self.store.get_settings(self.owner_id)
+        if not settings:
+            raise ValueError("PAPER_SETTINGS_REQUIRED")
+        ledger = PaperTradingLedger(
+            starting_capital=settings["starting_capital"],
+            reserve_amount=settings["reserve_amount"],
+            max_trade_loss_amount=settings["max_trade_loss_amount"],
+            daily_loss_limit_amount=settings["daily_loss_limit_amount"],
+        )
+        today_start = _today_epoch_start(self.clock())
+        records = []
+        offset = 0
+        while True:
+            page = self.store.list_trades(
+                self.owner_id, limit=500, offset=offset
+            )
+            records.extend(page)
+            if len(page) < 500:
+                break
+            offset += len(page)
+        records.sort(key=lambda item: (int(item["created_at"]), item["trade_id"]))
+        for record in records:
+            payload = record["trade"]
+            open_args = payload.get("open_args")
+            if not isinstance(open_args, dict):
+                raise RuntimeError("Stored paper trade is missing entry data.")
+            ledger.open_position(**open_args, enforce_limits=False)
+            if record["status"] == "CLOSED":
+                close_args = payload.get("close_args")
+                if not isinstance(close_args, dict):
+                    raise RuntimeError("Stored paper trade is missing exit data.")
+                ledger.close_position(
+                    **close_args,
+                    counts_toward_daily_limit=int(record["updated_at"]) >= today_start,
+                )
+        return ledger, settings
+
+    def snapshot(self):
+        ledger, settings = self._ledger()
+        return {
+            "success": True,
+            "mode": "PAPER",
+            "live_orders_enabled": False,
+            "settings": settings,
+            "ledger": _json_value(ledger.snapshot()),
+            "trades": self.store.list_trades(self.owner_id, limit=200),
+        }
+
+    def _acquire_mutation_lock(self):
+        token = secrets.token_urlsafe(24)
+        if not self.store.acquire_owner_lock(self.owner_id, token, lease_seconds=30):
+            raise ValueError("PAPER_LEDGER_BUSY_TRY_AGAIN")
+        return token
+
+    def open_trade(self, *, trade_id, **open_args):
+        lock_token = self._acquire_mutation_lock()
+        try:
+            ledger, _ = self._ledger()
+            ledger.open_position(trade_id=trade_id, **open_args)
+            symbol = open_args.get("symbol")
+            self.store.insert_trade(
+                self.owner_id,
+                trade_id=trade_id,
+                symbol=symbol,
+                payload={"open_args": _json_value({"trade_id": trade_id, **open_args})},
+            )
+            return self.snapshot()
+        finally:
+            self.store.release_owner_lock(self.owner_id, lock_token)
+
+    def close_trade(self, *, trade_id, exit_price, exit_charges=None):
+        lock_token = self._acquire_mutation_lock()
+        try:
+            ledger, _ = self._ledger()
+            ledger.close_position(
+                trade_id=trade_id,
+                exit_price=exit_price,
+                exit_charges=exit_charges,
+            )
+            record = None
+            offset = 0
+            while True:
+                page = self.store.list_trades(
+                    self.owner_id, limit=500, offset=offset
+                )
+                record = next(
+                    (item for item in page if item["trade_id"] == trade_id),
+                    None,
+                )
+                if record or len(page) < 500:
+                    break
+                offset += len(page)
+            if not record or record["status"] != "OPEN":
+                raise ValueError("paper position not found or already closed")
+            payload = dict(record["trade"])
+            payload["close_args"] = {
+                "trade_id": trade_id,
+                "exit_price": str(exit_price),
+                "exit_charges": None if exit_charges is None else str(exit_charges),
+            }
+            if not self.store.update_trade(
+                self.owner_id, trade_id=trade_id, payload=payload
+            ):
+                raise ValueError("paper position was already closed or is unavailable")
+            return self.snapshot()
+        finally:
+            self.store.release_owner_lock(self.owner_id, lock_token)
