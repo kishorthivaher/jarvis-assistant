@@ -555,6 +555,15 @@ test('paper position entry stays disabled until saved risk settings are verified
   assert.ok(js.includes('openButton.disabled = !paperSettingsReady;'));
 });
 
+test('paper risk settings validate capital, reserve and positive loss limits before sending a save request', () => {
+  const js = read('static/js/trading.js');
+  assert.ok(js.includes('const [startingCapital, reserveValue, maxTradeLoss, dailyLossLimit] = amounts;'));
+  assert.ok(js.includes('Starting capital must be greater than ₹0.'));
+  assert.ok(js.includes('Reserve must be between ₹0 and your starting capital.'));
+  assert.ok(js.includes('Maximum trade loss and daily loss limit must both be greater than ₹0.'));
+  assert.ok(js.includes('amounts.some(value => !Number.isFinite(value))'));
+});
+
 test('editing any saved capital or risk amount relocks paper position entry until resaved', () => {
   const js = read('static/js/trading.js');
   assert.ok(js.includes('function markPaperSettingsDirty()'));
