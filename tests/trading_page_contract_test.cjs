@@ -357,3 +357,9 @@ test('AI Trading page explains common options terms in plain language', () => {
   assert.ok(html.includes('not a buy/sell signal'));
   assert.ok(html.includes('Select in AI Scanner'));
 });
+
+
+test('AI Scanner error rows span all 17 table columns', () => {
+  const js = read('static/js/trading.js');
+  assert.match(js, /td\\.colSpan = 17;\\s*td\\.textContent = error instanceof Error/);
+});
