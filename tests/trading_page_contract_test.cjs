@@ -241,6 +241,7 @@ test('Per-expiry quote coverage follows the selected CE/PE side and reports part
   const js = read('static/js/trading.js');
   assert.ok(js.includes('function renderExpiryCoverage(expiries, sideFilter)'));
   assert.ok(js.includes('const filteredContracts = allContracts.filter(contract =>'));
+  assert.ok(js.includes("contract && typeof contract === 'object'"));
   assert.ok(js.includes("contract.quote_status === 'available' && contract.quote"));
   assert.ok(js.includes("contract.quote_status === 'chain_unavailable'"));
   assert.ok(js.includes('partial quote coverage; some chain requests failed'));
