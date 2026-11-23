@@ -132,3 +132,46 @@
 
 .trading-section .table-wrap { width:100%; min-width:0; max-width:100%; overflow-x:auto; }
 .trading-section .table-wrap table { min-width:760px; }
+
+
+/* Friendly navigation and mobile-first section access */
+.trading-quick-nav {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 9px;
+  margin: 0 0 18px;
+  border: 1px solid var(--trade-border);
+  border-radius: 14px;
+  background: color-mix(in srgb,var(--panel) 94%,transparent);
+  backdrop-filter: blur(14px);
+  scrollbar-width: thin;
+}
+.trading-quick-nav a {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  border: 1px solid var(--trade-border);
+  border-radius: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.trading-quick-nav a:hover,
+.trading-quick-nav a:focus-visible {
+  color: var(--text);
+  border-color: var(--accent);
+  outline: none;
+}
+#overview,#scanner,#analysis,#intelligence,#backtest,#paper,#settings,#markets {
+  scroll-margin-top: 84px;
+}
+@media (max-width:760px) {
+  .trading-quick-nav { top: 4px; margin: 0 -2px 14px; padding: 7px; }
+  .trading-quick-nav a { padding: 9px 11px; font-size: 11px; }
+}
