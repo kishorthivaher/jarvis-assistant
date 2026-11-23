@@ -340,6 +340,9 @@
       const notReturned = filteredContracts.filter(contract =>
         contract.quote_status === 'not_returned'
       ).length;
+      const malformedAvailable = filteredContracts.filter(contract =>
+        contract.quote_status === 'available' && !isValidQuoteObject(contract.quote)
+      ).length;
       const validCounts = Number.isInteger(total) && total >= 0 &&
         Number.isInteger(quoted) && quoted >= 0 && quoted <= total;
       const line = document.createElement('p');
@@ -351,8 +354,10 @@
       const pct = total ? (quoted / total * 100).toFixed(1) : '0.0';
       let status = 'No discovered contracts to assess for this side';
       if (total > 0 && quoted === total) status = 'all discovered contracts quoted';
+      else if (quoted > 0 && malformedAvailable > 0) status = 'partial coverage; some quote payloads malformed';
       else if (quoted > 0 && chainUnavailable > 0) status = 'partial quote coverage; some chain requests failed';
       else if (quoted > 0) status = 'partial quote coverage';
+      else if (malformedAvailable > 0) status = 'provider returned malformed quote data';
       else if (chainUnavailable === total && total > 0) status = 'option-chain request unavailable';
       else if (notReturned > 0) status = 'provider returned no quotes';
       else if (total > 0) status = 'quote coverage unavailable';
