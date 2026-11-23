@@ -89,10 +89,13 @@ class PaperTradingLedger:
             raise ValueError("symbol is required")
         if side not in {"CE", "PE"}:
             raise ValueError("only CE and PE long-option paper positions are supported")
-        if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size <= 0:
-            raise ValueError("lot_size must be a positive integer")
-        if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
-            raise ValueError("lots must be a positive integer")
+        if isinstance(lot_size, bool) or not isinstance(lot_size, int) or not 1 <= lot_size <= 100000:
+            raise ValueError("lot_size must be an integer between 1 and 100000")
+        if isinstance(lots, bool) or not isinstance(lots, int) or not 1 <= lots <= 100000:
+            raise ValueError("lots must be an integer between 1 and 100000")
+        quantity = lot_size * lots
+        if quantity > 1000000:
+            raise ValueError("total paper quantity exceeds the supported limit")
         entry = _amount(entry_price, "entry_price")
         stop = _amount(stop_price, "stop_price")
         target = _amount(target_price, "target_price")
@@ -104,7 +107,6 @@ class PaperTradingLedger:
         if min(entry_fee, exit_fee, slip) < 0:
             raise ValueError("charges and slippage cannot be negative")
 
-        quantity = lot_size * lots
         entry_cost = entry * quantity + entry_fee + slip * quantity
         stop_loss = (entry - stop) * quantity + entry_fee + exit_fee + (slip * quantity * 2)
         remaining_daily = min(
