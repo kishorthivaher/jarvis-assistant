@@ -503,11 +503,17 @@ class INDstocksReadOnlyClient:
 
     def list_index_instruments(self) -> list[dict]:
         """Download the index instrument master and parse its three-column CSV."""
-        with self._rate_lock:
-            delay = self._min_interval - (time.monotonic() - self._last_request)
+        # Use the same worker-wide throttle as JSON requests. The client
+        # factory creates a new adapter per request, so instance-local locks
+        # would both fail and reset the provider rate limit.
+        global _last_request_at
+        with _request_rate_lock:
+            now = time.monotonic()
+            delay = self._min_interval - (now - _last_request_at)
             if delay > 0:
                 time.sleep(delay)
-            self._last_request = time.monotonic()
+                now = time.monotonic()
+            _last_request_at = now
         token = self._token_provider() if self._token_provider else self._token
         if not isinstance(token, str) or not token.strip():
             raise INDstocksAPIError("INDstocks token provider did not return a valid token.")
