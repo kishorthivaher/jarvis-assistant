@@ -373,6 +373,39 @@ test('liquidity ranking removes duplicate contracts without merging different ex
   assert.equal(ranked.filter(item => item.contract.option_type === 'PE').length, 1);
 });
 
+test('duplicate contract selection prefers OI, then volume, then tighter spread', () => {
+  const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
+  const make = (oi, volume, bid, ask) => ({
+    expiry: '2026-12-03',
+    contract: {
+      trading_symbol: 'NIFTY25000CE', strike_price: 25000, option_type: 'CE',
+      lot_size: 75, quote_status: 'available',
+      quote: { last_price: 100, oi, volume, top_bid_price: bid, top_ask_price: ask }
+    }
+  });
+
+  const highestOi = rankAffordableContracts([
+    make(1000, 9000, 99.9, 100.1),
+    make(2000, 100, 98, 102)
+  ]);
+  assert.equal(highestOi.length, 1);
+  assert.equal(highestOi[0].contract.quote.oi, 2000);
+
+  const highestVolume = rankAffordableContracts([
+    make(1000, 100, 99.9, 100.1),
+    make(1000, 200, 98, 102)
+  ]);
+  assert.equal(highestVolume.length, 1);
+  assert.equal(highestVolume[0].contract.quote.volume, 200);
+
+  const tightestSpread = rankAffordableContracts([
+    make(1000, 100, 98, 102),
+    make(1000, 100, 99.9, 100.1)
+  ]);
+  assert.equal(tightestSpread.length, 1);
+  assert.equal(tightestSpread[0].spread_pct, 0.2);
+});
+
 test('liquidity ranking excludes malformed quote arrays and deterministically breaks symbol ties', () => {
   const { rankAffordableContracts } = require('../static/js/trading-ranking.js');
   const make = (symbol, strike, quote) => ({
