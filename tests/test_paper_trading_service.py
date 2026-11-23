@@ -20,6 +20,7 @@ class FakePaperStore:
         self.settings = {}
         self.trades = {}
         self.locks = {}
+        self.renewals = []
 
     def get_settings(self, owner_id):
         return self.settings.get(owner_id)
@@ -41,6 +42,12 @@ class FakePaperStore:
         if owner_id in self.locks:
             return False
         self.locks[owner_id] = token
+        return True
+
+    def renew_owner_lock(self, owner_id, token, *, lease_seconds=30):
+        if self.locks.get(owner_id) != token:
+            return False
+        self.renewals.append((owner_id, token, lease_seconds))
         return True
 
     def release_owner_lock(self, owner_id, token):
@@ -99,6 +106,7 @@ class PaperTradingServiceTests(unittest.TestCase):
 
     def test_trade_survives_service_recreation_and_is_in_snapshot(self):
         self.service.open_trade(trade_id="paper_trade_0001", **open_args())
+        self.assertGreaterEqual(len(self.store.renewals), 3)
         restarted = PaperTradingService(self.store, "owner-a", clock=lambda: self.now)
         snapshot = restarted.snapshot()
         self.assertEqual(snapshot["mode"], "PAPER")
