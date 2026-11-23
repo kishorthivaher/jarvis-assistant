@@ -39,6 +39,7 @@ class INDstocksTotpTests(unittest.TestCase):
         self.assertEqual(kwargs["json"]["mpin"], "1234")
         self.assertRegex(kwargs["json"]["totp"], r"^\d{6}$")
         self.assertNotIn("Authorization", kwargs["headers"])
+        self.assertIs(kwargs["allow_redirects"], False)
 
     def test_missing_credentials_fail_before_network(self):
         session = Mock()
