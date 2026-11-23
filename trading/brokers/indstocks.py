@@ -652,6 +652,21 @@ class INDstocksReadOnlyClient:
                             greeks = normalized_quote.pop("greeks", {})
                             if isinstance(greeks, dict):
                                 normalized_quote.update(greeks)
+                            # INDstocks supplies current and previous OI, but no
+                            # precomputed OI-change field. Derive it without
+                            # replacing or mutating the provider's raw values.
+                            try:
+                                current_oi = float(normalized_quote.get("oi"))
+                                previous_oi = float(normalized_quote.get("previous_oi"))
+                                if math.isfinite(current_oi) and math.isfinite(previous_oi):
+                                    normalized_quote["oi_change"] = current_oi - previous_oi
+                                    normalized_quote["oi_change_pct"] = (
+                                        (current_oi - previous_oi) / previous_oi * 100
+                                        if previous_oi > 0 else None
+                                    )
+                            except (TypeError, ValueError, OverflowError):
+                                normalized_quote["oi_change"] = None
+                                normalized_quote["oi_change_pct"] = None
                             quotes_by_key[(strike_key, side)] = normalized_quote
             except INDstocksAPIError as exc:
                 chain_error = str(exc)
