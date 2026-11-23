@@ -904,7 +904,7 @@
       return false;
     } catch (error) {
       paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be loaded.';
-      return false;
+      return null;
     }
   }
 
@@ -949,9 +949,12 @@
   loadPaperSettings().then((hasSettings) => {
     if (hasSettings) {
       refreshPaperLedger();
-    } else if (paperTradeStatus) {
+    } else if (hasSettings === false && paperTradeStatus) {
       paperTradeStatus.textContent =
         'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
+    } else if (paperTradeStatus) {
+      paperTradeStatus.textContent =
+        'Saved capital and risk settings could not be verified. Retry loading settings before opening a paper position.';
     }
   });
 })();
