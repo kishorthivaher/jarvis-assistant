@@ -76,6 +76,17 @@
         alertPanel.hidden = alerts.length === 0 && payload.alerts_available !== false;
       }
       if (brokerConfigured) brokerConfigured.textContent = payload.configured ? 'Configured' : 'Not configured';
+      const connectionSummary = document.getElementById('brokerConnectionSummary');
+      const connectionDetail = document.getElementById('brokerConnectionDetail');
+      if (connectionSummary) {
+        connectionSummary.textContent = payload.configured ? 'Configured' : 'Needs setup';
+        connectionSummary.classList.toggle('status-pending', !payload.configured);
+      }
+      if (connectionDetail) {
+        connectionDetail.textContent = payload.configured
+          ? 'Read-only credentials detected · market request not yet verified'
+          : 'Secure broker setup is incomplete';
+      }
       if (brokerTokenState) brokerTokenState.textContent = String(payload.token_state || 'unknown').replaceAll('_', ' ');
       if (brokerTokenExpiry) {
         brokerTokenExpiry.textContent = payload.token_expires_at
