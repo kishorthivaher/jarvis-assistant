@@ -231,8 +231,10 @@ class PaperTradingStore:
             })
         return result
 
-    def insert_trade(self, owner_id, *, trade_id, symbol, payload):
+    def insert_trade(self, owner_id, *, trade_id, symbol, payload, lock_token):
         owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
         if not isinstance(trade_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", trade_id):
             raise ValueError("Invalid paper trade ID.")
         if not isinstance(symbol, str) or not symbol.strip() or len(symbol) > 120:
@@ -240,16 +242,27 @@ class PaperTradingStore:
         if not isinstance(payload, dict):
             raise ValueError("Paper trade payload must be an object.")
         now = int(self.clock())
-        self.db.execute(
+        row = self.db.execute(
             """INSERT INTO jarvis_paper_trades (
                    trade_id, owner_id, status, symbol, payload, created_at, updated_at
-               ) VALUES (?, ?, 'OPEN', ?, ?, ?, ?)""",
-            [trade_id, owner, symbol.strip(), self._json(payload), now, now],
-        )
+               )
+               SELECT ?, ?, 'OPEN', ?, ?, ?, ?
+               WHERE EXISTS (
+                   SELECT 1 FROM jarvis_paper_owner_locks
+                   WHERE owner_id = ? AND lock_token = ? AND expires_at > ?
+               )
+               RETURNING trade_id""",
+            [trade_id, owner, symbol.strip(), self._json(payload), now, now,
+             owner, lock_token, now],
+        ).fetchone()
+        if not row:
+            raise PaperStoreError("PAPER_LEDGER_LOCK_LOST")
         return True
 
-    def update_trade(self, owner_id, *, trade_id, payload):
+    def update_trade(self, owner_id, *, trade_id, payload, lock_token):
         owner = self._owner(owner_id)
+        if not isinstance(lock_token, str) or not lock_token or len(lock_token) > 120:
+            raise ValueError("Invalid paper lock token.")
         if not isinstance(trade_id, str) or not trade_id:
             raise ValueError("Invalid paper trade ID.")
         if not isinstance(payload, dict):
@@ -259,7 +272,13 @@ class PaperTradingStore:
             """UPDATE jarvis_paper_trades
                SET status = 'CLOSED', payload = ?, updated_at = ?
                WHERE owner_id = ? AND trade_id = ? AND status = 'OPEN'
+                 AND EXISTS (
+                     SELECT 1 FROM jarvis_paper_owner_locks
+                     WHERE owner_id = ? AND lock_token = ? AND expires_at > ?
+                 )
                RETURNING trade_id""",
-            [self._json(payload), now, owner, trade_id],
+            [self._json(payload), now, owner, trade_id, owner, lock_token, now],
         ).fetchone()
-        return bool(row and row.get("trade_id") == trade_id)
+        if not row:
+            raise PaperStoreError("PAPER_LEDGER_LOCK_LOST_OR_TRADE_UNAVAILABLE")
+        return row.get("trade_id") == trade_id
