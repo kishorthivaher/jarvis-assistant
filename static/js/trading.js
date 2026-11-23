@@ -206,6 +206,10 @@
     return number.toLocaleString('en-IN', { maximumFractionDigits: digits });
   }
 
+  function isValidQuoteObject(quote) {
+    return !!quote && typeof quote === 'object' && !Array.isArray(quote);
+  }
+
   function safeFiniteNumber(value) {
     if (value === null || value === undefined || typeof value === 'boolean' ||
         (typeof value === 'string' && value.trim() === '') ||
@@ -225,7 +229,7 @@
     const premium = safeFiniteNumber(quote && quote.last_price);
     const lotSize = safeFiniteNumber(contract && contract.lot_size);
     if (!contract || typeof contract !== 'object' ||
-        !quote || typeof quote !== 'object' || Array.isArray(quote) ||
+        !isValidQuoteObject(quote) ||
         !Number.isFinite(capitalValue) || capitalValue <= 0 ||
         !reserve || !Number.isFinite(reserveValue) || reserveValue < 0 || reserveValue > capitalValue ||
         !Number.isFinite(chargesValue) || chargesValue < 0 ||
@@ -261,7 +265,7 @@
     const selectedExpiry = scannerExpiry && scannerExpiry.value;
     const expiryRows = (scannerData.expiries || []).filter(item => !selectedExpiry || item.expiry === selectedExpiry);
     const quoted = expiryRows.flatMap(item => (item.contracts || [])
-      .filter(contract => contract.quote_status === 'available' && contract.quote));
+      .filter(contract => contract.quote_status === 'available' && isValidQuoteObject(contract.quote)));
     const sides = {
       CE: { current: 0, previous: 0, count: 0, currentComplete: quoted.length > 0, previousComplete: quoted.length > 0 },
       PE: { current: 0, previous: 0, count: 0, currentComplete: quoted.length > 0, previousComplete: quoted.length > 0 }
@@ -402,14 +406,14 @@
         if (sideFilter && contract.option_type !== sideFilter) continue;
         matchingContracts += 1;
         const entry = { expiry: expiry.expiry, contract };
-        if (contract.quote_status === 'available' && contract.quote) {
+        if (contract.quote_status === 'available' && isValidQuoteObject(contract.quote)) {
           quotedContracts += 1;
           quotedRows.push(entry);
         } else if (contract.quote_status === 'chain_unavailable') {
           chainUnavailableContracts += 1;
         } else if (contract.quote_status === 'not_returned') {
           quoteNotReturnedContracts += 1;
-        } else if (contract.quote_status === 'available' && !contract.quote) {
+        } else if (contract.quote_status === 'available' && !isValidQuoteObject(contract.quote)) {
           malformedAvailableQuotes += 1;
         }
         const affordability = affordabilityLabel(contract);
