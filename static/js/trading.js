@@ -278,14 +278,22 @@
     const affordableRows = [];
     let matchingContracts = 0;
     let quotedContracts = 0;
+    let overBudgetContracts = 0;
+    let notVerifiedContracts = 0;
     for (const expiry of scannerData.expiries || []) {
       if (expiryFilter && expiry.expiry !== expiryFilter) continue;
       for (const contract of expiry.contracts || []) {
         if (sideFilter && contract.option_type !== sideFilter) continue;
         matchingContracts += 1;
         if (contract.quote_status === 'available' && contract.quote) quotedContracts += 1;
-        if (!affordabilityLabel(contract).startsWith('Affordable')) continue;
-        affordableRows.push({ expiry: expiry.expiry, contract });
+        const affordability = affordabilityLabel(contract);
+        if (affordability.startsWith('Affordable')) {
+          affordableRows.push({ expiry: expiry.expiry, contract });
+        } else if (affordability.startsWith('Over budget')) {
+          overBudgetContracts += 1;
+        } else {
+          notVerifiedContracts += 1;
+        }
       }
     }
     const ranking = window.JarvisTradingRanking;
@@ -296,17 +304,26 @@
       const quoteCoverage = matchingContracts
         ? (quotedContracts / matchingContracts * 100).toFixed(1) + '%'
         : '0.0%';
-      scannerSummary.textContent = 'Quotes available for ' + quotedContracts + '/' + matchingContracts +
-        ' matching contracts (' + quoteCoverage + '). Top ' + rows.length +
-        ' relative-liquidity candidates from ' + rankedRows.length + ' rankable / ' +
-        affordableRows.length + ' affordable contracts. Score = 40% OI percentile + 40% volume percentile + 20% tighter-spread percentile within the current filters. ' +
-        'Not a directional signal, profitability prediction or calibrated probability. Capital-fit estimate only; broker funds and strategy risk are not verified.';
+      scannerSummary.textContent = 'Live quotes: ' + quotedContracts + '/' + matchingContracts +
+        ' matching contracts (' + quoteCoverage + '). Affordable complete lots: ' + affordableRows.length +
+        '; over your deployable budget: ' + overBudgetContracts +
+        '; not verified: ' + notVerifiedContracts + '. Top ' + rows.length +
+        ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
+        'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
     }
     if (!rows.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 17;
-      td.textContent = 'No rankable affordable contracts. A verified quote, positive OI and volume, valid bid/ask spread, valid lot size, and explicit cost/slippage estimates are required.';
+      if (!matchingContracts) {
+        td.textContent = 'No contracts match these expiry and option-side filters. Choose another expiry or select CE + PE to broaden the results.';
+      } else if (!quotedContracts) {
+        td.textContent = 'No live quotes were returned for these contracts. Check the broker connection and retry loading the options chain.';
+      } else if (!affordableRows.length) {
+        td.textContent = 'Quotes were received, but no complete lot fits your available capital after reserve, estimated charges and slippage. Review your capital and cost settings; do not increase risk just to create a result.';
+      } else {
+        td.textContent = 'Some lots fit your estimated budget, but none has all the liquidity data needed for ranking. Positive open interest, traded volume and a valid bid/ask spread are required. Try refreshing market data later.';
+      }
       tr.appendChild(td);
       scannerRows.appendChild(tr);
       return;
