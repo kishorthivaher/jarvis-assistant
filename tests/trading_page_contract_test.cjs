@@ -192,6 +192,8 @@ test('available quotes must be plain objects before counting as returned market 
   assert.ok(js.includes("return !!quote && typeof quote === 'object' && !Array.isArray(quote);"));
   assert.ok(js.includes("contract.quote_status === 'available' && isValidQuoteObject(contract.quote)"));
   assert.ok(js.includes("contract.quote_status === 'available' && !isValidQuoteObject(contract.quote)"));
+  assert.ok(js.includes('provider returned malformed quote data'));
+  assert.ok(js.includes('partial coverage; some quote payloads malformed'));
 });
 
 test('affordability rejects coercible booleans, blank numbers and malformed quote objects', () => {
