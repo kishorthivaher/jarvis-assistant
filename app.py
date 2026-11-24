@@ -58,6 +58,10 @@ from trading.backtesting.model import (
     train_evaluate_calibrated_logistic_baseline,
     ModelInputError,
 )
+from trading.backtesting.contract_batch import (
+    evaluate_option_contract_batch,
+    ContractBatchInputError,
+)
 from trading.brokers.indstocks import (
     INDstocksAPIError,
     INDstocksReadOnlyClient,
@@ -5331,6 +5335,137 @@ def trading_indstocks_walk_forward(underlying, expiry):
             "mode": "historical_read_only",
         })
     except (ValueError, WalkForwardInputError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/research-batch/<underlying>", methods=["POST"])
+@login_required
+def trading_indstocks_research_batch(underlying):
+    """Run contract-isolated historical research across multiple expired expiries."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        symbol = str(underlying).strip().upper()
+        if symbol not in {"NIFTY", "BANKNIFTY", "SENSEX"}:
+            raise ValueError("Underlying must be NIFTY, BANKNIFTY, or SENSEX.")
+
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise ValueError("Provide a JSON research request.")
+        requested = payload.get("contracts")
+        if not isinstance(requested, list) or not 1 <= len(requested) <= 50:
+            raise ValueError("Select between one and fifty expired option contracts.")
+
+        interval = payload.get("interval", "5minute")
+        if not isinstance(interval, str) or interval not in INDstocksReadOnlyClient._HISTORICAL_RANGES_MS:
+            raise ValueError("Unsupported historical candle interval.")
+        start_time = payload.get("start_time")
+        end_time = payload.get("end_time")
+        if (isinstance(start_time, bool) or not isinstance(start_time, int)
+                or isinstance(end_time, bool) or not isinstance(end_time, int)
+                or start_time <= 0 or end_time <= start_time
+                or end_time - start_time > INDstocksReadOnlyClient._HISTORICAL_RANGES_MS[interval]):
+            raise ValueError("Provide a valid Unix-millisecond historical range within the interval limit.")
+
+        round_trip_cost = payload.get("round_trip_cost")
+        slippage_bps = payload.get("slippage_bps")
+        if (isinstance(round_trip_cost, bool) or not isinstance(round_trip_cost, (int, float))
+                or not math.isfinite(float(round_trip_cost)) or round_trip_cost < 0):
+            raise ValueError("Provide a finite non-negative round_trip_cost estimate.")
+        if (isinstance(slippage_bps, bool) or not isinstance(slippage_bps, (int, float))
+                or not math.isfinite(float(slippage_bps)) or slippage_bps < 0 or slippage_bps >= 10000):
+            raise ValueError("Provide a finite slippage_bps estimate below 10,000.")
+
+        normalized = []
+        seen = set()
+        for index, item in enumerate(requested):
+            if not isinstance(item, dict):
+                raise ValueError(f"Contract {index} must be an object.")
+            expiry = item.get("expiry")
+            trading_symbol = item.get("trading_symbol")
+            if not isinstance(expiry, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expiry):
+                raise ValueError(f"Contract {index} requires an ISO expiry date.")
+            if not isinstance(trading_symbol, str):
+                raise ValueError(f"Contract {index} requires a trading symbol.")
+            trading_symbol = trading_symbol.strip().upper()
+            identity = (expiry, trading_symbol)
+            if identity in seen:
+                raise ValueError(f"Duplicate contract selection at item {index}.")
+            seen.add(identity)
+            normalized.append({"expiry": expiry, "trading_symbol": trading_symbol})
+
+        # Keep provider calls bounded and avoid an unbounded fan-out of expiry requests.
+        expiries = sorted({item["expiry"] for item in normalized})
+        if len(expiries) > 10:
+            raise ValueError("A research batch may include at most ten expiries.")
+
+        client = _indstocks_client()
+        contracts_by_expiry = {}
+        for expiry in expiries:
+            chain = client.get_expired_option_contracts(symbol, expiry)
+            contracts_by_expiry[expiry] = {
+                row["trading_symbol"]: row for row in chain
+            }
+
+        grouped_symbols = {expiry: [] for expiry in expiries}
+        metadata = {}
+        for item in normalized:
+            expiry = item["expiry"]
+            trading_symbol = item["trading_symbol"]
+            contract = contracts_by_expiry[expiry].get(trading_symbol)
+            if contract is None:
+                raise ValueError("Every selected symbol must belong to its verified expired expiry.")
+            grouped_symbols[expiry].append(trading_symbol)
+            metadata[(expiry, trading_symbol)] = contract
+
+        research_contracts = []
+        segment = "BFO" if symbol == "SENSEX" else "NFO"
+        for expiry in expiries:
+            symbols = grouped_symbols[expiry]
+            history = client.get_expired_contract_candles(
+                interval=interval,
+                trading_symbols=symbols,
+                start_time=start_time,
+                end_time=end_time,
+                segment=segment,
+            )
+            candle_map = history.get("candles", {})
+            for trading_symbol in symbols:
+                contract = metadata[(expiry, trading_symbol)]
+                research_contracts.append({
+                    "underlying": symbol,
+                    "expiry": expiry,
+                    "trading_symbol": trading_symbol,
+                    "option_type": contract["option_type"],
+                    "strike": contract["strike_price"],
+                    "candles": candle_map.get(trading_symbol, []),
+                })
+
+        evaluation = evaluate_option_contract_batch(
+            research_contracts,
+            round_trip_cost=float(round_trip_cost),
+            slippage_bps=float(slippage_bps),
+        )
+        return jsonify({
+            "success": True,
+            "underlying": symbol,
+            "interval": interval,
+            "expiry_count": len(expiries),
+            "mode": "historical_read_only",
+            "evaluation": evaluation,
+            "live_orders_enabled": False,
+        })
+    except (ValueError, ContractBatchInputError) as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
     except INDstocksAPIError as exc:
         if exc.status_code in (401, 403):
