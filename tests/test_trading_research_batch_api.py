@@ -190,6 +190,25 @@ class TradingResearchBatchRouteTests(unittest.TestCase):
             "BFO",
         )
 
+    def test_missing_verified_lot_size_blocks_historical_fetch(self):
+        provider = MagicMock()
+        provider.get_expired_option_contracts.return_value = [{
+            "trading_symbol": "NIFTY26NOV25000CE",
+            "option_type": "CE",
+            "strike_price": 25000,
+        }]
+        with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
+            response = self.client.post(
+                "/api/trading/indstocks/research-batch/NIFTY",
+                json=self.payload([{
+                    "expiry": "2026-11-19",
+                    "trading_symbol": "NIFTY26NOV25000CE",
+                }]),
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("lot size", response.get_json()["error"].lower())
+        provider.get_expired_contract_candles.assert_not_called()
+
     def test_broker_auth_failure_returns_service_unavailable_and_alerts_owner(self):
         provider = MagicMock()
         provider.get_expired_option_contracts.side_effect = (
