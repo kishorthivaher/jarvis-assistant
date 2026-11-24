@@ -125,5 +125,89 @@ class TradingResearchBatchRouteTests(unittest.TestCase):
         provider.get_expired_contract_candles.assert_not_called()
 
 
+    def test_multiple_expiries_fetch_separate_contract_groups(self):
+        provider = MagicMock()
+        provider.get_expired_option_contracts.side_effect = [
+            [{
+                "trading_symbol": "NIFTY26NOV25000CE",
+                "option_type": "CE",
+                "strike_price": 25000,
+            }],
+            [{
+                "trading_symbol": "NIFTY26DEC25000PE",
+                "option_type": "PE",
+                "strike_price": 25000,
+            }],
+        ]
+        provider.get_expired_contract_candles.side_effect = [
+            {"candles": {"NIFTY26NOV25000CE": []}},
+            {"candles": {"NIFTY26DEC25000PE": []}},
+        ]
+        contracts = [
+            {"expiry": "2026-11-19", "trading_symbol": "NIFTY26NOV25000CE"},
+            {"expiry": "2026-12-17", "trading_symbol": "NIFTY26DEC25000PE"},
+        ]
+        with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
+            response = self.client.post(
+                "/api/trading/indstocks/research-batch/NIFTY",
+                json=self.payload(contracts),
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["expiry_count"], 2)
+        self.assertEqual(body["evaluation"]["contract_count"], 2)
+        self.assertEqual(provider.get_expired_option_contracts.call_count, 2)
+        self.assertEqual(provider.get_expired_contract_candles.call_count, 2)
+        calls = provider.get_expired_contract_candles.call_args_list
+        self.assertEqual(calls[0].kwargs["trading_symbols"], ["NIFTY26NOV25000CE"])
+        self.assertEqual(calls[1].kwargs["trading_symbols"], ["NIFTY26DEC25000PE"])
+
+    def test_sensex_batch_uses_bfo_segment(self):
+        provider = MagicMock()
+        provider.get_expired_option_contracts.return_value = [{
+            "trading_symbol": "SENSEX26NOV80000CE",
+            "option_type": "CE",
+            "strike_price": 80000,
+        }]
+        provider.get_expired_contract_candles.return_value = {
+            "candles": {"SENSEX26NOV80000CE": []}
+        }
+        contracts = [{
+            "expiry": "2026-11-19",
+            "trading_symbol": "SENSEX26NOV80000CE",
+        }]
+        with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
+            response = self.client.post(
+                "/api/trading/indstocks/research-batch/SENSEX",
+                json=self.payload(contracts),
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            provider.get_expired_contract_candles.call_args.kwargs["segment"],
+            "BFO",
+        )
+
+    def test_broker_auth_failure_returns_service_unavailable_and_alerts_owner(self):
+        provider = MagicMock()
+        provider.get_expired_option_contracts.side_effect = (
+            jarvis_app.INDstocksAPIError("Broker authentication rejected", 401)
+        )
+        with (
+            patch.object(jarvis_app, "_indstocks_client", return_value=provider),
+            patch.object(jarvis_app, "_record_indstocks_owner_alert") as alert,
+        ):
+            response = self.client.post(
+                "/api/trading/indstocks/research-batch/NIFTY",
+                json=self.payload([{
+                    "expiry": "2026-11-19",
+                    "trading_symbol": "NIFTY26NOV25000CE",
+                }]),
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(response.get_json()["success"])
+        alert.assert_called_once()
+
+
+
 if __name__ == "__main__":
     unittest.main()
