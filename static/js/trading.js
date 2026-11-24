@@ -891,7 +891,7 @@
       fillSelect(researchExpiry, payload.expiries || [], item => item, item => item, 'Select expiry');
       researchContract.replaceChildren();
       researchStatus.textContent = (payload.expiries || []).length +
-        ' expired expiries found. Select one to load its contracts.';
+        ' expired expiries found. Select up to ten expiries, then load their CE / PE contracts.';
     } catch (error) {
       researchStatus.textContent = error instanceof Error ? error.message : 'Expiry lookup failed.';
     }
@@ -1147,6 +1147,16 @@
     }
   }
 
+  if (researchUnderlying) researchUnderlying.addEventListener('change', () => {
+    researchExpiry.replaceChildren();
+    researchContract.replaceChildren();
+    researchStatus.textContent = 'Underlying changed. Load expired expiries again before selecting contracts.';
+    researchResults.textContent = 'No backtest result yet. Probability remains unavailable until separate calibration validation.';
+  });
+  if (researchExpiry) researchExpiry.addEventListener('change', () => {
+    researchContract.replaceChildren();
+    researchStatus.textContent = 'Expiry selection changed. Load CE / PE contracts for the selected expiries.';
+  });
   if (loadExpiriesButton) loadExpiriesButton.addEventListener('click', loadResearchExpiries);
   if (loadContractsButton) loadContractsButton.addEventListener('click', loadResearchContracts);
   if (runResearchButton) runResearchButton.addEventListener('click', runWalkForward);
