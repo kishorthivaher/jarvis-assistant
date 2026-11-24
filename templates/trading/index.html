@@ -291,9 +291,9 @@
           <button id="loadResearchExpiries" type="button">Load expired expiries</button>
         </div>
         <div class="scanner-controls">
-          <label>Expired expiry <select id="researchExpiry"><option value="">Select expiry</option></select></label>
+          <label>Expired expiries (select up to 10) <select id="researchExpiry" multiple size="4" aria-label="Select expired expiries"></select></label>
           <button id="loadResearchContracts" type="button">Load CE / PE contracts</button>
-          <label>Contract <select id="researchContract"><option value="">Select contract</option></select></label>
+          <label>Contracts (select up to 50) <select id="researchContract" multiple size="6" aria-label="Select expired option contracts"></select></label>
         </div>
         <div class="scanner-controls">
           <label>Candle interval <select id="researchInterval"><option value="5minute">5 minute</option><option value="15minute">15 minute</option><option value="1day">1 day</option></select></label>
@@ -303,8 +303,10 @@
         <div class="scanner-controls">
           <label>Round-trip costs (₹ per full lot trade) <input id="researchCosts" type="number" min="0" step="0.01" placeholder="Enter total entry + exit costs for one full lot" required></label>
           <label>Slippage (bps each side) <input id="researchSlippage" type="number" min="0" max="9999" step="0.1" placeholder="Enter estimate" required></label>
-          <button id="runWalkForward" type="button">Run historical evaluation</button>
+          <button id="runWalkForward" type="button">Run single-contract evaluation</button>
+          <button id="runResearchBatch" type="button">Run multi-contract research</button>
         </div>
+        <p class="section-footnote">Multi-contract research evaluates each verified expiry and CE/PE contract independently. The selected history window must fit the provider interval limit and cover the selected contracts. Research never publishes a current probability or places an order.</p>
         <p id="researchStatus" role="status" aria-live="polite">Broker token and expired option history are required. No historical data has been fetched yet.</p>
         <div id="researchResults" class="scanner-summary">No backtest result yet. Probability remains unavailable until separate calibration validation.</div>
       </section>
