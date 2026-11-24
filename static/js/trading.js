@@ -991,7 +991,7 @@
         probabilityResearch = await researchRequest(
           '/api/trading/indstocks/probability/' +
           encodeURIComponent(researchUnderlying.value) + '/' +
-          encodeURIComponent(researchExpiry.value) + '?' + query.toString()
+          encodeURIComponent(selectedExpiry) + '?' + query.toString()
         );
       } catch (probabilityError) {
         probabilityResearchError = probabilityError instanceof Error
