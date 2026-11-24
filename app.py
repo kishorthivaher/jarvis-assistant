@@ -5114,24 +5114,15 @@ def trading_paper_monitor_positions():
                     skipped.append({"trade_id": trade_id, "reason": "invalid_contract_strike"})
                     continue
 
-                if underlying not in index_cache:
-                    index_cache[underlying] = client.get_index_security_id(underlying)
-                chain_key = (underlying, matched["expiry"])
-                if chain_key not in chain_cache:
-                    index = index_cache[underlying]
-                    chain_cache[chain_key] = client.get_option_chain(
-                        exchange=index["exchange"],
-                        underlying_scrip=index["security_id"],
-                        expiry=matched["expiry"],
-                        strike_count=100,
-                    )
-                strikes = chain_cache[chain_key].get("strikes", {})
-                legs = next((
-                    value for key, value in strikes.items()
-                    if isinstance(value, dict) and math.isclose(float(key), strike, rel_tol=0, abs_tol=0.000001)
-                ), None)
-                quote = legs.get(side.lower()) if isinstance(legs, dict) else None
-                raw_price = quote.get("last_price") if isinstance(quote, dict) else None
+                security_id = str(matched.get("security_id") or "").strip()
+                if not re.fullmatch(r"\\d+", security_id):
+                    skipped.append({"trade_id": trade_id, "reason": "verified_contract_security_id_unavailable"})
+                    continue
+                segment = "BFO" if underlying == "SENSEX" else "NFO"
+                scrip_code = f"{segment}_{security_id}"
+                live_quotes = client.get_ltp_quotes([scrip_code]).get("quotes", {})
+                quote = live_quotes.get(scrip_code)
+                raw_price = quote.get("live_price") if isinstance(quote, dict) else None
                 if isinstance(raw_price, bool) or raw_price is None:
                     skipped.append({"trade_id": trade_id, "reason": "live_quote_unavailable"})
                     continue
