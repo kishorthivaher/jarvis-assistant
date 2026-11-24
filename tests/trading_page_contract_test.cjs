@@ -29,7 +29,7 @@ test('trading page requires user-configured capital and reserve amounts in paper
 
 test('trading UI never fabricates live prices or probability', () => {
   const html = read('templates/trading/index.html');
-  assert.match(html, /No live prices or trade recommendations are being fabricated/);
+  assert.match(html, /missing fields remain unavailable and are never estimated/);
   assert.match(html, /Insufficient data/);
   assert.match(html, /Data not connected/);
 });
@@ -213,7 +213,7 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(js.includes('ranking.rankAffordableContracts(quotedRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
   assert.ok(js.includes(': quotedRows.slice(0, 5)'));
-  assert.ok(html.includes('provider quote freshness is not supplied'));
+  assert.ok(html.includes('Provider quote timestamp is not supplied'));
   assert.ok(ranking.includes('Math.log1p(oi)'));
   assert.ok(ranking.includes('Math.log1p(volume)'));
   assert.ok(ranking.includes('top_bid_price'));
