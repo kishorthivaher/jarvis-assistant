@@ -394,6 +394,7 @@ class TradingRouteIntegrationTests(unittest.TestCase):
         payload = response.get_json()
         self.assertTrue(payload["success"])
         self.assertEqual(payload["trading_symbol"], symbol)
+        self.assertEqual(payload["lot_size"], 75)
         self.assertEqual(payload["candle_count"], 2)
         self.assertEqual(payload["evaluation"], evaluation)
         evaluate.assert_called_once_with(
@@ -405,8 +406,27 @@ class TradingRouteIntegrationTests(unittest.TestCase):
             round_trip_cost=20.0,
             slippage_bps=5.0,
             max_hold_bars=30,
+            quantity=75,
         )
         client.get_expired_contract_candles.assert_called_once()
+
+
+    def test_walk_forward_blocks_contract_when_verified_lot_size_is_missing(self):
+        with patch.dict(os.environ, {"INDSTOCKS_ACCESS_TOKEN": "test-only-token"}):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                client = client_factory.return_value
+                client.get_expired_option_contracts.return_value = [
+                    {"trading_symbol": "NIFTY25JUN2625000CE", "option_type": "CE"}
+                ]
+                response = self.client.get(
+                    "/api/trading/indstocks/walk-forward/NIFTY/2025-06-26"
+                    "?trading_symbol=NIFTY25JUN2625000CE"
+                    "&start_time=1750909000000&end_time=1750911000000"
+                    "&round_trip_cost=20&slippage_bps=5"
+                )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("lot size", response.get_json()["error"].lower())
+        client.get_expired_contract_candles.assert_not_called()
 
     def test_walk_forward_rejects_contract_not_in_verified_expiry(self):
         with patch.dict(os.environ, {"INDSTOCKS_ACCESS_TOKEN": "test-only-token"}):
