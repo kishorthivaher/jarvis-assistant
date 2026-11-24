@@ -77,6 +77,7 @@ def evaluate_long_momentum_walk_forward(
     slippage_bps: float,
     step_bars: int | None = None,
     max_hold_bars: int = 30,
+    quantity: int = 1,
     atr_multiple: float = 1.5,
     reward_risk: float = 2.0,
     minimum_adx: float = 20.0,
@@ -93,6 +94,8 @@ def evaluate_long_momentum_walk_forward(
     if isinstance(candles, (str, bytes)) or not isinstance(candles, Sequence):
         raise WalkForwardInputError("Candles must be a chronological sequence.")
     step = test_bars if step_bars is None else step_bars
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise WalkForwardInputError("quantity must be a positive verified integer lot size.")
     if isinstance(test_bars, bool) or not isinstance(test_bars, int) or test_bars < 1:
         raise WalkForwardInputError("test_bars must be a positive integer.")
     if isinstance(step, bool) or not isinstance(step, int) or step < test_bars:
@@ -152,7 +155,8 @@ def evaluate_long_momentum_walk_forward(
                 rsi_ceiling=rsi_ceiling,
             )
             candidates = [
-                signal for signal in generated["signals"]
+                {**signal, "quantity": quantity}
+                for signal in generated["signals"]
                 if test_start <= signal["signal_index"] < test_end - 1
             ]
             backtest = run_bracket_backtest(
@@ -188,6 +192,7 @@ def evaluate_long_momentum_walk_forward(
         "evaluation": "chronological_disjoint_out_of_sample",
         "instrument_basis": "caller_supplied_candle_series; options require actual CE/PE premium candles",
         "split_count": len(split_results),
+        "quantity_per_contract": quantity,
         "cost_model": {
             "round_trip_cost_per_trade": round(fees, 6),
             "slippage_bps_each_side": round(slip_bps, 4),
