@@ -56,6 +56,7 @@ def _summarize_trades(trades: list[dict]) -> dict:
         "target_hits": target_hits,
         "stop_hits": stop_hits,
         "time_exits": sum(trade["exit_reason"] == "time_exit" for trade in closed),
+        "session_exits": sum(trade["exit_reason"] == "session_exit" for trade in closed),
         "target_before_stop_sample_rate": round(target_hits / resolved, 6) if resolved else None,
         "target_before_stop_sample_count": resolved,
         "target_before_stop_wilson_95_ci": _wilson_interval(target_hits, resolved) if resolved else None,
@@ -193,6 +194,7 @@ def evaluate_long_momentum_walk_forward(
         "instrument_basis": "caller_supplied_candle_series; options require actual CE/PE premium candles",
         "split_count": len(split_results),
         "quantity_per_contract": quantity,
+        "quantity_per_trade": quantity,
         "cost_model": {
             "round_trip_cost_per_trade": round(fees, 6),
             "slippage_bps_each_side": round(slip_bps, 4),
@@ -203,7 +205,7 @@ def evaluate_long_momentum_walk_forward(
         "calibrated_probability": None,
         "probability_note": (
             "Target-before-stop sample rate and Wilson interval are descriptive historical statistics only. "
-            "They are not calibrated forward probabilities; time exits are excluded from the resolved-outcome denominator."
+            "They are not calibrated forward probabilities; time and session exits are excluded from the resolved-outcome denominator."
         ),
         "limitations": [
             "Training and validation windows are retained as chronological history and indicator warm-up; this baseline does not tune parameters.",
