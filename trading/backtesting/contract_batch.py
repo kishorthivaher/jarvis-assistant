@@ -33,6 +33,18 @@ def _positive_integer(value: Any, field: str) -> int:
     return value
 
 
+def _finite_nonnegative(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ContractBatchInputError(f"{field} must be a finite non-negative number.")
+    try:
+        parsed = float(value)
+    except OverflowError as exc:
+        raise ContractBatchInputError(f"{field} must be finite.") from exc
+    if not math.isfinite(parsed) or parsed < 0:
+        raise ContractBatchInputError(f"{field} must be finite and non-negative.")
+    return parsed
+
+
 def _minimum_dataset_rows(
     minimum_train_samples: int,
     minimum_calibration_samples: int,
@@ -70,6 +82,18 @@ def evaluate_option_contract_batch(
     train_min = _positive_integer(minimum_train_samples, "minimum_train_samples")
     calibration_min = _positive_integer(minimum_calibration_samples, "minimum_calibration_samples")
     test_min = _positive_integer(minimum_test_samples, "minimum_test_samples")
+    if not 100 <= train_min <= 50000:
+        raise ContractBatchInputError("minimum_train_samples must be between 100 and 50,000.")
+    if not 100 <= calibration_min <= 50000:
+        raise ContractBatchInputError("minimum_calibration_samples must be between 100 and 50,000.")
+    if not 30 <= test_min <= 50000:
+        raise ContractBatchInputError("minimum_test_samples must be between 30 and 50,000.")
+    costs = {
+        "round_trip_cost": _finite_nonnegative(round_trip_cost, "round_trip_cost"),
+        "slippage_bps": _finite_nonnegative(slippage_bps, "slippage_bps"),
+    }
+    if costs["slippage_bps"] >= 10000:
+        raise ContractBatchInputError("slippage_bps must be below 10,000.")
     required_rows = _minimum_dataset_rows(train_min, calibration_min, test_min)
 
     results = []
@@ -122,8 +146,8 @@ def evaluate_option_contract_batch(
         try:
             dataset = build_target_before_stop_dataset(
                 candles,
-                round_trip_cost=round_trip_cost,
-                slippage_bps=slippage_bps,
+                round_trip_cost=costs["round_trip_cost"],
+                slippage_bps=costs["slippage_bps"],
                 minimum_samples=required_rows,
             )
         except DatasetInputError as exc:
