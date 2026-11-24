@@ -74,6 +74,20 @@ test('all-expiry options scanner endpoint is authenticated and read-only', () =>
   assert.ok(adapter.includes('"not_returned"'));
   assert.ok(adapter.includes('"chain_unavailable"'));
 });
+test('market readings load automatically and quote rows are not hidden by missing capital settings', () => {
+  const html = read('templates/trading/index.html');
+  const js = read('static/js/trading.js');
+  assert.match(js, /scannerUnderlying\.addEventListener\('change', loadScanner\)/);
+  assert.match(js, /loadScanner\(\)\.finally\(\(\) => loadIndicators\(\)\)/);
+  assert.match(js, /rankAffordableContracts\(quotedRows\)/);
+  assert.match(js, /affordability is a separate label and never hides real market data/);
+  assert.match(js, /firstPremiumButton = scannerRows\.querySelector/);
+  assert.match(js, /indicatorStart\.value = indiaDateInput\(-6\)/);
+  assert.match(js, /indicatorEnd\.value = indiaDateInput\(0\)/);
+  assert.match(html, /JARVIS loads the selected index automatically/);
+  assert.match(html, /Verified quotes are shown even before capital settings/);
+});
+
 test('options scanner UI exposes index, expiry and side filters and safe table rendering', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
@@ -191,7 +205,7 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('Top 5 · Relative liquidity only'));
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
-  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1"));
+  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261125-marketautodata1"));
   assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-papersettingsguard1"));
   assert.ok(js.includes('ranking.rankAffordableContracts(affordableRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
