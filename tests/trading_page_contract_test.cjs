@@ -81,7 +81,7 @@ test('market readings load automatically and quote rows are not hidden by missin
   assert.match(js, /loadScanner\(\)\.finally\(\(\) => loadIndicators\(\)\)/);
   assert.match(js, /rankAffordableContracts\(quotedRows\)/);
   assert.match(js, /: quotedRows\.slice\(0, 5\)/);
-  assert.match(js, /affordability is a separate label and never hides real market data/);
+  assert.match(js, /Affordability is a separate label and never hides real market data/);
   assert.match(js, /firstPremiumButton = scannerRows\.querySelector/);
   assert.match(js, /indicatorStart\.value = indiaDateInput\(-6\)/);
   assert.match(js, /indicatorEnd\.value = indiaDateInput\(0\)/);
@@ -170,7 +170,7 @@ test('historical research UI requires an actual expired option contract and expl
   assert.ok(js.includes('/api/trading/indstocks/expired-expiries/'));
   assert.ok(js.includes('/api/trading/indstocks/expired-contracts/'));
   assert.ok(js.includes('/api/trading/indstocks/walk-forward/'));
-  assert.ok(js.includes('Calibrated probability: NOT AVAILABLE'));
+  assert.ok(js.includes('No current probability is published.'));
 });
 
 test('walk-forward results display descriptive sample rate, Wilson interval and excluded time exits', () => {
@@ -189,13 +189,13 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(html.includes('id="estimatedSlippageBps"'));
   assert.ok(html.includes('<th>Capital filter</th>'));
   assert.ok(js.includes('const premiumNotional = premium * lotSize;'));
-  assert.ok(js.includes('const slippageCost = premiumNotional * (Number(slippageText) / 10000) * 2;'));
-  assert.ok(js.includes('const totalEstimatedCost = premiumNotional + Number(chargesText) + slippageCost;'));
+  assert.ok(js.includes('const slippageCost = premiumNotional * (slippageValue / 10000) * 2;'));
+  assert.ok(js.includes('const totalEstimatedCost = premiumNotional + chargesValue + slippageCost;'));
   assert.ok(js.includes("contract.quote_status !== 'available'"));
   assert.ok(js.includes("!affordabilityLabel(contract).startsWith('Affordable')"));
   assert.ok(js.includes("return 'Not verified'"));
   assert.ok(js.includes('Capital-fit estimate only; broker funds and strategy risk are not verified.'));
-  assert.match(html, /<tbody id="scannerRows"><tr><td colspan="17">/);
+  assert.match(html, /<tbody id="scannerRows"><tr><td colspan="18">/);
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
 
@@ -206,10 +206,11 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('Top 5 · Relative liquidity only'));
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
-  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261125-marketautodata1"));
-  assert.ok(html.includes("filename='js/trading.js') }}?v=20261123-papersettingsguard1"));
-  assert.ok(js.includes('ranking.rankAffordableContracts(affordableRows)'));
+  assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261124-possibility1"));
+  assert.ok(html.includes("filename='js/trading.js') }}?v=20261125-marketautodata1"));
+  assert.ok(js.includes('ranking.rankAffordableContracts(quotedRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
+  assert.ok(js.includes(': quotedRows.slice(0, 5)'));
   assert.ok(html.includes('provider quote freshness is not supplied'));
   assert.ok(ranking.includes('Math.log1p(oi)'));
   assert.ok(ranking.includes('Math.log1p(volume)'));
@@ -279,7 +280,7 @@ test('derivatives panel calculates OI, PCR and previous-OI change without fabric
   assert.ok(js.includes('Number(quote.previous_oi)'));
   assert.ok(js.includes('putOi / callOi'));
   assert.ok(js.includes('previous OI incomplete'));
-  assert.ok(html.includes('partial strike ladder'));
+  assert.ok(html.includes('partial ladder'));
 });
 
 test('PCR is withheld when any returned quote lacks valid current OI', () => {
@@ -291,7 +292,7 @@ test('PCR is withheld when any returned quote lacks valid current OI', () => {
 test('options scanner summary reports quote coverage for the active filters', () => {
   const js = read('static/js/trading.js');
   assert.match(js, /quotedContracts \/ matchingContracts/);
-  assert.match(js, /Quotes available for /);
+  assert.match(js, /Live quotes: /);
   assert.match(js, /matching contracts \('/);
 });
 
@@ -299,7 +300,7 @@ test('options scanner summary reports quote coverage for the active filters', ()
 test('broker token countdown follows server expiry and clears stale owner alerts on status failure', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
-  assert.ok(html.includes('20261123-papersettingsguard1'));
+  assert.ok(html.includes('20261125-marketautodata1'));
   assert.ok(js.includes('function renderBrokerTokenCountdown()'));
   assert.ok(js.includes('brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000)'));
   assert.ok(js.includes('window.setInterval(renderBrokerTokenCountdown, 1000)'));
