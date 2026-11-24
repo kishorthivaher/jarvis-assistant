@@ -5052,7 +5052,16 @@ def trading_paper_monitor_positions():
     store, owner_id = _paper_store_for_owner()
     try:
         open_trades = store.list_trades(owner_id, status="OPEN", limit=200, offset=0)
-        recommendations = store.list_recommendations(owner_id, limit=500, offset=0)
+        recommendations = []
+        recommendation_offset = 0
+        while True:
+            page = store.list_recommendations(
+                owner_id, limit=500, offset=recommendation_offset
+            )
+            recommendations.extend(page)
+            if len(page) < 500:
+                break
+            recommendation_offset += len(page)
         recommendation_by_trade = {}
         for recommendation in recommendations:
             if recommendation.get("status") != "APPLIED":
@@ -5083,15 +5092,21 @@ def trading_paper_monitor_positions():
                 skipped.append({"trade_id": trade_id, "reason": "contract_identity_unavailable"})
                 continue
 
+            position = trade_record["trade"].get("open_args", {})
+            expected_side = str(position.get("side") or "").upper()
+            if expected_side not in {"CE", "PE"}:
+                skipped.append({"trade_id": trade_id, "reason": "invalid_position_side"})
+                continue
             try:
                 if underlying not in expiry_cache:
                     expiry_cache[underlying] = client.list_expiries(underlying)
                 matched = None
                 for expiry in expiry_cache[underlying]:
-                    cache_key = (underlying, expiry)
+                    cache_key = (underlying, expiry, expected_side)
                     if cache_key not in contract_cache:
                         contract_cache[cache_key] = client.search_option_contracts(
-                            underlying, expiry=expiry, page_size=100, max_pages=100,
+                            underlying, option_type=expected_side,
+                            expiry=expiry, page_size=100, max_pages=100,
                         )
                     matched = next((
                         item for item in contract_cache[cache_key]
@@ -5151,7 +5166,6 @@ def trading_paper_monitor_positions():
                     skipped.append({"trade_id": trade_id, "reason": "invalid_live_quote"})
                     continue
 
-                position = trade_record["trade"].get("open_args", {})
                 stop_price = float(position.get("stop_price"))
                 target_price = float(position.get("target_price"))
                 exit_reason = "TARGET" if market_price >= target_price else (
