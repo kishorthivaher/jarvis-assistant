@@ -4580,7 +4580,7 @@ def trading_paper_trades():
     store, owner_id = _paper_store_for_owner()
     status = request.args.get("status")
     try:
-        trades = store.list_trades(owner_id, status=status, limit=200)
+        trades = store.list_trades(owner_id, status=status, limit=200, history_only=True)
         return jsonify({
             "success": True,
             "mode": "PAPER",
