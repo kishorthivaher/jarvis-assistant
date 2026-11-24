@@ -1,5 +1,6 @@
 """Tests for isolated multi-contract backtesting coordination."""
 import unittest
+from unittest.mock import patch
 
 from trading.backtesting.contract_batch import (
     ContractBatchInputError,
@@ -58,6 +59,40 @@ class ContractBatchTests(unittest.TestCase):
                 round_trip_cost=20,
                 slippage_bps=5,
             )
+
+    def test_verified_lot_size_is_used_for_fee_and_slippage_calculation(self):
+        candles = [
+            {
+                "timestamp": index + 1,
+                "open": 100.0,
+                "high": 101.0,
+                "low": 99.0,
+                "close": 100.0,
+            }
+            for index in range(30)
+        ]
+        dataset = {
+            "status": "insufficient_data",
+            "sample_count": 0,
+            "target_before_stop_count": 0,
+            "stop_before_target_count": 0,
+            "excluded": {},
+            "rows": [],
+        }
+        with patch(
+            "trading.backtesting.contract_batch.build_target_before_stop_dataset",
+            return_value=dataset,
+        ) as build_dataset:
+            result = evaluate_option_contract_batch(
+                [self.contract(candles=candles, lot_size=75)],
+                round_trip_cost=20,
+                slippage_bps=5,
+            )
+        self.assertEqual(result["processed_contracts"][0]["lot_size"], 75)
+        self.assertEqual(
+            build_dataset.call_args.kwargs["quantity"],
+            75,
+        )
 
     def test_missing_verified_lot_size_is_rejected(self):
         with self.assertRaises(ContractBatchInputError):
