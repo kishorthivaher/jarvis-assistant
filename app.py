@@ -5459,12 +5459,18 @@ def trading_indstocks_research_batch(underlying):
             candle_map = history.get("candles", {})
             for trading_symbol in symbols:
                 contract = metadata[(expiry, trading_symbol)]
+                lot_size = contract.get("lot_size")
+                if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size <= 0:
+                    raise ValueError(
+                        f"A verified positive lot size is required for {trading_symbol} research."
+                    )
                 research_contracts.append({
                     "underlying": symbol,
                     "expiry": expiry,
                     "trading_symbol": trading_symbol,
                     "option_type": contract["option_type"],
                     "strike": contract["strike_price"],
+                    "lot_size": lot_size,
                     "candles": candle_map.get(trading_symbol, []),
                 })
 
