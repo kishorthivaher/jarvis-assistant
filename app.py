@@ -5442,6 +5442,11 @@ def trading_indstocks_research_batch(underlying):
             contract = contracts_by_expiry[expiry].get(trading_symbol)
             if contract is None:
                 raise ValueError("Every selected symbol must belong to its verified expired expiry.")
+            lot_size = contract.get("lot_size")
+            if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size <= 0:
+                raise ValueError(
+                    f"A verified positive lot size is required for {trading_symbol} research."
+                )
             grouped_symbols[expiry].append(trading_symbol)
             metadata[(expiry, trading_symbol)] = contract
 
@@ -5459,11 +5464,7 @@ def trading_indstocks_research_batch(underlying):
             candle_map = history.get("candles", {})
             for trading_symbol in symbols:
                 contract = metadata[(expiry, trading_symbol)]
-                lot_size = contract.get("lot_size")
-                if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size <= 0:
-                    raise ValueError(
-                        f"A verified positive lot size is required for {trading_symbol} research."
-                    )
+                lot_size = contract["lot_size"]
                 research_contracts.append({
                     "underlying": symbol,
                     "expiry": expiry,
