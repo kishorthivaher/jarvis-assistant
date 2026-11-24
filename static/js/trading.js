@@ -1675,6 +1675,7 @@
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'Trade Tracker could not be loaded.');
       let paperPositions = [];
+      let paperTradeRecords = [];
       try {
         const snapshotResponse = await fetch('/api/trading/paper/snapshot', {
           method: 'GET', credentials: 'same-origin', cache: 'no-store',
@@ -1684,6 +1685,7 @@
         if (snapshotResponse.ok && snapshot.success &&
             snapshot.ledger && Array.isArray(snapshot.ledger.positions)) {
           paperPositions = snapshot.ledger.positions;
+          paperTradeRecords = Array.isArray(snapshot.trades) ? snapshot.trades : [];
         }
       } catch (_snapshotError) {
         // Keep recommendation history visible even if the paper snapshot is unavailable.
@@ -1710,11 +1712,18 @@
         const paperPosition = details.paper_trade_id
           ? paperPositions.find(position => position.trade_id === details.paper_trade_id)
           : null;
+        const paperTradeRecord = details.paper_trade_id
+          ? paperTradeRecords.find(record => record.trade_id === details.paper_trade_id)
+          : null;
         const isClosed = paperPosition && String(paperPosition.status).toUpperCase() === 'CLOSED';
+        const exitReason = paperTradeRecord && paperTradeRecord.trade
+          ? paperTradeRecord.trade.exit_reason : null;
         trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl) : '—');
         trackerCell(tr, isClosed
-          ? (Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
+          ? exitReason === 'TARGET' ? 'Target Hit'
+          : exitReason === 'STOP_LOSS' ? 'Stop-loss Hit'
+          : (Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
           : item.status === 'CANCELLED' ? 'Cancelled'
           : item.status === 'NOT_TAKEN' ? 'Not taken'
           : item.status === 'APPLIED' ? 'Applied · open' : 'Pending');
