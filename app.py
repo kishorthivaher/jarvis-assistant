@@ -5233,22 +5233,26 @@ def trading_indstocks_expired_contracts(underlying, expiry):
 
 
 @app.route("/api/trading/indstocks/expired-candles/<underlying>/<expiry>", methods=["GET"])
+@login_required@app.route("/api/trading/indstocks/expired-candles/<underlying>/<expiry>", methods=["GET"])
 @login_required
 def trading_indstocks_expired_candles(underlying, expiry):
     """Fetch historical OHLCV for selected verified contracts in an expired chain."""
     if not _indstocks_configured():
         return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
     try:
-        client = _indstocks_client()
-        contracts = client.get_expired_option_contracts(underlying, expiry)
-        allowed_symbols = {row["trading_symbol"] for row in contracts}
         raw_symbols = request.args.get("trading_symbols", "")
         if len(raw_symbols) > 5000:
             raise ValueError("Selected contract list is too long.")
         symbols = [item.strip().upper() for item in raw_symbols.split(",") if item.strip()]
         if not symbols or len(symbols) > 50:
             raise ValueError("Select between one and fifty contracts.")
-        if len(set(symbols)) != len(symbols) or any(item not in allowed_symbols for item in symbols):
+        if len(set(symbols)) != len(symbols):
+            raise ValueError("Selected contract symbols must be unique.")
+
+        client = _indstocks_client()
+        contracts = client.get_expired_option_contracts(underlying, expiry)
+        allowed_symbols = {row["trading_symbol"] for row in contracts}
+        if any(item not in allowed_symbols for item in symbols):
             raise ValueError("Every selected symbol must belong to this expired expiry.")
         interval = request.args.get("interval", default="5minute", type=str)
         start_time = request.args.get("start_time", type=int)
@@ -5261,6 +5265,23 @@ def trading_indstocks_expired_candles(underlying, expiry):
             end_time=end_time,
             segment=segment,
         )
+        return jsonify({
+            "success": True, "underlying": underlying.upper(),
+            "expiry": expiry, "contract_count": len(symbols),
+            "history": history, "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status        )
         return jsonify({
             "success": True, "underlying": underlying.upper(),
             "expiry": expiry, "contract_count": len(symbols),
