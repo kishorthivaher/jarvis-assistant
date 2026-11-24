@@ -97,7 +97,7 @@ class PaperTradingService:
                 self.owner_id, lock_token, lease_seconds=30
             ):
                 raise ValueError("PAPER_LEDGER_LOCK_LOST")
-            trades = self.store.list_trades(self.owner_id, limit=200)
+            trades = self.store.list_trades(self.owner_id, limit=200, history_only=True)
             return {
                 "success": True,
                 "mode": "PAPER",
