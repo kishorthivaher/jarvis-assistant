@@ -5483,6 +5483,16 @@ def trading_indstocks_research_batch(underlying):
         else:
             status = 429 if exc.status_code == 429 else 502
         return jsonify({"success": False, "error": str(exc)}), status
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
 
 
 @app.route("/api/trading/indstocks/option-indicators/<underlying>/<expiry>", methods=["GET"])
