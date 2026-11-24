@@ -1126,6 +1126,7 @@
         ' · ' + item.status +
         ' · candles ' + displayValue(item.candle_count, 0) +
         ' · labelled ' + displayValue(item.label_count, 0) +
+        ' · lot ' + displayValue(item.lot_size, 0) +
         ' · model ' + (item.model && item.model.status ? item.model.status : 'not evaluated')
       );
       researchResults.textContent = [
