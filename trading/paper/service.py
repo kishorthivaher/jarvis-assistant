@@ -97,7 +97,11 @@ class PaperTradingService:
                 self.owner_id, lock_token, lease_seconds=30
             ):
                 raise ValueError("PAPER_LEDGER_LOCK_LOST")
-            trades = self.store.list_trades(self.owner_id, limit=200, history_only=True)
+            cutoff = int(self.clock()) - (15 * 24 * 60 * 60)
+            trades = [
+                item for item in self.store.list_trades(self.owner_id, limit=200)
+                if item.get("status") != "CLOSED" or int(item.get("updated_at", 0)) >= cutoff
+            ]
             return {
                 "success": True,
                 "mode": "PAPER",
