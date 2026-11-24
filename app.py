@@ -5377,13 +5377,19 @@ def trading_indstocks_research_batch(underlying):
                 or end_time - start_time > INDstocksReadOnlyClient._HISTORICAL_RANGES_MS[interval]):
             raise ValueError("Provide a valid Unix-millisecond historical range within the interval limit.")
 
-        round_trip_cost = payload.get("round_trip_cost")
-        slippage_bps = payload.get("slippage_bps")
-        if (isinstance(round_trip_cost, bool) or not isinstance(round_trip_cost, (int, float))
-                or not math.isfinite(float(round_trip_cost)) or round_trip_cost < 0):
+        raw_round_trip_cost = payload.get("round_trip_cost")
+        raw_slippage_bps = payload.get("slippage_bps")
+        if (isinstance(raw_round_trip_cost, bool) or not isinstance(raw_round_trip_cost, (int, float))
+                or isinstance(raw_slippage_bps, bool) or not isinstance(raw_slippage_bps, (int, float))):
+            raise ValueError("Fees and slippage must be numeric values.")
+        try:
+            round_trip_cost = float(raw_round_trip_cost)
+            slippage_bps = float(raw_slippage_bps)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Fees and slippage must be finite numeric values.") from exc
+        if not math.isfinite(round_trip_cost) or round_trip_cost < 0:
             raise ValueError("Provide a finite non-negative round_trip_cost estimate.")
-        if (isinstance(slippage_bps, bool) or not isinstance(slippage_bps, (int, float))
-                or not math.isfinite(float(slippage_bps)) or slippage_bps < 0 or slippage_bps >= 10000):
+        if not math.isfinite(slippage_bps) or slippage_bps < 0 or slippage_bps >= 10000:
             raise ValueError("Provide a finite slippage_bps estimate below 10,000.")
 
         normalized = []
