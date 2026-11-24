@@ -898,26 +898,40 @@
   }
 
   async function loadResearchContracts() {
-    if (!researchExpiry.value) {
-      researchStatus.textContent = 'Select an expired expiry first.';
+    const expiries = Array.from(researchExpiry.selectedOptions || [])
+      .map(option => option.value).filter(Boolean);
+    if (!expiries.length) {
+      researchStatus.textContent = 'Select at least one expired expiry.';
       return;
     }
-    researchStatus.textContent = 'Loading the verified expired CE / PE chain…';
+    if (expiries.length > 10) {
+      researchStatus.textContent = 'Select no more than ten expiries in one research batch.';
+      return;
+    }
+    researchStatus.textContent = 'Loading verified CE / PE chains for ' + expiries.length + ' expiries…';
     try {
-      const payload = await researchRequest(
-        '/api/trading/indstocks/expired-contracts/' +
-        encodeURIComponent(researchUnderlying.value) + '/' +
-        encodeURIComponent(researchExpiry.value)
-      );
+      const contracts = [];
+      for (const expiry of expiries) {
+        const payload = await researchRequest(
+          '/api/trading/indstocks/expired-contracts/' +
+          encodeURIComponent(researchUnderlying.value) + '/' +
+          encodeURIComponent(expiry)
+        );
+        for (const item of payload.contracts || []) {
+          contracts.push({ ...item, expiry });
+        }
+      }
       fillSelect(
         researchContract,
-        payload.contracts || [],
-        item => item.trading_symbol,
-        item => item.trading_symbol + ' · ' + item.option_type + ' · strike ' + displayValue(item.strike_price, 2),
-        'Select contract'
+        contracts,
+        item => item.expiry + '|' + item.trading_symbol,
+        item => item.expiry + ' · ' + item.trading_symbol + ' · ' + item.option_type +
+          ' · strike ' + displayValue(item.strike_price, 2),
+        'Select contracts'
       );
-      researchStatus.textContent = (payload.contract_count || 0) +
-        ' verified contracts loaded. Select the exact CE or PE premium contract.';
+      researchStatus.textContent = contracts.length +
+        ' verified CE / PE contracts loaded across ' + expiries.length +
+        ' expiries. Select up to 50 contracts for batch research, or one for the single-contract evaluation.';
     } catch (error) {
       researchStatus.textContent = error instanceof Error ? error.message : 'Contract lookup failed.';
     }
@@ -929,10 +943,17 @@
   }
 
   async function runWalkForward() {
-    if (!researchExpiry.value || !researchContract.value ||
+    if (!researchContract.value ||
         !researchStart.value || !researchEnd.value ||
         researchCosts.value === '' || researchSlippage.value === '') {
-      researchStatus.textContent = 'Select expiry, contract, history dates, estimated round-trip costs and slippage.';
+      researchStatus.textContent = 'Select a contract, history dates, estimated round-trip costs and slippage.';
+      return;
+    }
+    const selectedIdentity = researchContract.value.split('|');
+    const selectedExpiry = selectedIdentity[0];
+    const selectedTradingSymbol = selectedIdentity.slice(1).join('|');
+    if (!selectedExpiry || !selectedTradingSymbol) {
+      researchStatus.textContent = 'Select a verified expiry and contract.';
       return;
     }
     const start = localDateEpoch(researchStart.value, false);
@@ -947,7 +968,7 @@
     researchResults.textContent = 'Evaluation in progress. No live orders will be sent.';
     try {
       const query = new URLSearchParams({
-        trading_symbol: researchContract.value,
+        trading_symbol: selectedTradingSymbol,
         interval: researchInterval.value,
         start_time: String(start),
         end_time: String(end),
@@ -960,7 +981,7 @@
       const payload = await researchRequest(
         '/api/trading/indstocks/walk-forward/' +
         encodeURIComponent(researchUnderlying.value) + '/' +
-        encodeURIComponent(researchExpiry.value) + '?' + query.toString()
+        encodeURIComponent(selectedExpiry) + '?' + query.toString()
       );
       const evaluation = payload.evaluation;
       const metrics = evaluation.metrics || {};
@@ -1038,9 +1059,98 @@
   const loadExpiriesButton = document.getElementById('loadResearchExpiries');
   const loadContractsButton = document.getElementById('loadResearchContracts');
   const runResearchButton = document.getElementById('runWalkForward');
+  const runResearchBatchButton = document.getElementById('runResearchBatch');
+
+  async function runResearchBatch() {
+    const selectedContracts = Array.from(researchContract.selectedOptions || [])
+      .map(option => option.value).filter(Boolean).map(value => {
+        const parts = value.split('|');
+        return { expiry: parts[0], trading_symbol: parts.slice(1).join('|') };
+      });
+    if (!selectedContracts.length || selectedContracts.length > 50) {
+      researchStatus.textContent = 'Select between one and fifty verified contracts for batch research.';
+      return;
+    }
+    const expiryCount = new Set(selectedContracts.map(item => item.expiry)).size;
+    if (expiryCount > 10) {
+      researchStatus.textContent = 'A batch can contain no more than ten expiries.';
+      return;
+    }
+    if (!researchStart.value || !researchEnd.value ||
+        researchCosts.value === '' || researchSlippage.value === '') {
+      researchStatus.textContent = 'Enter the historical date range, round-trip costs and slippage estimate.';
+      return;
+    }
+    const start = localDateEpoch(researchStart.value, false);
+    const end = localDateEpoch(researchEnd.value, true);
+    const costs = Number(researchCosts.value);
+    const slippage = Number(researchSlippage.value);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start ||
+        !Number.isFinite(costs) || costs < 0 ||
+        !Number.isFinite(slippage) || slippage < 0 || slippage >= 10000) {
+      researchStatus.textContent = 'Check the historical dates, costs and slippage values.';
+      return;
+    }
+
+    if (runResearchBatchButton) runResearchBatchButton.disabled = true;
+    if (runResearchButton) runResearchButton.disabled = true;
+    researchStatus.textContent = 'Fetching verified historical premium candles for ' +
+      selectedContracts.length + ' contracts across ' + expiryCount + ' expiries…';
+    researchResults.textContent = 'Contract-isolated research in progress. No probability or order is being generated.';
+    try {
+      const response = await fetch(
+        '/api/trading/indstocks/research-batch/' + encodeURIComponent(researchUnderlying.value),
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: paperMutationHeaders(),
+          body: JSON.stringify({
+            contracts: selectedContracts,
+            interval: researchInterval.value,
+            start_time: Math.trunc(start),
+            end_time: Math.trunc(end),
+            round_trip_cost: costs,
+            slippage_bps: slippage
+          })
+        }
+      );
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        if (response.status === 503) refreshBrokerStatus();
+        throw new Error(payload.error || 'Multi-contract research failed.');
+      }
+      const evaluation = payload.evaluation || {};
+      const rows = evaluation.processed_contracts || [];
+      const summary = rows.map(item =>
+        item.expiry + ' · ' + item.trading_symbol +
+        ' · ' + item.status +
+        ' · candles ' + displayValue(item.candle_count, 0) +
+        ' · labelled ' + displayValue(item.label_count, 0) +
+        ' · model ' + (item.model && item.model.status ? item.model.status : 'not evaluated')
+      );
+      researchResults.textContent = [
+        'Research status: ' + (evaluation.status || 'not evaluated'),
+        'Verified contracts: ' + displayValue(evaluation.contract_count, 0) +
+          ' · expiries: ' + displayValue(payload.expiry_count, 0),
+        ...summary,
+        'Cross-contract pooling: disabled',
+        'Current probability: NOT PUBLISHED · live orders: DISABLED',
+        'Historical diagnostics only. Fees and slippage are user estimates; results do not predict future returns.'
+      ].join('\\n');
+      researchStatus.textContent = 'Multi-contract historical research finished. Review each contract separately; insufficient data remains blocked.';
+    } catch (error) {
+      researchResults.textContent = 'No valid batch evaluation result. Review selected contracts, history range and provider limits.';
+      researchStatus.textContent = error instanceof Error ? error.message : 'Multi-contract research failed.';
+    } finally {
+      if (runResearchBatchButton) runResearchBatchButton.disabled = false;
+      if (runResearchButton) runResearchButton.disabled = false;
+    }
+  }
+
   if (loadExpiriesButton) loadExpiriesButton.addEventListener('click', loadResearchExpiries);
   if (loadContractsButton) loadContractsButton.addEventListener('click', loadResearchContracts);
   if (runResearchButton) runResearchButton.addEventListener('click', runWalkForward);
+  if (runResearchBatchButton) runResearchBatchButton.addEventListener('click', runResearchBatch);
 
   const indicatorButton = document.getElementById('loadIndicators');
   const indicatorUnderlying = document.getElementById('indicatorUnderlying');
