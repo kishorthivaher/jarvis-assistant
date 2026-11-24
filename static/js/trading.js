@@ -942,6 +942,16 @@
     return new Date(value + (endOfDay ? 'T23:59:59+05:30' : 'T00:00:00+05:30')).getTime();
   }
 
+  function researchRangeLimitMessage(start, end) {
+    const maxDays = researchInterval.value === '1day' ? 365 : 7;
+    const maxRange = maxDays * 24 * 60 * 60 * 1000;
+    if (end - start > maxRange) {
+      return 'This interval supports at most ' + maxDays +
+        ' days per provider request. Shorten the history window.';
+    }
+    return '';
+  }
+
   async function runWalkForward() {
     if (!researchContract.value ||
         !researchStart.value || !researchEnd.value ||
@@ -960,6 +970,11 @@
     const end = localDateEpoch(researchEnd.value, true);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
       researchStatus.textContent = 'History end date must be after its start date.';
+      return;
+    }
+    const rangeError = researchRangeLimitMessage(start, end);
+    if (rangeError) {
+      researchStatus.textContent = rangeError;
       return;
     }
     const button = document.getElementById('runWalkForward');
@@ -1089,6 +1104,11 @@
         !Number.isFinite(costs) || costs < 0 ||
         !Number.isFinite(slippage) || slippage < 0 || slippage >= 10000) {
       researchStatus.textContent = 'Check the historical dates, costs and slippage values.';
+      return;
+    }
+    const rangeError = researchRangeLimitMessage(start, end);
+    if (rangeError) {
+      researchStatus.textContent = rangeError;
       return;
     }
 
