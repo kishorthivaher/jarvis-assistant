@@ -5302,9 +5302,15 @@ def trading_indstocks_walk_forward(underlying, expiry):
         client = _indstocks_client()
         contracts = client.get_expired_option_contracts(underlying, expiry)
         symbol = request.args.get("trading_symbol", "").strip().upper()
-        allowed = {row["trading_symbol"] for row in contracts}
-        if not symbol or symbol not in allowed:
+        selected_contract = next(
+            (row for row in contracts if row.get("trading_symbol") == symbol),
+            None,
+        )
+        if not symbol or selected_contract is None:
             raise ValueError("Select one CE or PE contract from this verified expired expiry.")
+        lot_size = selected_contract.get("lot_size")
+        if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size <= 0:
+            raise ValueError("A verified positive contract lot size is required for option research.")
 
         interval = request.args.get("interval", default="5minute", type=str)
         start_time = request.args.get("start_time", type=int)
@@ -5326,12 +5332,14 @@ def trading_indstocks_walk_forward(underlying, expiry):
             round_trip_cost=round_trip_cost,
             slippage_bps=slippage_bps,
             max_hold_bars=request.args.get("max_hold_bars", default=30, type=int),
+            quantity=lot_size,
         )
         return jsonify({
             "success": True,
             "underlying": underlying.upper(),
             "expiry": expiry,
             "trading_symbol": symbol,
+            "lot_size": lot_size,
             "interval": interval,
             "candle_count": len(candles),
             "evaluation": result,
