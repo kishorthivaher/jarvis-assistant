@@ -346,3 +346,15 @@
 }
 .trade-tracker-table .tracker-cancel-button { border-color: color-mix(in srgb,#d6a04c 55%,var(--trade-border)); }
 .trade-tracker-table button:disabled { opacity: .45; cursor: not-allowed; }
+
+
+.ai-probability-section { border-color:color-mix(in srgb,var(--accent,#43c7e8) 35%,var(--trade-border)); }
+.ai-probability-table-wrap { width:100%; overflow-x:auto; border:1px solid var(--trade-border); border-radius:12px; }
+.ai-probability-table { width:100%; min-width:900px; border-collapse:collapse; text-align:left; }
+.ai-probability-table th,.ai-probability-table td { padding:14px 13px; border-bottom:1px solid var(--trade-border); white-space:nowrap; font-size:12px; }
+.ai-probability-table th { color:var(--trade-muted); font-size:10px; letter-spacing:.08em; }
+.ai-probability-table td { color:var(--text,#e8f2fb); }
+.ai-probability-table .probability-value { color:var(--accent,#43c7e8); font-weight:800; }
+.ai-probability-table button { min-width:76px; padding:8px 13px; border:1px solid var(--accent,#43c7e8); border-radius:8px; background:var(--accent,#43c7e8); color:#04111d; font-weight:800; cursor:pointer; }
+.ai-probability-table button:disabled { opacity:.42; cursor:not-allowed; }
+.ai-probability-table .ai-empty-cell { color:var(--trade-muted); padding:18px; text-align:center; white-space:normal; }
