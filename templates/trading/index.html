@@ -140,6 +140,26 @@
         </div>
       </section>
 
+      <section class="trading-section ai-probability-section" id="aiProbability">
+        <div class="trading-section-head">
+          <div>
+            <div class="eyebrow">AI PROBABILITY RECOMMENDATIONS</div>
+            <h2>Validated trade opportunities</h2>
+            <p class="section-footnote">Only current recommendations with independently validated probability are shown. Historical research alone is not a live signal.</p>
+          </div>
+          <span class="neutral-chip">Paper only · Live orders disabled</span>
+        </div>
+        <div class="ai-probability-table-wrap" role="region" aria-label="AI probability recommendations. Swipe horizontally to view all fields." tabindex="0">
+          <table class="ai-probability-table">
+            <thead><tr><th>OPTION</th><th>ENTRY</th><th>TARGET</th><th>STOPLOSS</th><th>PROBABILITY</th><th>RESULT</th><th>ACTION</th></tr></thead>
+            <tbody id="aiProbabilityRows">
+              <tr><td colspan="7">Insufficient data · No validated current recommendation.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p id="aiProbabilityStatus" class="scanner-summary" role="status" aria-live="polite">Waiting for a validated current AI recommendation. No probability is assumed or fabricated.</p>
+      </section>
+
       <section class="trading-section possibility-section" id="possibility">
         <div class="trading-section-head">
           <div><div class="eyebrow">OPTION PREMIUM PLANNER</div><h2>Possibility Diagram</h2>
