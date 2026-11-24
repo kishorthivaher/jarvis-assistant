@@ -113,7 +113,7 @@
           <div><div class="eyebrow">LIQUIDITY SHORTLIST</div><h2>Top 5 option contracts</h2></div>
           <span class="neutral-chip">Top 5 · Relative liquidity only</span>
         </div>
-        <p class="section-footnote">Choose an index, then load its options chain. CE = Call option · PE = Put option. The shortlist ranks liquidity; it is not a buy/sell signal.</p>
+        <p class="section-footnote">JARVIS loads the selected index automatically. Change the index or use refresh to request fresh read-only quotes. CE = Call option · PE = Put option. Liquidity ranking is not a buy/sell signal.</p>
         <div class="scanner-controls">
           <label>Index
             <select id="scannerUnderlying">
@@ -211,7 +211,7 @@
             <label>To <input id="indicatorEnd" type="date" required></label>
             <button id="loadIndicators" type="button">Calculate indicators</button>
           </div>
-          <p id="indicatorStatus" class="scanner-summary" role="status" aria-live="polite">Choose an index and historical date range. No market data has been requested yet.</p>
+          <p id="indicatorStatus" class="scanner-summary" role="status" aria-live="polite">Loading the latest seven-day index history automatically. You can change the index or interval.</p>
           <div id="indicatorMetrics" class="indicator-metrics" aria-live="polite">
             <div class="indicator-empty">Indicator values will appear here after historical candles are loaded.</div>
           </div>
