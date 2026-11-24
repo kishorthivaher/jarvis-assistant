@@ -1929,6 +1929,30 @@
     }
   }
 
+  async function monitorPaperPositions() {
+    try {
+      const response = await fetch('/api/trading/paper/monitor', {
+        method: 'POST', credentials: 'same-origin',
+        headers: paperMutationHeaders(), body: JSON.stringify({})
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        if (payload.error && paperTradeStatus) paperTradeStatus.textContent = payload.error;
+        return;
+      }
+      if (payload.closed_count > 0) {
+        if (paperTradeStatus) {
+          paperTradeStatus.textContent = payload.closed_count +
+            ' paper position(s) auto-closed at verified option-chain Target / Stop-loss. History updated.';
+        }
+        await Promise.all([refreshPaperLedger(), loadTradeTracker(), loadAIProbabilityRecommendations()]);
+      }
+    } catch (_error) {
+      // A temporary quote failure must never close a paper position.
+    }
+  }
+
+  window.setInterval(monitorPaperPositions, 30000);
   loadTradeTracker();
   loadAIProbabilityRecommendations();
 
@@ -1937,6 +1961,7 @@
   loadPaperSettings().then((hasSettings) => {
     if (hasSettings) {
       refreshPaperLedger();
+      monitorPaperPositions();
     } else if (hasSettings === false && paperTradeStatus) {
       paperTradeStatus.textContent =
         'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
