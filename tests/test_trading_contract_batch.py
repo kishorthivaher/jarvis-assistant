@@ -15,6 +15,7 @@ class ContractBatchTests(unittest.TestCase):
             "trading_symbol": "NIFTY26NOV26000CE",
             "option_type": "CE",
             "strike": 26000,
+            "lot_size": 75,
             "candles": [],
         }
         value.update(overrides)
@@ -54,6 +55,14 @@ class ContractBatchTests(unittest.TestCase):
         with self.assertRaises(ContractBatchInputError):
             evaluate_option_contract_batch(
                 [self.contract(), self.contract()],
+                round_trip_cost=20,
+                slippage_bps=5,
+            )
+
+    def test_missing_verified_lot_size_is_rejected(self):
+        with self.assertRaises(ContractBatchInputError):
+            evaluate_option_contract_batch(
+                [self.contract(lot_size=None)],
                 round_trip_cost=20,
                 slippage_bps=5,
             )
