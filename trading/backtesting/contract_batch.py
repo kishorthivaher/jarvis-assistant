@@ -70,7 +70,8 @@ def evaluate_option_contract_batch(
     """Evaluate a batch without ever mixing samples from different contracts.
 
     Each contract item must contain underlying, expiry, trading_symbol,
-    option_type, strike, and its own chronological CE/PE premium candles.
+    option_type, strike, verified lot_size, and its own chronological CE/PE
+    premium candles. The caller-supplied round-trip fee is charged per lot.
     Results are research diagnostics only; no current/live probability is
     emitted, even when a historical model evaluation completes.
     """
@@ -107,6 +108,7 @@ def evaluate_option_contract_batch(
         trading_symbol = _required_text(contract.get("trading_symbol"), f"Contract {index} trading_symbol")
         option_type = _required_text(contract.get("option_type"), f"Contract {index} option_type").upper()
         strike = contract.get("strike")
+        lot_size = _positive_integer(contract.get("lot_size"), f"Contract {index} lot_size")
         if underlying not in _ALLOWED_UNDERLYINGS:
             raise ContractBatchInputError(f"Contract {index} has an unsupported underlying.")
         if option_type not in _ALLOWED_OPTION_TYPES:
@@ -129,6 +131,7 @@ def evaluate_option_contract_batch(
             "trading_symbol": trading_symbol,
             "option_type": option_type,
             "strike": float(strike),
+            "lot_size": lot_size,
         }
         if len(candles) < 30:
             results.append({
@@ -148,6 +151,7 @@ def evaluate_option_contract_batch(
                 candles,
                 round_trip_cost=costs["round_trip_cost"],
                 slippage_bps=costs["slippage_bps"],
+                quantity=lot_size,
                 minimum_samples=required_rows,
             )
         except DatasetInputError as exc:
