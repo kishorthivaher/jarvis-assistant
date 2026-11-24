@@ -4579,13 +4579,30 @@ def trading_paper_settings():
 def trading_paper_trades():
     store, owner_id = _paper_store_for_owner()
     status = request.args.get("status")
+    raw_limit = request.args.get("limit", "200")
+    raw_offset = request.args.get("offset", "0")
     try:
-        trades = store.list_trades(owner_id, status=status, limit=200, history_only=True)
+        if not raw_limit.isdigit() or not raw_offset.isdigit():
+            raise ValueError("limit and offset must be non-negative integers.")
+        limit, offset = int(raw_limit), int(raw_offset)
+        if not 1 <= limit <= 500 or not 0 <= offset <= 10000000:
+            raise ValueError("limit or offset is outside the supported range.")
+        trades = store.list_trades(
+            owner_id, status=status, limit=limit, offset=offset
+        )
+        cutoff = int(datetime.now(timezone.utc).timestamp()) - (15 * 24 * 60 * 60)
+        trades = [
+            item for item in trades
+            if item.get("status") != "CLOSED"
+            or int(item.get("updated_at", 0)) >= cutoff
+        ]
         return jsonify({
             "success": True,
             "mode": "PAPER",
             "live_orders_enabled": False,
             "trades": trades,
+            "limit": limit,
+            "offset": offset,
         })
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
