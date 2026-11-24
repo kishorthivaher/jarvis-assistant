@@ -195,6 +195,7 @@ def evaluate_long_momentum_walk_forward(
         "split_count": len(split_results),
         "quantity_per_contract": quantity,
         "quantity_per_trade": quantity,
+        "quantity_basis": "verified_option_contract_lot_size",
         "cost_model": {
             "round_trip_cost_per_trade": round(fees, 6),
             "slippage_bps_each_side": round(slip_bps, 4),
