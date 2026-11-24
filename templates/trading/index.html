@@ -131,7 +131,8 @@
         </div>
         <div id="scannerExpiryCoverage" class="scanner-summary" role="status" aria-live="polite">Per-expiry quote coverage will appear after loading market data.</div>
         <p id="scannerUpdatedAt" class="section-footnote" role="status" aria-live="polite">Last successful fetch: not yet loaded. Provider quote timestamp is not supplied, so quote freshness cannot be verified.</p>
-        <div id="scannerSummary" class="scanner-summary">No live prices or trade recommendations are being fabricated. Connect the broker feed to display verified market data. Ranking uses relative OI, volume and top-of-book spread; provider quote freshness is not supplied, so verify current prices before acting. This is not a buy/sell signal.</div>
+        <p class="section-footnote">Verified quote readings are shown even before capital settings. If capital, reserve, charges or slippage are missing, the capital filter remains Not verified; it does not hide the market quote.</p>
+        <div id="scannerSummary" class="scanner-summary">JARVIS requests read-only market data automatically when this page opens. Verified quote values appear below; missing fields remain unavailable and are never estimated. This is not a buy/sell signal.</div>
         <div class="scanner-table-wrap" role="region" aria-label="Option contracts table. Swipe horizontally to view all columns." tabindex="0">
           <table class="scanner-table" aria-label="Option contract liquidity and quote details">
             <thead><tr><th>Expiry</th><th>Strike</th><th>Side</th><th>Symbol</th><th>Lot</th><th>LTP</th><th>OI</th><th>Volume</th><th>Liquidity score</th><th>Spread %</th><th>IV (%)</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Quote status</th><th>Capital filter</th><th>Diagram</th></tr></thead>
