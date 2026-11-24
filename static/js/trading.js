@@ -445,7 +445,9 @@
       affordabilityLabel(item.contract).startsWith('Affordable')).length;
     const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
       ? ranking.diagnoseAffordableContracts(quotedRows) : null;
-    const rows = rankedRows.slice(0, 5);
+    const rows = rankedRows.length
+      ? rankedRows.slice(0, 5)
+      : quotedRows.slice(0, 5);
     scannerRows.replaceChildren();
     if (scannerSummary) {
       const quoteCoverage = matchingContracts
@@ -460,7 +462,9 @@
         '; chain request unavailable: ' + chainUnavailableContracts +
         '; quote not returned: ' + quoteNotReturnedContracts +
         '; inconsistent available quote: ' + malformedAvailableQuotes + '. Top ' + rows.length +
-        ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. ' +
+        (rankedRows.length
+          ? ' relative-liquidity candidates from ' + rankedRows.length + ' contracts with complete liquidity data. '
+          : (quotedRows.length ? 'Showing verified quote records; liquidity rank is unavailable until OI, volume and spread are complete. ' : '')) +
         'Ranking uses relative OI (40%), volume (40%) and tighter bid/ask spread (20%). ' +
         (diagnostics ? 'Quote-data checks across all returned quotes: missing/invalid OI ' + diagnostics.invalidOi +
           ', volume ' + diagnostics.invalidVolume + ', bid ' + diagnostics.invalidBid +
@@ -495,7 +499,7 @@
         td.textContent = 'No valid quote payloads were available. ' + malformedAvailableQuotes +
           ' contracts were marked available without quote details. Refresh market data and check the API response.';
       } else {
-        td.textContent = 'Verified quotes were received, but none has complete positive OI, volume and a valid bid/ask spread for liquidity ranking. Market readings are retained in the quote-coverage diagnostics above; no trade is being recommended.';
+        td.textContent = 'No complete verified quote records were returned for these filters. Market data has not been replaced with estimates.';
       }
       tr.appendChild(td);
       scannerRows.appendChild(tr);
