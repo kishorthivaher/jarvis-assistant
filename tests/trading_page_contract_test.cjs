@@ -86,7 +86,7 @@ test('market readings load automatically and quote rows are not hidden by missin
   assert.match(js, /indicatorStart\.value = indiaDateInput\(-6\)/);
   assert.match(js, /indicatorEnd\.value = indiaDateInput\(0\)/);
   assert.match(html, /JARVIS loads the selected index automatically/);
-  assert.match(html, /Verified quotes are shown even before capital settings/);
+  assert.match(html, /Verified quote readings are shown even before capital settings/);
 });
 
 test('options scanner UI exposes index, expiry and side filters and safe table rendering', () => {
@@ -179,10 +179,10 @@ test('walk-forward results display descriptive sample rate, Wilson interval and 
   assert.ok(js.includes('95% Wilson confidence interval:'));
   assert.ok(js.includes('Time exits excluded:'));
   assert.ok(js.includes('Historical target-before-stop rate (descriptive only):'));
-  assert.ok(js.includes('Calibrated probability: NOT AVAILABLE'));
+  assert.ok(js.includes('No current probability is published.'));
 });
 
-test('capital filter shows only verified affordable complete lots after estimated charges and slippage', () => {
+test('capital filter reports affordability separately while preserving verified quote readings', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
   assert.ok(html.includes('id="estimatedCharges"'));
@@ -192,9 +192,11 @@ test('capital filter shows only verified affordable complete lots after estimate
   assert.ok(js.includes('const slippageCost = premiumNotional * (slippageValue / 10000) * 2;'));
   assert.ok(js.includes('const totalEstimatedCost = premiumNotional + chargesValue + slippageCost;'));
   assert.ok(js.includes("contract.quote_status !== 'available'"));
-  assert.ok(js.includes("!affordabilityLabel(contract).startsWith('Affordable')"));
+  assert.ok(js.includes('const affordability = affordabilityLabel(contract);'));
+  assert.ok(js.includes('affordabilityLabel(contract)'));
+  assert.ok(js.includes('rankAffordableContracts(quotedRows)'));
   assert.ok(js.includes("return 'Not verified'"));
-  assert.ok(js.includes('Capital-fit estimate only; broker funds and strategy risk are not verified.'));
+  assert.ok(js.includes('Capital fit is an estimate only; broker funds and strategy risk are not verified.'));
   assert.match(html, /<tbody id="scannerRows"><tr><td colspan="18">/);
   assert.ok(html.includes('This is not broker funds, margin or strategy-risk validation.'));
 });
