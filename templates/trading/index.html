@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261123-papersettingsguard1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261124-possibility1">
 </head>
 <body class="trading-body">
   <div class="trading-shell">
@@ -35,8 +35,8 @@
       <header class="trading-header">
         <div>
           <div class="eyebrow">PERSONAL MARKET INTELLIGENCE</div>
-          <h1>AI Trading Terminal</h1>
-          <p>Stocks and index options analysis for your private JARVIS workspace.</p>
+          <h1>AI Trading</h1>
+          <p>Your market tools, analysis and paper trades — organized in one place.</p>
         </div>
         <div class="mode-stack">
           <span class="mode-pill">PAPER MODE</span>
@@ -44,7 +44,11 @@
         </div>
       </header>
 
-      <section class="capital-card">
+      <nav class="trading-quick-nav" aria-label="AI Trading sections">
+        <a href="#overview">Overview</a><a href="#scanner">AI Scanner</a><a href="#analysis">Analysis</a><a href="#possibility">Possibility</a><a href="#backtest">Backtest</a><a href="#paper">Paper Trading</a><a href="#settings">Risk Settings</a>
+      </nav>
+
+      <section class="capital-card" id="settings">
         <div class="capital-intro">
           <div class="eyebrow">CAPITAL & RISK FILTER</div>
           <h2>Set your trading budget</h2>
@@ -85,30 +89,31 @@
         <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
       </section>
 
-      <section class="trading-stat-grid">
+      <section class="trading-stat-grid" id="overview">
         <article class="trading-stat"><small>MARKETS IN SCOPE</small><strong>03</strong><span>NIFTY · BANK NIFTY · SENSEX</span></article>
         <article class="trading-stat"><small>OPTIONS SIDES</small><strong>CE + PE</strong><span>All listed strikes and expiries</span></article>
-        <article class="trading-stat"><small>DATA CONNECTION</small><strong class="status-pending">Not connected</strong><span>Broker API setup pending</span></article>
+        <article class="trading-stat"><small>DATA CONNECTION</small><strong id="brokerConnectionSummary" class="status-pending">Checking…</strong><span id="brokerConnectionDetail">Checking secure broker status</span></article>
         <article class="trading-stat"><small>EXECUTION</small><strong>Paper only</strong><span>Live trading locked</span></article>
       </section>
 
-      <section class="trading-section">
+      <section class="trading-section" id="markets">
         <div class="trading-section-head">
-          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Index options watchlist</h2></div>
+          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Choose a market</h2><p class="section-footnote">Pick NIFTY, BANK NIFTY or SENSEX in the AI Scanner to request its options data.</p></div>
           <span class="neutral-chip">Waiting for live data</span>
         </div>
         <div class="market-grid">
-          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
-          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
-          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Data not connected</span></article>
+          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Available in AI Scanner</span></article>
+          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
+          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
         </div>
       </section>
 
-      <section class="trading-section">
+      <section class="trading-section" id="scanner">
         <div class="trading-section-head">
           <div><div class="eyebrow">LIQUIDITY SHORTLIST</div><h2>Top 5 option contracts</h2></div>
           <span class="neutral-chip">Top 5 · Relative liquidity only</span>
         </div>
+        <p class="section-footnote">Choose an index, then load its options chain. CE = Call option · PE = Put option. The shortlist ranks liquidity; it is not a buy/sell signal.</p>
         <div class="scanner-controls">
           <label>Index
             <select id="scannerUnderlying">
@@ -124,16 +129,53 @@
           <label>Expiry <select id="scannerExpiry"><option value="">All expiries</option></select></label>
           <label>Option side <select id="scannerSide"><option value="">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></label>
         </div>
+        <div id="scannerExpiryCoverage" class="scanner-summary" role="status" aria-live="polite">Per-expiry quote coverage will appear after loading market data.</div>
+        <p id="scannerUpdatedAt" class="section-footnote" role="status" aria-live="polite">Last successful fetch: not yet loaded. Provider quote timestamp is not supplied, so quote freshness cannot be verified.</p>
         <div id="scannerSummary" class="scanner-summary">No live prices or trade recommendations are being fabricated. Connect the broker feed to display verified market data. Ranking uses relative OI, volume and top-of-book spread; provider quote freshness is not supplied, so verify current prices before acting. This is not a buy/sell signal.</div>
-        <div class="scanner-table-wrap">
-          <table class="scanner-table">
-            <thead><tr><th>Expiry</th><th>Strike</th><th>Side</th><th>Symbol</th><th>Lot</th><th>LTP</th><th>OI</th><th>Volume</th><th>Liquidity score</th><th>Spread %</th><th>IV</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Quote status</th><th>Capital filter</th></tr></thead>
-            <tbody id="scannerRows"><tr><td colspan="17">Data not connected</td></tr></tbody>
+        <div class="scanner-table-wrap" role="region" aria-label="Option contracts table. Swipe horizontally to view all columns." tabindex="0">
+          <table class="scanner-table" aria-label="Option contract liquidity and quote details">
+            <thead><tr><th>Expiry</th><th>Strike</th><th>Side</th><th>Symbol</th><th>Lot</th><th>LTP</th><th>OI</th><th>Volume</th><th>Liquidity score</th><th>Spread %</th><th>IV (%)</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Quote status</th><th>Capital filter</th><th>Diagram</th></tr></thead>
+            <tbody id="scannerRows"><tr><td colspan="18">Data not connected</td></tr></tbody>
           </table>
         </div>
       </section>
 
-      <section class="trading-grid-two">
+      <section class="trading-section possibility-section" id="possibility">
+        <div class="trading-section-head">
+          <div><div class="eyebrow">OPTION PREMIUM PLANNER</div><h2>Possibility Diagram</h2>
+            <p class="section-footnote">Set your own entry, stop-loss and risk–reward ratio. JARVIS calculates the target premium from those values.</p></div>
+          <span class="neutral-chip">User-controlled · Paper only</span>
+        </div>
+        <div class="possibility-controls scanner-controls">
+          <label>Contract symbol<input id="possibilitySymbol" type="text" maxlength="120" placeholder="Select from scanner or enter symbol"></label>
+          <label>Option side<select id="possibilitySide"><option value="CE">CE</option><option value="PE">PE</option></select></label>
+          <label>Lot size<input id="possibilityLotSize" type="number" min="1" step="1" placeholder="Enter lot size"></label>
+          <label>Entry premium (₹)<input id="possibilityEntry" type="number" min="0.01" step="0.01" placeholder="Enter / select LTP"></label>
+          <label>Stop-loss premium (₹)<input id="possibilityStop" type="number" min="0" step="0.01" placeholder="Set your stop loss"></label>
+          <label>Risk–reward ratio<select id="possibilityRatio">
+            <option value="">Choose ratio</option><option value="1">1 : 1</option><option value="1.5">1 : 1.5</option>
+            <option value="2">1 : 2</option><option value="3">1 : 3</option><option value="custom">Custom</option>
+          </select></label>
+          <label id="possibilityCustomRatioWrap" hidden>Custom reward multiple<input id="possibilityCustomRatio" type="number" min="0.1" max="10" step="0.1" placeholder="0.1 to 10"></label>
+        </div>
+        <div class="possibility-flow" role="group" aria-label="Entry, risk, target, reward ratio and probability diagram">
+          <div class="possibility-node"><small>ENTRY PREMIUM</small><strong id="possibilityEntryValue">—</strong></div>
+          <span class="possibility-arrow" aria-hidden="true">→</span>
+          <div class="possibility-node risk-node"><small>STOP LOSS · RISK / UNIT</small><strong id="possibilityStopValue">—</strong><span id="possibilityRiskValue">Risk: —</span></div>
+          <span class="possibility-arrow" aria-hidden="true">→</span>
+          <div class="possibility-node target-node"><small>TARGET PREMIUM · REWARD / UNIT</small><strong id="possibilityTargetValue">—</strong><span id="possibilityRewardValue">Reward: —</span></div>
+          <span class="possibility-arrow" aria-hidden="true">→</span>
+          <div class="possibility-node"><small>RISK : REWARD</small><strong id="possibilityRatioValue">—</strong></div>
+          <span class="possibility-arrow" aria-hidden="true">→</span>
+          <div class="possibility-node probability-node"><small>HISTORICAL TARGET-BEFORE-STOP RATE</small><strong id="possibilityProbability">Not evaluated</strong><span id="possibilityProbabilityNote">Descriptive only · not a current probability</span></div>
+        </div>
+        <p id="possibilityStatus" class="scanner-summary" role="status" aria-live="polite">Choose a contract, entry, stop-loss and ratio to calculate your target. No probability is assumed.</p>
+        <div class="scanner-controls"><button id="applyPossibilityToPaper" type="button" disabled>Use levels in Paper Trading</button>
+          <span class="section-footnote">This only fills the paper-trade form. It does not submit or place an order.</span></div>
+        <p class="section-footnote">Scanner entry uses its returned LTP snapshot. The provider does not supply a quote timestamp, so price freshness cannot be verified; confirm the premium before using it. Target excludes fees and slippage.</p>
+      </section>
+
+      <section class="trading-grid-two" id="analysis">
         <article class="trading-section">
           <div class="eyebrow">TECHNICAL ANALYSIS</div>
           <h2>Indicator engine</h2>
@@ -157,25 +199,38 @@
         </article>
         <article class="trading-section">
           <div class="eyebrow">OPTIONS INTELLIGENCE</div>
-          <h2>Derivatives analysis</h2>
+          <h2>Understand market activity</h2>
+          <p class="section-footnote">OI = Open Interest (contracts still open). PCR compares PE open interest with CE open interest. These values describe activity, not guaranteed direction.</p>
           <div class="analysis-list">
             <div><span>Aggregate CE open interest</span><b id="derivCallOi">Unavailable</b></div>
             <div><span>Aggregate PE open interest</span><b id="derivPutOi">Unavailable</b></div>
             <div><span>Put-Call Ratio (OI)</span><b id="derivPcr">Unavailable</b></div>
             <div><span>Aggregate OI change</span><b id="derivOiChange">Unavailable</b></div>
+            <div><span>CE OI change</span><b id="derivCallOiChange">Unavailable</b></div>
+            <div><span>PE OI change</span><b id="derivPutOiChange">Unavailable</b></div>
             <div><span>Implied Volatility & Greeks</span><b>Shown per contract above</b></div>
             <div><span>Bid / Ask spread & liquidity</span><b>Shown per contract above</b></div>
           </div>
-          <p class="section-footnote">OI and PCR are calculated from quoted strikes returned by the provider for the selected expiry; this may be a partial strike ladder, not the entire listed universe. OI change is shown only when previous OI exists for every quoted contract.</p>
+          <p class="section-footnote">IV is shown as a percentage. Delta, Gamma, Theta and Vega are read from the provider's nested Greeks object. OI and PCR use quoted strikes returned for the selected expiry, which may be a partial ladder. OI change is shown only when previous OI exists for every quoted contract.</p>
         </article>
       </section>
 
-      <section class="trading-grid-two">
+      <section class="trading-grid-two" id="intelligence">
         <article class="trading-section probability-card">
           <div class="eyebrow">CALIBRATED AI ESTIMATE</div>
           <h2>Target-before-stop probability</h2>
-          <div class="probability-placeholder">— —</div>
-          <p>We will show a percentage only after out-of-sample historical backtesting, with sample size, time horizon and accuracy report. Otherwise the result will say “Insufficient data”.</p>
+          <div class="probability-placeholder" id="liveProbabilityValue">Not validated</div>
+          <p id="liveProbabilityNote">Current option indicators are not a probability. A percentage will appear only after the model passes independent out-of-time validation for live contracts. Otherwise: Insufficient data.</p>
+          <div class="analysis-list">
+            <div><span>Selected contract</span><b id="livePremiumSymbol">Not selected</b></div>
+            <div><span>Latest premium close</span><b id="livePremiumClose">—</b></div>
+            <div><span>RSI (14)</span><b id="livePremiumRsi">—</b></div>
+            <div><span>EMA 9 / 20</span><b id="livePremiumEma">—</b></div>
+            <div><span>MACD histogram</span><b id="livePremiumMacd">—</b></div>
+            <div><span>ADX (14)</span><b id="livePremiumAdx">—</b></div>
+            <div><span>Supertrend</span><b id="livePremiumTrend">—</b></div>
+          </div>
+          <p id="livePremiumStatus" class="section-footnote" role="status" aria-live="polite">Choose “Premium” from a verified scanner contract to load current option-premium indicators. No probability is assumed.</p>
         </article>
         <article class="trading-section">
           <div class="eyebrow">BROKER CONNECTIVITY</div>
@@ -203,7 +258,7 @@
         </article>
       </section>
 
-      <section class="trading-section historical-research">
+      <section class="trading-section historical-research" id="backtest">
         <div class="eyebrow">HISTORICAL RESEARCH · READ ONLY</div>
         <h2>Walk-forward option backtest</h2>
         <p>Choose one expired CE/PE contract. Evaluation uses its actual historical premium candles, not index candles. No orders are placed.</p>
@@ -226,7 +281,7 @@
           <label>History to <input id="researchEnd" type="date" required></label>
         </div>
         <div class="scanner-controls">
-          <label>Round-trip costs (₹) <input id="researchCosts" type="number" min="0" step="0.01" placeholder="Enter estimated total costs" required></label>
+          <label>Round-trip costs (₹ per full lot trade) <input id="researchCosts" type="number" min="0" step="0.01" placeholder="Enter total entry + exit costs for one full lot" required></label>
           <label>Slippage (bps each side) <input id="researchSlippage" type="number" min="0" max="9999" step="0.1" placeholder="Enter estimate" required></label>
           <button id="runWalkForward" type="button">Run historical evaluation</button>
         </div>
@@ -234,7 +289,22 @@
         <div id="researchResults" class="scanner-summary">No backtest result yet. Probability remains unavailable until separate calibration validation.</div>
       </section>
 
-      <section class="trading-section paper-ledger-section">
+      <section class="trading-section trade-tracker-section" id="tradeTracker">
+        <div class="eyebrow">TRADE TRACKER</div>
+        <h2>Trading journal</h2>
+        <p>Record your trades and track the outcome. Recommendations remain in this journal whether applied, cancelled or not taken.</p>
+        <div class="table-wrap">
+          <table class="trade-tracker-table">
+            <thead><tr><th>S.No</th><th>Option</th><th>Target</th><th>Stoploss</th><th>Profit</th><th>Win or Loss</th><th>Action</th></tr></thead>
+            <tbody id="tradeTrackerRows">
+              <tr><td colspan="7">Loading saved recommendations…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p id="tradeTrackerStatus" class="scanner-summary" role="status" aria-live="polite">Loading your private recommendation history…</p>
+      </section>
+
+      <section class="trading-section paper-ledger-section" id="paper">
         <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
         <h2>Paper Trading Ledger</h2>
         <p>Record a simulated long CE/PE position using your own entry, stop, target, lot size and cost estimates. JARVIS checks your saved capital and rupee risk limits before saving it.</p>
@@ -281,7 +351,8 @@
       <footer class="trading-footer"><a href="/">← Return to JARVIS</a><span>JARVIS AI TRADING · PRIVATE OWNER WORKSPACE</span></footer>
     </main>
   </div>
-  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261123-papersettingsguard1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261123-papersettingsguard1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261124-possibility1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading-risk-reward.js') }}?v=20261124-possibility1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261124-possibility1" defer></script>
 </body>
 </html>
