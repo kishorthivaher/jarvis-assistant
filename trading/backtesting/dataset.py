@@ -39,6 +39,7 @@ def build_target_before_stop_dataset(
     *,
     round_trip_cost: float,
     slippage_bps: float,
+    quantity: int = 1,
     minimum_samples: int = 100,
     max_hold_bars: int = 30,
     atr_multiple: float = 1.5,
@@ -54,6 +55,8 @@ def build_target_before_stop_dataset(
     enters at the next candle open with conservative stop-first fills.
     Time/session exits and skipped trades are excluded from binary labels.
     """
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise DatasetInputError("quantity must be a positive verified integer lot size.")
     if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or not 30 <= minimum_samples <= 100000:
         raise DatasetInputError("minimum_samples must be an integer between 30 and 100,000.")
     if isinstance(candles, (str, bytes)) or not isinstance(candles, Sequence) or not 1 <= len(candles) <= 2000:
@@ -84,9 +87,13 @@ def build_target_before_stop_dataset(
             rsi_floor=rsi_floor,
             rsi_ceiling=rsi_ceiling,
         )
+        quantity_signals = [
+            {**signal, "quantity": quantity}
+            for signal in generated["signals"]
+        ]
         backtest = run_bracket_backtest(
             candles,
-            generated["signals"],
+            quantity_signals,
             round_trip_cost=round_trip_cost,
             slippage_bps=slippage_bps,
             max_hold_bars=max_hold_bars,
@@ -125,6 +132,7 @@ def build_target_before_stop_dataset(
         "status": "ready_for_model_training" if len(rows) >= minimum_samples else "insufficient_data",
         "instrument_basis": "caller_supplied_exact_option_premium_candles",
         "strategy": generated["strategy"],
+        "quantity_per_trade": quantity,
         "feature_count": len(_FEATURE_KEYS),
         "feature_names": list(_FEATURE_KEYS),
         "sample_count": len(rows),
