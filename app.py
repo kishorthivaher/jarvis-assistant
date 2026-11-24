@@ -50,6 +50,14 @@ from trading.backtesting.walk_forward import (
     evaluate_long_momentum_walk_forward,
     WalkForwardInputError,
 )
+from trading.backtesting.dataset import (
+    build_target_before_stop_dataset,
+    DatasetInputError,
+)
+from trading.backtesting.model import (
+    train_evaluate_calibrated_logistic_baseline,
+    ModelInputError,
+)
 from trading.brokers.indstocks import (
     INDstocksAPIError,
     INDstocksReadOnlyClient,
@@ -4798,6 +4806,204 @@ def _indstocks_client():
     )
 
 
+@app.route("/api/trading/paper/recommendations", methods=["GET", "POST"])
+@login_required
+def trading_paper_recommendations():
+    store, owner_id = _paper_store_for_owner()
+    if request.method == "GET":
+        try:
+            raw_limit = request.args.get("limit", "100")
+            raw_offset = request.args.get("offset", "0")
+            if not raw_limit.isdigit() or not raw_offset.isdigit():
+                raise ValueError("limit and offset must be non-negative integers.")
+            limit, offset = int(raw_limit), int(raw_offset)
+            return jsonify({
+                "success": True, "recommendations": store.list_recommendations(
+                    owner_id, limit=limit, offset=offset
+                ), "limit": limit, "offset": offset,
+            })
+        except ValueError as exc:
+            return jsonify({"success": False, "error": str(exc)}), 400
+        except Exception as exc:
+            print("Trade recommendation history error:", type(exc).__name__)
+            return jsonify({"success": False, "error": "Recommendation history is unavailable."}), 503
+
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    data = request_json_object()
+    required = (
+        "underlying", "option_symbol", "side", "entry_price", "target_price",
+        "stop_price", "lot_size", "lots", "entry_charges",
+        "exit_charges_estimate", "slippage_per_unit",
+    )
+    missing = [key for key in required if key not in data or data[key] in (None, "")]
+    if missing:
+        return jsonify({"success": False, "error": "Required recommendation fields are missing.",
+                        "missing_fields": missing}), 400
+    try:
+        from trading.paper.recommendations import validate_target_range
+        validated = validate_target_range(
+            data["underlying"], data["entry_price"], data["target_price"]
+        )
+        if data["side"] not in {"CE", "PE"}:
+            raise ValueError("Option side must be CE or PE.")
+        for field in ("lot_size", "lots"):
+            if isinstance(data[field], bool) or not isinstance(data[field], int) or data[field] <= 0:
+                raise ValueError(f"{field} must be a positive integer.")
+        recommendation = {
+            **validated,
+            "side": data["side"],
+            "stop_price": data["stop_price"],
+            "lot_size": data["lot_size"],
+            "lots": data["lots"],
+            "entry_charges": data["entry_charges"],
+            "exit_charges_estimate": data["exit_charges_estimate"],
+            "slippage_per_unit": data["slippage_per_unit"],
+            "probability": None,
+            "probability_status": "unavailable_not_live_validated",
+            "source": str(data.get("source") or "manual").strip()[:40],
+        }
+        recommendation_id = "rec_" + secrets.token_urlsafe(18)
+        saved = store.create_recommendation(
+            owner_id, recommendation_id=recommendation_id,
+            underlying=validated["underlying"],
+            option_symbol=data["option_symbol"], payload=recommendation,
+        )
+        log_audit("paper_recommendation_create", target=recommendation_id, status="success")
+        return jsonify({"success": True, "recommendation": saved}), 201
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Trade recommendation save error:", type(exc).__name__)
+        return jsonify({"success": False, "error": "Recommendation could not be saved."}), 503
+
+
+
+@app.route("/api/trading/paper/recommendations/<recommendation_id>/apply", methods=["POST"])
+@login_required
+def trading_paper_recommendation_apply(recommendation_id):
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    store, owner_id = _paper_store_for_owner()
+    claimed = False
+    position_opened = False
+    try:
+        item = store.get_recommendation(owner_id, recommendation_id)
+        if not item:
+            return jsonify({"success": False, "error": "Recommendation was not found."}), 404
+        if item["status"] != "PENDING":
+            return jsonify({"success": False, "error": "This recommendation is no longer pending."}), 409
+        rec = item["recommendation"]
+        probability = rec.get("probability")
+        probability_value = None
+        if not isinstance(probability, bool) and isinstance(probability, (int, float)):
+            try:
+                probability_value = float(probability)
+            except OverflowError:
+                probability_value = None
+        if (rec.get("probability_status") != "validated_current"
+                or probability_value is None
+                or not math.isfinite(probability_value)
+                or not 0 <= probability_value <= 1):
+            return jsonify({
+                "success": False,
+                "error": "Apply is locked until JARVIS supplies a verified current probability for this recommendation.",
+            }), 409
+        store.transition_recommendation(
+            owner_id, recommendation_id=recommendation_id,
+            expected_status="PENDING", new_status="APPLYING",
+        )
+        claimed = True
+        from trading.paper.recommendations import validate_target_range
+        validate_target_range(item["underlying"], rec["entry_price"], rec["target_price"])
+        trade_id = "paper_" + secrets.token_urlsafe(18)
+        result = _paper_service_for_owner().open_trade(
+            trade_id=trade_id,
+            symbol=item["option_symbol"],
+            side=rec["side"],
+            entry_price=rec["entry_price"],
+            stop_price=rec["stop_price"],
+            target_price=rec["target_price"],
+            lot_size=rec["lot_size"],
+            lots=rec["lots"],
+            entry_charges=rec["entry_charges"],
+            exit_charges_estimate=rec["exit_charges_estimate"],
+            slippage_per_unit=rec["slippage_per_unit"],
+        )
+        if not isinstance(result, dict) or not result.get("success"):
+            raise ValueError("Paper Trading risk validation did not approve this recommendation.")
+        position_opened = True
+        saved_payload = dict(rec)
+        saved_payload["paper_trade_id"] = trade_id
+        store.transition_recommendation(
+            owner_id, recommendation_id=recommendation_id,
+            expected_status="APPLYING", new_status="APPLIED", payload=saved_payload,
+        )
+        log_audit("paper_recommendation_apply", target=recommendation_id, status="success",
+                  details={"paper_trade_id": trade_id})
+        return jsonify({
+            "success": True, "recommendation_id": recommendation_id,
+            "paper_trade_id": trade_id, "mode": "PAPER",
+            "live_orders_enabled": False, **result,
+        }), 201
+    except ValueError as exc:
+        if claimed and not position_opened:
+            try:
+                store.transition_recommendation(
+                    owner_id, recommendation_id=recommendation_id,
+                    expected_status="APPLYING", new_status="PENDING",
+                )
+            except Exception:
+                pass
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        if claimed and not position_opened:
+            try:
+                store.transition_recommendation(
+                    owner_id, recommendation_id=recommendation_id,
+                    expected_status="APPLYING", new_status="PENDING",
+                )
+            except Exception:
+                pass
+        print("Trade recommendation apply error:", type(exc).__name__)
+        message = (
+            "Paper position opened, but recommendation history needs reconciliation. Check the Paper Ledger before retrying."
+            if position_opened else
+            "Paper position could not be opened; recommendation remains available for review."
+        )
+        return jsonify({"success": False, "error": message}), 409
+
+
+@app.route("/api/trading/paper/recommendations/<recommendation_id>/status", methods=["POST"])
+@login_required
+def trading_paper_recommendation_status(recommendation_id):
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    data = request_json_object()
+    new_status = str(data.get("status") or "").strip().upper()
+    if new_status not in {"CANCELLED", "NOT_TAKEN"}:
+        return jsonify({
+            "success": False,
+            "error": "Use the Apply action to run Paper Trading risk checks; this endpoint records Cancel or Not taken.",
+        }), 400
+    store, owner_id = _paper_store_for_owner()
+    try:
+        result = store.transition_recommendation(
+            owner_id, recommendation_id=recommendation_id,
+            expected_status="PENDING", new_status=new_status,
+        )
+        log_audit("paper_recommendation_status", target=recommendation_id, status="success",
+                  details={"new_status": new_status})
+        return jsonify({"success": True, "recommendation": result})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Trade recommendation status error:", type(exc).__name__)
+        return jsonify({"success": False, "error": "Recommendation status could not be updated."}), 409
+
+
+
+
 @app.route("/api/trading/indstocks/status", methods=["GET"])
 @login_required
 def trading_indstocks_status():
@@ -5125,6 +5331,210 @@ def trading_indstocks_walk_forward(underlying, expiry):
             "mode": "historical_read_only",
         })
     except (ValueError, WalkForwardInputError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/option-indicators/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_option_indicators(underlying, expiry):
+    """Fetch current listed CE/PE premium candles and indicators for one verified contract."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        symbol = str(underlying).strip().upper()
+        security_id = request.args.get("security_id", "").strip()
+        if not re.fullmatch(r"\d+", security_id):
+            raise ValueError("Select a verified current option contract.")
+        client = _indstocks_client()
+        active_expiries = client.list_expiries(symbol)
+        if expiry not in active_expiries:
+            raise ValueError("Selected expiry is not in the current listed expiry set.")
+        contracts = client.search_option_contracts(
+            symbol, expiry=expiry, page_size=100, max_pages=100,
+        )
+        selected = next(
+            (item for item in contracts
+             if str(item.get("security_id", "")).strip() == security_id),
+            None,
+        )
+        if selected is None:
+            raise ValueError("Selected security ID is not part of the verified current option chain.")
+        side = str(selected.get("option_type", "")).strip().upper()
+        trading_symbol = str(selected.get("trading_symbol", "")).strip().upper()
+        if side not in {"CE", "PE"} or not trading_symbol:
+            raise ValueError("Verified contract is missing its CE/PE side or trading symbol.")
+        raw_lot_size = selected.get("lot_size")
+        if isinstance(raw_lot_size, bool):
+            raise ValueError("Verified contract lot size is unavailable.")
+        if isinstance(raw_lot_size, int):
+            lot_size = raw_lot_size
+        elif isinstance(raw_lot_size, str) and re.fullmatch(r"\d+", raw_lot_size.strip()):
+            lot_size = int(raw_lot_size.strip())
+        else:
+            lot_size = 0
+        if lot_size < 1:
+            raise ValueError("Verified contract lot size is unavailable.")
+        interval = request.args.get("interval", default="5minute", type=str)
+        start_time = request.args.get("start_time", type=int)
+        end_time = request.args.get("end_time", type=int)
+        if start_time is None or end_time is None or start_time >= end_time:
+            raise ValueError("Provide a valid current premium candle time range.")
+        segment = "BFO" if symbol == "SENSEX" else "NFO"
+        scrip_code = f"{segment}_{security_id}"
+        history = client.get_historical_candles(
+            interval=interval, scrip_codes=[scrip_code],
+            start_time=start_time, end_time=end_time,
+        )
+        candles = history.get("candles", {}).get(scrip_code, [])
+        if not candles:
+            return jsonify({
+                "success": True, "underlying": symbol, "expiry": expiry,
+                "trading_symbol": trading_symbol, "security_id": security_id,
+                "option_type": side, "lot_size": lot_size, "interval": interval,
+                "candle_count": 0, "candles": [], "indicators": None,
+                "probability": None, "probability_status": "insufficient_data",
+                "mode": "read_only",
+                "note": "No current contract premium candles were returned. No probability is published.",
+            })
+        indicator_candles = candles[-2000:]
+        indicators = calculate_indicators(indicator_candles)
+        return jsonify({
+            "success": True, "underlying": symbol, "expiry": expiry,
+            "trading_symbol": trading_symbol, "security_id": security_id,
+            "option_type": side, "strike_price": selected.get("strike_price"),
+            "lot_size": lot_size, "interval": interval,
+            "candle_count": len(candles), "candles": candles,
+            "indicators": indicators, "probability": None,
+            "probability_status": "historical_model_not_validated_for_live_contract",
+            "mode": "read_only",
+            "note": "Current option-premium indicators only. Historical model transfer and out-of-time validation are not yet approved; no live probability is published.",
+        })
+    except (ValueError, IndicatorInputError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. JARVIS will attempt managed renewal when eligible; verify authentication settings if the issue continues."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
+
+@app.route("/api/trading/indstocks/probability/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_probability_research(underlying, expiry):
+    """Run historical calibration research on one verified expired option premium."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        round_trip_cost = request.args.get("round_trip_cost", type=float)
+        slippage_bps = request.args.get("slippage_bps", type=float)
+        if (round_trip_cost is None or not math.isfinite(round_trip_cost)
+                or round_trip_cost < 0):
+            raise ValueError("Provide a finite non-negative round_trip_cost estimate.")
+        if (slippage_bps is None or not math.isfinite(slippage_bps)
+                or slippage_bps < 0 or slippage_bps >= 10000):
+            raise ValueError("Provide a finite non-negative slippage_bps estimate below 10,000.")
+
+        symbol = request.args.get("trading_symbol", "").strip().upper()
+        if not symbol:
+            raise ValueError("Select one verified CE or PE contract.")
+        start_time = request.args.get("start_time", type=int)
+        end_time = request.args.get("end_time", type=int)
+        if start_time is None or end_time is None or start_time >= end_time:
+            raise ValueError("Provide a valid historical start_time and end_time.")
+
+        client = _indstocks_client()
+        contracts = client.get_expired_option_contracts(underlying, expiry)
+        selected_contract = next(
+            (row for row in contracts if row.get("trading_symbol") == symbol), None
+        )
+        if (selected_contract is None
+                or selected_contract.get("option_type") not in {"CE", "PE"}):
+            raise ValueError("Select one CE or PE contract from this verified expired expiry.")
+        lot_size = selected_contract.get("lot_size")
+        if isinstance(lot_size, bool) or not isinstance(lot_size, int) or lot_size < 1:
+            raise ValueError("The verified contract lot size is unavailable; probability research is blocked.")
+
+        interval = request.args.get("interval", default="5minute", type=str)
+        history = client.get_expired_contract_candles(
+            interval=interval,
+            trading_symbols=[symbol],
+            start_time=start_time,
+            end_time=end_time,
+            segment="BFO" if str(underlying).strip().upper() == "SENSEX" else "NFO",
+        )
+        candles = history.get("candles", {}).get(symbol, [])
+        if not candles:
+            return jsonify({
+                "success": True,
+                "underlying": str(underlying).strip().upper(),
+                "expiry": expiry,
+                "trading_symbol": symbol,
+                "lot_size": lot_size,
+                "interval": interval,
+                "candle_count": 0,
+                "dataset": {"status": "insufficient_data", "sample_count": 0},
+                "model_evaluation": {"status": "insufficient_data", "calibrated_probability": None},
+                "current_probability": None,
+                "probability_status": "insufficient_data",
+                "mode": "historical_read_only",
+                "note": "No historical premium candles were returned. No probability is published.",
+            })
+
+        dataset = build_target_before_stop_dataset(
+            candles,
+            round_trip_cost=round_trip_cost,
+            slippage_bps=slippage_bps,
+            minimum_samples=100,
+        )
+        model_evaluation = train_evaluate_calibrated_logistic_baseline(dataset["rows"])
+        evaluation_ready = model_evaluation.get("status") == "out_of_time_evaluated"
+        return jsonify({
+            "success": True,
+            "underlying": str(underlying).strip().upper(),
+            "expiry": expiry,
+            "trading_symbol": symbol,
+            "lot_size": lot_size,
+            "interval": interval,
+            "candle_count": len(candles),
+            "dataset": {
+                "status": dataset.get("status"),
+                "sample_count": dataset.get("sample_count", 0),
+                "minimum_samples": dataset.get("minimum_samples"),
+                "target_before_stop_count": dataset.get("target_before_stop_count", 0),
+                "stop_before_target_count": dataset.get("stop_before_target_count", 0),
+                "excluded": dataset.get("excluded", {}),
+                "instrument_basis": dataset.get("instrument_basis"),
+            },
+            "model_evaluation": model_evaluation,
+            "current_probability": None,
+            "probability_status": (
+                "historical_evaluation_ready_not_live_signal"
+                if evaluation_ready else "insufficient_data"
+            ),
+            "mode": "historical_read_only",
+            "note": (
+                "This is an out-of-time historical research result, not a current trade signal. "
+                "A current probability remains unavailable until real premium-data quality, "
+                "calibration stability and paper-trading validation pass."
+            ),
+        })
+    except (ValueError, DatasetInputError, ModelInputError) as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
     except INDstocksAPIError as exc:
         if exc.status_code in (401, 403):
