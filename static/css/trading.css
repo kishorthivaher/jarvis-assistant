@@ -358,3 +358,5 @@
 .ai-probability-table button { min-width:76px; padding:8px 13px; border:1px solid var(--accent,#43c7e8); border-radius:8px; background:var(--accent,#43c7e8); color:#04111d; font-weight:800; cursor:pointer; }
 .ai-probability-table button:disabled { opacity:.42; cursor:not-allowed; }
 .ai-probability-table .ai-empty-cell { color:var(--trade-muted); padding:18px; text-align:center; white-space:normal; }
+.ai-probability-table .ai-recommendation-close { min-width:30px; width:30px; margin-left:6px; padding:6px; border-color:var(--trade-border); background:transparent; color:var(--trade-muted); font-size:18px; line-height:1; }
+.ai-probability-table .ai-recommendation-close:hover { color:var(--text); border-color:var(--accent); }
