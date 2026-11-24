@@ -438,9 +438,11 @@
       }
     }
     const ranking = window.JarvisTradingRanking;
-    const rankedRows = ranking ? ranking.rankAffordableContracts(affordableRows) : [];
-    // Diagnose every returned quote, not only affordable contracts. This keeps
-    // market-data quality visible even when the user's budget admits zero lots.
+    // Show verified quote readings even before capital/cost settings are entered.
+    // Affordability is a separate label and never hides real market data.
+    const rankedRows = ranking ? ranking.rankAffordableContracts(quotedRows) : [];
+    const affordableRankedCount = rankedRows.filter(item =>
+      affordabilityLabel(item.contract).startsWith('Affordable')).length;
     const diagnostics = ranking && typeof ranking.diagnoseAffordableContracts === 'function'
       ? ranking.diagnoseAffordableContracts(quotedRows) : null;
     const rows = rankedRows.slice(0, 5);
@@ -471,7 +473,7 @@
           ', Vega ' + diagnostics.missingVega + '/' + diagnostics.invalidVega +
           '. These analytics checks do not independently exclude otherwise valid liquidity quotes. ' +
           'Liquidity-eligible quotes: ' + diagnostics.rankable + '/' + diagnostics.total +
-          '; affordable and rankable: ' + rankedRows.length + '. ' : '') +
+          '; affordable and rankable: ' + affordableRankedCount + '. ' : '') +
         'This is not a buy/sell signal, profitability prediction or calibrated probability. Capital fit is an estimate only; broker funds and strategy risk are not verified.';
     }
     if (!rows.length) {
@@ -492,13 +494,8 @@
       } else if (!quotedContracts) {
         td.textContent = 'No valid quote payloads were available. ' + malformedAvailableQuotes +
           ' contracts were marked available without quote details. Refresh market data and check the API response.';
-      } else if (!affordableRows.length && overBudgetContracts > 0 && notVerifiedContracts === 0) {
-        td.textContent = 'Quotes were received, but no complete lot fits your available capital after reserve, estimated charges and slippage. Review your capital and cost settings; do not increase risk just to create a result.';
-      } else if (!affordableRows.length) {
-        td.textContent = 'Quotes were received, but affordability could not be verified for ' + notVerifiedContracts +
-          ' contracts. Check that capital, reserve, estimated charges, slippage, lot size and LTP are complete and valid; no trade is being recommended.';
       } else {
-        td.textContent = 'Some lots fit your estimated budget, but none has all the liquidity data needed for ranking. Positive open interest, traded volume and a valid bid/ask spread are required. Try refreshing market data later.';
+        td.textContent = 'Verified quotes were received, but none has complete positive OI, volume and a valid bid/ask spread for liquidity ranking. Market readings are retained in the quote-coverage diagnostics above; no trade is being recommended.';
       }
       tr.appendChild(td);
       scannerRows.appendChild(tr);
@@ -620,6 +617,8 @@
       }
       scannerStatus.textContent = 'Read-only market data loaded';
       renderScannerRows();
+      const firstPremiumButton = scannerRows.querySelector('button[data-analyze-option="true"]:not(:disabled)');
+      if (firstPremiumButton) await loadCurrentOptionPremium(firstPremiumButton);
     } catch (error) {
       refreshBrokerStatus();
       scannerData = null;
@@ -641,8 +640,11 @@
   }
 
   if (scannerButton) scannerButton.addEventListener('click', loadScanner);
+  if (scannerUnderlying) scannerUnderlying.addEventListener('change', loadScanner);
   if (scannerExpiry) scannerExpiry.addEventListener('change', renderScannerRows);
   if (scannerSide) scannerSide.addEventListener('change', renderScannerRows);
+  // Populate the live scanner on page entry; the button remains available for manual refresh.
+  loadScanner().finally(() => loadIndicators());
 
 
   const possibilitySymbol = document.getElementById('possibilitySymbol');
@@ -1321,6 +1323,24 @@
   }
 
   if (indicatorButton) indicatorButton.addEventListener('click', loadIndicators);
+
+  function indiaDateInput(offsetDays) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    const date = new Date(Date.UTC(
+      Number(values.year), Number(values.month) - 1, Number(values.day) + offsetDays
+    ));
+    return date.getUTCFullYear() + '-' +
+      String(date.getUTCMonth() + 1).padStart(2, '0') + '-' +
+      String(date.getUTCDate()).padStart(2, '0');
+  }
+
+  if (indicatorStart && !indicatorStart.value) indicatorStart.value = indiaDateInput(-6);
+  if (indicatorEnd && !indicatorEnd.value) indicatorEnd.value = indiaDateInput(0);
+  if (indicatorUnderlying) indicatorUnderlying.addEventListener('change', loadIndicators);
+  if (indicatorInterval) indicatorInterval.addEventListener('change', loadIndicators);
 
   function formatINR(value) {
     return new Intl.NumberFormat('en-IN', {
