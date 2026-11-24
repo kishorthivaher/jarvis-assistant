@@ -80,6 +80,7 @@ test('market readings load automatically and quote rows are not hidden by missin
   assert.match(js, /scannerUnderlying\.addEventListener\('change', loadScanner\)/);
   assert.match(js, /loadScanner\(\)\.finally\(\(\) => loadIndicators\(\)\)/);
   assert.match(js, /rankAffordableContracts\(quotedRows\)/);
+  assert.match(js, /: quotedRows\.slice\(0, 5\)/);
   assert.match(js, /affordability is a separate label and never hides real market data/);
   assert.match(js, /firstPremiumButton = scannerRows\.querySelector/);
   assert.match(js, /indicatorStart\.value = indiaDateInput\(-6\)/);
