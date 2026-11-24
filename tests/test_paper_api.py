@@ -213,6 +213,57 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
         self.assertEqual(kwargs["exit_price"], 113)
         self.assertFalse(response.get_json()["live_orders_enabled"])
 
+    def test_auto_exit_monitor_uses_bse_option_chain_for_sensex(self):
+        from datetime import datetime, timezone
+
+        class MarketTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)
+                return value.astimezone(tz) if tz else value
+
+        self.store.list_trades.return_value = [{
+            "trade_id": "paper_sensex_target",
+            "trade": {"open_args": {
+                "side": "CE", "stop_price": "95", "target_price": "112",
+            }},
+        }]
+        self.store.list_recommendations.return_value = [{
+            "status": "APPLIED", "underlying": "SENSEX",
+            "option_symbol": "SENSEX26DEC2580000CE",
+            "recommendation": {"paper_trade_id": "paper_sensex_target"},
+        }]
+        market = MagicMock()
+        market.list_expiries.return_value = ["2026-12-01"]
+        market.search_option_contracts.return_value = [{
+            "security_id": "61001", "trading_symbol": "SENSEX26DEC2580000CE",
+            "option_type": "CE", "strike_price": 80000,
+        }]
+        market.get_index_security_id.return_value = {
+            "exchange": "BSE", "security_id": "40000003",
+        }
+        market.get_option_chain.return_value = {
+            "strikes": {"80000": {"ce": {"last_price": 114}}}
+        }
+        with patch.object(app_module, "datetime", MarketTime), \
+             patch.object(app_module, "_indstocks_configured", return_value=True), \
+             patch.object(app_module, "_indstocks_client", return_value=market):
+            response = self.post_monitor(csrf=self.csrf_token)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["closed_count"], 1)
+        market.get_option_chain.assert_called_once_with(
+            exchange="BSE", underlying_scrip="40000003",
+            expiry="2026-12-01", strike_count=100,
+        )
+        market.get_ltp_quotes.assert_not_called()
+        self.assertEqual(
+            self.service.close_trade.call_args.kwargs["exit_reason"], "TARGET"
+        )
+        self.assertEqual(
+            self.service.close_trade.call_args.kwargs["exit_price"], 114
+        )
+
     def test_auto_exit_monitor_closes_stop_loss_using_verified_nfo_ltp(self):
         from datetime import datetime, timezone
 
