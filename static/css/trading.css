@@ -360,3 +360,17 @@
 .ai-probability-table .ai-empty-cell { color:var(--trade-muted); padding:18px; text-align:center; white-space:normal; }
 .ai-probability-table .ai-recommendation-close { min-width:30px; width:30px; margin-left:6px; padding:6px; border-color:var(--trade-border); background:transparent; color:var(--trade-muted); font-size:18px; line-height:1; }
 .ai-probability-table .ai-recommendation-close:hover { color:var(--text); border-color:var(--accent); }
+
+
+/* Multi-expiry historical research selectors */
+.historical-research select[multiple] {
+  min-height: 7.5rem;
+  padding: 0.55rem;
+  line-height: 1.45;
+}
+.historical-research select[multiple] option {
+  padding: 0.28rem 0.4rem;
+}
+#runResearchBatch {
+  border-color: rgba(47, 199, 230, 0.42);
+}
