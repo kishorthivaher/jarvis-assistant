@@ -5069,7 +5069,6 @@ def trading_paper_monitor_positions():
         client = _indstocks_client()
         index_cache, expiry_cache, contract_cache, chain_cache = {}, {}, {}, {}
         closed, skipped = [], []
-        observed_at = int(datetime.now(timezone.utc).timestamp())
 
         for trade_record in open_trades:
             trade_id = trade_record.get("trade_id")
@@ -5115,7 +5114,7 @@ def trading_paper_monitor_positions():
                     continue
 
                 security_id = str(matched.get("security_id") or "").strip()
-                if not re.fullmatch(r"\\d+", security_id):
+                if not re.fullmatch(r"\d+", security_id):
                     skipped.append({"trade_id": trade_id, "reason": "verified_contract_security_id_unavailable"})
                     continue
                 segment = "BFO" if underlying == "SENSEX" else "NFO"
@@ -5140,6 +5139,7 @@ def trading_paper_monitor_positions():
                 if not exit_reason:
                     continue
 
+                observed_at = int(datetime.now(timezone.utc).timestamp())
                 _paper_service_for_owner().close_trade(
                     trade_id=trade_id, exit_price=market_price,
                     exit_reason=exit_reason, market_price_observed_at=observed_at,
