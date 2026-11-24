@@ -1938,7 +1938,10 @@
     }
   }
 
+  let paperMonitorInFlight = false;
   async function monitorPaperPositions() {
+    if (paperMonitorInFlight) return;
+    paperMonitorInFlight = true;
     try {
       const response = await fetch('/api/trading/paper/monitor', {
         method: 'POST', credentials: 'same-origin',
@@ -1958,10 +1961,11 @@
       }
     } catch (_error) {
       // A temporary quote failure must never close a paper position.
+    } finally {
+      paperMonitorInFlight = false;
     }
   }
 
-  window.setInterval(monitorPaperPositions, 30000);
   loadTradeTracker();
   loadAIProbabilityRecommendations();
 
@@ -1971,6 +1975,7 @@
     if (hasSettings) {
       refreshPaperLedger();
       monitorPaperPositions();
+      window.setInterval(monitorPaperPositions, 30000);
     } else if (hasSettings === false && paperTradeStatus) {
       paperTradeStatus.textContent =
         'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
