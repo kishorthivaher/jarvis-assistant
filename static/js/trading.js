@@ -1722,6 +1722,31 @@
           }
         });
         actionCell.appendChild(apply);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.className = 'ai-recommendation-close';
+        close.setAttribute('aria-label', 'Cancel recommendation');
+        close.title = 'Cancel and keep this recommendation in Trade Tracker history';
+        close.addEventListener('click', async () => {
+          close.disabled = true;
+          try {
+            const changed = await fetch('/api/trading/paper/recommendations/' +
+              encodeURIComponent(item.recommendation_id) + '/status', {
+              method: 'POST', credentials: 'same-origin',
+              headers: paperMutationHeaders(),
+              body: JSON.stringify({ status: 'CANCELLED' })
+            });
+            const result = await changed.json();
+            if (!changed.ok || !result.success) throw new Error(result.error || 'Recommendation could not be cancelled.');
+            aiProbabilityStatus.textContent = 'Recommendation cancelled and retained in Trade Tracker history.';
+            await Promise.all([loadAIProbabilityRecommendations(), loadTradeTracker()]);
+          } catch (error) {
+            aiProbabilityStatus.textContent = error instanceof Error ? error.message : 'Cancel failed.';
+            close.disabled = false;
+          }
+        });
+        actionCell.appendChild(close);
         row.appendChild(actionCell);
         aiProbabilityRows.appendChild(row);
       });
