@@ -132,11 +132,13 @@ class TradingResearchBatchRouteTests(unittest.TestCase):
                 "trading_symbol": "NIFTY26NOV25000CE",
                 "option_type": "CE",
                 "strike_price": 25000,
+                "lot_size": 75,
             }],
             [{
                 "trading_symbol": "NIFTY26DEC25000PE",
                 "option_type": "PE",
                 "strike_price": 25000,
+                "lot_size": 75,
             }],
         ]
         provider.get_expired_contract_candles.side_effect = [
@@ -168,6 +170,7 @@ class TradingResearchBatchRouteTests(unittest.TestCase):
             "trading_symbol": "SENSEX26NOV80000CE",
             "option_type": "CE",
             "strike_price": 80000,
+            "lot_size": 20,
         }]
         provider.get_expired_contract_candles.return_value = {
             "candles": {"SENSEX26NOV80000CE": []}
