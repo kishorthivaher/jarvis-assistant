@@ -1631,7 +1631,116 @@
     }
   }
 
+
+  const aiProbabilityRows = document.getElementById('aiProbabilityRows');
+  const aiProbabilityStatus = document.getElementById('aiProbabilityStatus');
+
+  async function loadAIProbabilityRecommendations() {
+    if (!aiProbabilityRows || !aiProbabilityStatus) return;
+    aiProbabilityStatus.textContent = 'Checking saved recommendations for a validated current probability…';
+    try {
+      const response = await fetch('/api/trading/paper/recommendations?limit=100&offset=0', {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'AI recommendations are unavailable.');
+      const records = (Array.isArray(payload.recommendations) ? payload.recommendations : [])
+        .filter(item => {
+          const details = item && item.recommendation ? item.recommendation : {};
+          const probability = Number(details.probability);
+          return item.status === 'PENDING' && details.probability_status === 'validated_current' &&
+            Number.isFinite(probability) && probability >= 0 && probability <= 1;
+        }).slice(0, 10);
+      aiProbabilityRows.replaceChildren();
+      if (!records.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 7;
+        cell.className = 'ai-empty-cell';
+        cell.textContent = 'Insufficient data · No independently validated current AI recommendation is available.';
+        row.appendChild(cell);
+        aiProbabilityRows.appendChild(row);
+        aiProbabilityStatus.textContent = 'No current probability is published. Historical walk-forward results are research only and cannot unlock Apply.';
+        return;
+      }
+      records.forEach(item => {
+        const details = item.recommendation || {};
+        const row = document.createElement('tr');
+        const values = [
+          item.option_symbol,
+          '₹' + displayValue(details.entry_price),
+          '₹' + displayValue(details.target_price),
+          '₹' + displayValue(details.stop_price),
+          displayValue(Number(details.probability) * 100, 1) + '%'
+        ];
+        values.forEach((value, index) => {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          if (index === 4) cell.className = 'probability-value';
+          row.appendChild(cell);
+        });
+        const resultCell = document.createElement('td');
+        resultCell.textContent = 'Pending';
+        row.appendChild(resultCell);
+        const actionCell = document.createElement('td');
+        const apply = document.createElement('button');
+        apply.type = 'button';
+        apply.textContent = 'Apply';
+        const entry = Number(details.entry_price);
+        const target = Number(details.target_price);
+        const stop = Number(details.stop_price);
+        const step = ({ NIFTY: 5, BANKNIFTY: 10, SENSEX: 20 })[String(item.underlying || '').toUpperCase()];
+        const costsValid = ['entry_charges', 'exit_charges_estimate', 'slippage_per_unit'].every(key =>
+          details[key] !== null && details[key] !== undefined && details[key] !== '' &&
+          Number.isFinite(Number(details[key])) && Number(details[key]) >= 0);
+        const complete = Number.isFinite(entry) && entry > 0 && Number.isFinite(target) &&
+          target >= entry && Number.isFinite(step) && target <= entry + step &&
+          Number.isFinite(stop) && stop > 0 && stop < entry &&
+          Number.isInteger(Number(details.lot_size)) && Number(details.lot_size) > 0 &&
+          Number.isInteger(Number(details.lots)) && Number(details.lots) > 0 &&
+          ['CE', 'PE'].includes(details.side) && costsValid;
+        apply.disabled = !complete;
+        apply.title = complete
+          ? 'Apply only after server-side paper capital, charges and risk checks. No broker order will be sent.'
+          : 'Complete entry, target, stop-loss, lot size and cost estimates are required.';
+        apply.addEventListener('click', async () => {
+          apply.disabled = true;
+          try {
+            const applied = await fetch('/api/trading/paper/recommendations/' +
+              encodeURIComponent(item.recommendation_id) + '/apply', {
+              method: 'POST', credentials: 'same-origin',
+              headers: paperMutationHeaders(), body: JSON.stringify({})
+            });
+            const result = await applied.json();
+            if (!applied.ok || !result.success) throw new Error(result.error || 'Paper risk validation rejected this recommendation.');
+            aiProbabilityStatus.textContent = 'Paper position opened after server-side validation. No broker order was sent.';
+            await Promise.all([loadAIProbabilityRecommendations(), loadTradeTracker(), refreshPaperLedger()]);
+          } catch (error) {
+            aiProbabilityStatus.textContent = error instanceof Error ? error.message : 'Apply failed; no live order was sent.';
+            apply.disabled = false;
+          }
+        });
+        actionCell.appendChild(apply);
+        row.appendChild(actionCell);
+        aiProbabilityRows.appendChild(row);
+      });
+      aiProbabilityStatus.textContent = 'Showing ' + records.length + ' pending recommendation(s) with validated current probability. Apply remains subject to server-side risk checks.';
+    } catch (error) {
+      aiProbabilityRows.replaceChildren();
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 7;
+      cell.className = 'ai-empty-cell';
+      cell.textContent = 'AI recommendation data unavailable.';
+      row.appendChild(cell);
+      aiProbabilityRows.appendChild(row);
+      aiProbabilityStatus.textContent = error instanceof Error ? error.message : 'AI recommendation data could not be loaded.';
+    }
+  }
+
   loadTradeTracker();
+  loadAIProbabilityRecommendations();
 
   // Load owner settings before requesting a paper-ledger snapshot. A first-time
   // user has no ledger until all four risk settings have been saved.
