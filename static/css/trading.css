@@ -399,3 +399,144 @@
 .recommendation-watchlist-table th,.recommendation-watchlist-table td{padding:10px;border-bottom:1px solid var(--trade-border);text-align:left;vertical-align:top}
 .recommendation-watchlist-table th{color:var(--muted);font-size:10px;white-space:nowrap}
 @media(max-width:760px){.recommendation-diagnostics-head{flex-direction:column}.recommendation-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Beginner-friendly AI Trading workspace */
+.trading-start-card {
+  margin: 0 0 20px;
+  padding: clamp(18px,2.5vw,26px);
+  border: 1px solid color-mix(in srgb,var(--accent) 38%,var(--trade-border));
+  border-radius: 20px;
+  background: linear-gradient(135deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 58%);
+  box-shadow: var(--shadow,none);
+}
+.trading-start-heading {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:16px;
+  margin-bottom:18px;
+}
+.trading-start-heading h2 {
+  margin:5px 0 6px;
+  font-size:clamp(20px,2vw,25px);
+  letter-spacing:-.025em;
+}
+.trading-start-heading p {
+  margin:0;
+  color:var(--muted);
+  font-size:13px;
+  line-height:1.6;
+}
+.trading-start-steps {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:11px;
+}
+.trading-start-step {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+  padding:15px;
+  border:1px solid var(--trade-border);
+  border-radius:14px;
+  background:color-mix(in srgb,var(--bg-soft) 88%,transparent);
+  color:var(--text);
+  text-decoration:none;
+  transition:border-color .18s ease,transform .18s ease,background .18s ease;
+}
+.trading-start-step:hover {
+  border-color:var(--accent);
+  transform:translateY(-2px);
+}
+.trading-start-step .step-number {
+  display:grid;
+  flex:0 0 30px;
+  width:30px;
+  height:30px;
+  place-items:center;
+  border-radius:10px;
+  background:color-mix(in srgb,var(--accent) 16%,var(--panel));
+  color:var(--accent);
+  font-weight:800;
+  font-size:13px;
+}
+.trading-start-step strong,.trading-start-step small { display:block; }
+.trading-start-step strong { font-size:13px; line-height:1.35; }
+.trading-start-step small {
+  margin-top:4px;
+  color:var(--muted);
+  font-size:11px;
+  line-height:1.45;
+}
+.trading-start-step .step-arrow {
+  margin-left:auto;
+  color:var(--accent);
+  font-size:19px;
+}
+.trading-start-safety {
+  margin:14px 0 0;
+  padding-top:12px;
+  border-top:1px solid var(--trade-border);
+  color:var(--muted);
+  font-size:11px;
+}
+.trading-start-safety strong { color:var(--accent); }
+.trading-advanced-data {
+  margin-top:14px;
+  border:1px solid var(--trade-border);
+  border-radius:13px;
+  background:var(--bg-soft);
+  overflow:hidden;
+}
+.trading-advanced-data summary {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 14px;
+  padding:14px 16px;
+  color:var(--text);
+  cursor:pointer;
+  font-size:13px;
+  font-weight:800;
+  list-style-position:inside;
+}
+.trading-advanced-data summary span {
+  color:var(--muted);
+  font-size:11px;
+  font-weight:500;
+}
+.trading-advanced-data[open] summary {
+  border-bottom:1px solid var(--trade-border);
+}
+.trading-advanced-data > .section-footnote {
+  margin:12px 15px;
+}
+.trading-advanced-data > .scanner-table-wrap {
+  margin:0 12px 12px;
+  width:calc(100% - 24px);
+}
+.trading-quick-nav a { scroll-behavior:smooth; }
+.trading-section-head p,
+.trading-section > p {
+  line-height:1.65;
+}
+@media (max-width:900px) {
+  .trading-start-steps { grid-template-columns:1fr; }
+}
+@media (max-width:760px) {
+  .trading-start-card { padding:16px; border-radius:16px; }
+  .trading-start-heading { flex-direction:column; }
+  .trading-start-step { padding:13px; }
+  .trading-quick-nav {
+    display:grid;
+    grid-auto-flow:column;
+    grid-auto-columns:max-content;
+    justify-content:start;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .trading-start-step { transition:none; }
+  .trading-start-step:hover { transform:none; }
+}
