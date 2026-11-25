@@ -97,7 +97,11 @@ class PaperTradingService:
                 self.owner_id, lock_token, lease_seconds=30
             ):
                 raise ValueError("PAPER_LEDGER_LOCK_LOST")
-            trades = self.store.list_trades(self.owner_id, limit=200)
+            cutoff = int(self.clock()) - (15 * 24 * 60 * 60)
+            trades = [
+                item for item in self.store.list_trades(self.owner_id, limit=200)
+                if item.get("status") != "CLOSED" or int(item.get("updated_at", 0)) >= cutoff
+            ]
             return {
                 "success": True,
                 "mode": "PAPER",
@@ -137,7 +141,10 @@ class PaperTradingService:
         finally:
             self.store.release_owner_lock(self.owner_id, lock_token)
 
-    def close_trade(self, *, trade_id, exit_price, exit_charges=None):
+    def close_trade(
+        self, *, trade_id, exit_price, exit_charges=None,
+        exit_reason="MANUAL", market_price_observed_at=None,
+    ):
         lock_token = self._acquire_mutation_lock()
         try:
             ledger, _ = self._ledger(lock_token=lock_token)
@@ -175,6 +182,16 @@ class PaperTradingService:
                 "exit_price": str(exit_price),
                 "exit_charges": None if exit_charges is None else str(exit_charges),
             }
+            if exit_reason not in {"MANUAL", "TARGET", "STOP_LOSS"}:
+                raise ValueError("Invalid paper trade exit reason.")
+            payload["exit_reason"] = exit_reason
+            if market_price_observed_at is not None:
+                if isinstance(market_price_observed_at, bool) or not isinstance(market_price_observed_at, int) or market_price_observed_at <= 0:
+                    raise ValueError("Invalid market quote observation time.")
+                payload["market_price_observed_at"] = market_price_observed_at
+            payload["exit_price_source"] = (
+                "INDstocks_option_chain" if exit_reason in {"TARGET", "STOP_LOSS"} else "manual"
+            )
             if not self.store.update_trade(
                 self.owner_id, trade_id=trade_id, payload=payload,
                 lock_token=lock_token,

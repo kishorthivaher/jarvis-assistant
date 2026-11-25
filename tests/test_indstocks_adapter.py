@@ -24,6 +24,24 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.session.get.return_value = result
         return result
 
+    def test_ltp_quotes_use_read_only_live_price_endpoint(self):
+        self.response({"status": "success", "data": {
+            "NFO_51011": {"live_price": 123.45}
+        }})
+        result = self.client.get_ltp_quotes(["NFO_51011"])
+        self.assertEqual(result["quotes"]["NFO_51011"]["live_price"], 123.45)
+        call = self.session.get.call_args
+        self.assertTrue(call.args[0].endswith("/market/quotes/ltp"))
+        self.assertEqual(call.kwargs["params"]["scrip-codes"], "NFO_51011")
+        self.assertEqual(call.kwargs["headers"]["Authorization"], "test-token")
+
+    def test_ltp_quotes_reject_invalid_codes_before_network(self):
+        for code in ("NFO_", "BAD_123", "NFO_abc", "../NFO_123"):
+            with self.subTest(code=code):
+                with self.assertRaises(ValueError):
+                    self.client.get_ltp_quotes([code])
+        self.session.get.assert_not_called()
+
     def test_auth_header_is_added_to_read_request(self):
         self.response({"status": "success", "data": ["2026-12-01"]})
         self.assertEqual(self.client.list_expiries("NIFTY"), ["2026-12-01"])

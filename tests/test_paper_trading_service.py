@@ -128,6 +128,19 @@ class PaperTradingServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "OWNER_DAILY_LOSS_LIMIT_REACHED"):
             restarted.open_trade(trade_id="paper_trade_0002", **open_args())
 
+    def test_auto_exit_metadata_is_saved_with_closed_paper_trade(self):
+        self.service.open_trade(trade_id="paper_trade_0001", **open_args())
+        self.service.close_trade(
+            trade_id="paper_trade_0001", exit_price="120",
+            exit_reason="TARGET", market_price_observed_at=self.now,
+        )
+        record = self.store.trades["paper_trade_0001"]
+        self.assertEqual(record["status"], "CLOSED")
+        self.assertEqual(record["trade"]["exit_reason"], "TARGET")
+        self.assertEqual(record["trade"]["market_price_observed_at"], self.now)
+        self.assertEqual(record["trade"]["exit_price_source"], "INDstocks_option_chain")
+        self.assertEqual(record["trade"]["close_args"]["exit_price"], "120")
+
     def test_owner_scope_hides_another_owners_trades(self):
         self.service.open_trade(trade_id="paper_trade_0001", **open_args())
         self.store.save_settings(

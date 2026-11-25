@@ -8,6 +8,9 @@ import re
 import time
 
 
+HISTORY_RETENTION_SECONDS = 15 * 24 * 60 * 60
+
+
 class PaperStoreError(RuntimeError):
     pass
 
@@ -239,8 +242,37 @@ class PaperTradingStore:
             "recommendation": payload, "created_at": now, "updated_at": now,
         }
 
+    def cleanup_recommendation_history(self, owner_id):
+        """Delete only terminal recommendations whose outcome history is older than 15 days.
+
+        Pending recommendations and recommendations linked to open paper positions
+        are never removed. Closed paper-trade rows remain as the accounting source
+        of truth for rebuilding lifetime ledger balances.
+        """
+        owner = self._owner(owner_id)
+        cutoff = int(self.clock()) - HISTORY_RETENTION_SECONDS
+        self.db.execute(
+            """DELETE FROM jarvis_trade_recommendations
+               WHERE owner_id = ? AND (
+                   (status IN ('CANCELLED', 'NOT_TAKEN') AND updated_at < ?)
+                   OR (
+                       status = 'APPLIED' AND EXISTS (
+                           SELECT 1 FROM jarvis_paper_trades AS trade
+                           WHERE trade.owner_id = jarvis_trade_recommendations.owner_id
+                             AND trade.trade_id = json_extract(
+                                 jarvis_trade_recommendations.payload, '$.paper_trade_id'
+                             )
+                             AND trade.status = 'CLOSED'
+                             AND trade.updated_at < ?
+                       )
+                   )
+               )""",
+            [owner, cutoff, cutoff],
+        )
+
     def list_recommendations(self, owner_id, *, limit=100, offset=0):
         owner = self._owner(owner_id)
+        self.cleanup_recommendation_history(owner)
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
             raise ValueError("limit must be between 1 and 500.")
         if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 10000000:
@@ -331,7 +363,7 @@ class PaperTradingStore:
         return {"recommendation_id": recommendation_id, "status": new_status,
                 "updated_at": now}
 
-    def list_trades(self, owner_id, *, status=None, limit=200, offset=0):
+    def list_trades(self, owner_id, *, status=None, limit=200, offset=0, history_only=False):
         owner = self._owner(owner_id)
         if status not in (None, "OPEN", "CLOSED"):
             raise ValueError("Invalid paper trade status.")
@@ -339,21 +371,31 @@ class PaperTradingStore:
             raise ValueError("limit must be between 1 and 500.")
         if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 10000000:
             raise ValueError("offset must be between 0 and 10000000.")
-        if status:
-            rows = self.db.execute(
-                """SELECT trade_id, status, symbol, payload, created_at, updated_at
-                   FROM jarvis_paper_trades
-                   WHERE owner_id = ? AND status = ?
-                   ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?""",
-                [owner, status, limit, offset],
-            ).fetchall()
+        if not isinstance(history_only, bool):
+            raise ValueError("history_only must be a boolean.")
+        cutoff = int(self.clock()) - HISTORY_RETENTION_SECONDS
+        if history_only and status == "OPEN":
+            history_clause = " AND status = 'OPEN'"
+            params = [owner, limit, offset]
+        elif history_only and status == "CLOSED":
+            history_clause = " AND status = 'CLOSED' AND updated_at >= ?"
+            params = [owner, cutoff, limit, offset]
+        elif history_only:
+            history_clause = " AND (status = 'OPEN' OR (status = 'CLOSED' AND updated_at >= ?))"
+            params = [owner, cutoff, limit, offset]
+        elif status:
+            history_clause = " AND status = ?"
+            params = [owner, status, limit, offset]
         else:
-            rows = self.db.execute(
-                """SELECT trade_id, status, symbol, payload, created_at, updated_at
-                   FROM jarvis_paper_trades WHERE owner_id = ?
-                   ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?""",
-                [owner, limit, offset],
-            ).fetchall()
+            history_clause = ""
+            params = [owner, limit, offset]
+        rows = self.db.execute(
+            """SELECT trade_id, status, symbol, payload, created_at, updated_at
+               FROM jarvis_paper_trades
+               WHERE owner_id = ?""" + history_clause +
+            " ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?",
+            params,
+        ).fetchall()
         result = []
         for row in rows or []:
             try:

@@ -685,6 +685,43 @@ class INDstocksReadOnlyClient:
             "mode": "read_only",
         }
 
+    def get_ltp_quotes(self, scrip_codes: list[str]) -> dict:
+        """Fetch provider live-price snapshots for up to 1000 verified instruments."""
+        if not isinstance(scrip_codes, list) or not 1 <= len(scrip_codes) <= 1000:
+            raise ValueError("One to 1000 scrip codes are required.")
+        codes = []
+        for raw in scrip_codes:
+            value = str(raw).strip().upper()
+            prefix, separator, token = value.partition("_")
+            if not separator or prefix not in {"NSE", "BSE", "NFO", "MCX"} or not token.isdigit():
+                raise ValueError("Invalid scrip code format.")
+            if value not in codes:
+                codes.append(value)
+        payload = self._get(
+            "/market/quotes/ltp", {"scrip-codes": ",".join(codes)}
+        )
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise INDstocksAPIError("Unexpected live LTP quote response.")
+        quotes = {}
+        for code in codes:
+            item = data.get(code)
+            if item is None:
+                continue
+            if not isinstance(item, dict):
+                raise INDstocksAPIError("Unexpected live LTP quote row.")
+            raw_price = item.get("live_price")
+            if isinstance(raw_price, bool) or raw_price is None:
+                continue
+            try:
+                price = float(raw_price)
+            except (TypeError, ValueError, OverflowError):
+                raise INDstocksAPIError("Invalid live LTP quote value.")
+            if not math.isfinite(price) or price <= 0:
+                raise INDstocksAPIError("Invalid live LTP quote value.")
+            quotes[code] = {"live_price": price}
+        return {"quotes": quotes, "mode": "read_only"}
+
     def get_option_chain(
         self,
         *,

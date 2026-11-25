@@ -4579,13 +4579,30 @@ def trading_paper_settings():
 def trading_paper_trades():
     store, owner_id = _paper_store_for_owner()
     status = request.args.get("status")
+    raw_limit = request.args.get("limit", "200")
+    raw_offset = request.args.get("offset", "0")
     try:
-        trades = store.list_trades(owner_id, status=status, limit=200)
+        if not raw_limit.isdigit() or not raw_offset.isdigit():
+            raise ValueError("limit and offset must be non-negative integers.")
+        limit, offset = int(raw_limit), int(raw_offset)
+        if not 1 <= limit <= 500 or not 0 <= offset <= 10000000:
+            raise ValueError("limit or offset is outside the supported range.")
+        trades = store.list_trades(
+            owner_id, status=status, limit=limit, offset=offset
+        )
+        cutoff = int(datetime.now(timezone.utc).timestamp()) - (15 * 24 * 60 * 60)
+        trades = [
+            item for item in trades
+            if item.get("status") != "CLOSED"
+            or int(item.get("updated_at", 0)) >= cutoff
+        ]
         return jsonify({
             "success": True,
             "mode": "PAPER",
             "live_orders_enabled": False,
             "trades": trades,
+            "limit": limit,
+            "offset": offset,
         })
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
@@ -5006,6 +5023,191 @@ def trading_paper_recommendation_status(recommendation_id):
         return jsonify({"success": False, "error": "Recommendation status could not be updated."}), 409
 
 
+
+
+@app.route("/api/trading/paper/monitor", methods=["POST"])
+@login_required
+def trading_paper_monitor_positions():
+    """Check active AI paper positions against verified read-only option-chain quotes."""
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False, "error": "INDstocks market data is not configured.",
+            "closed_count": 0, "live_orders_enabled": False,
+        }), 503
+
+    # Do not treat the previous session's closing price as a live trigger.
+    market_now = datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Kolkata"))
+    if market_now.weekday() >= 5 or not (
+        (market_now.hour, market_now.minute) >= (9, 15)
+        and (market_now.hour, market_now.minute) < (15, 30)
+    ):
+        return jsonify({
+            "success": True, "monitored_count": 0, "closed_count": 0,
+            "skipped_count": 0, "market_status": "outside_regular_session",
+            "mode": "PAPER", "live_orders_enabled": False,
+        })
+
+    store, owner_id = _paper_store_for_owner()
+    try:
+        open_trades = store.list_trades(owner_id, status="OPEN", limit=200, offset=0)
+        recommendations = []
+        recommendation_offset = 0
+        while True:
+            page = store.list_recommendations(
+                owner_id, limit=500, offset=recommendation_offset
+            )
+            recommendations.extend(page)
+            if len(page) < 500:
+                break
+            recommendation_offset += len(page)
+        recommendation_by_trade = {}
+        for recommendation in recommendations:
+            if recommendation.get("status") != "APPLIED":
+                continue
+            details = recommendation.get("recommendation") or {}
+            trade_id = details.get("paper_trade_id")
+            if isinstance(trade_id, str) and trade_id:
+                recommendation_by_trade[trade_id] = {
+                    "underlying": recommendation.get("underlying"),
+                    "option_symbol": recommendation.get("option_symbol"),
+                    "details": details,
+                }
+
+        client = _indstocks_client()
+        index_cache, expiry_cache, contract_cache, chain_cache = {}, {}, {}, {}
+        closed, skipped = [], []
+
+        for trade_record in open_trades:
+            trade_id = trade_record.get("trade_id")
+            linked = recommendation_by_trade.get(trade_id)
+            if not linked:
+                skipped.append({"trade_id": trade_id, "reason": "no_linked_ai_recommendation"})
+                continue
+            underlying = str(linked["underlying"] or "").upper()
+            symbol = str(linked["option_symbol"] or "").strip().upper()
+            details = linked["details"]
+            if underlying not in {"NIFTY", "BANKNIFTY", "SENSEX"} or not symbol:
+                skipped.append({"trade_id": trade_id, "reason": "contract_identity_unavailable"})
+                continue
+
+            position = trade_record["trade"].get("open_args", {})
+            expected_side = str(position.get("side") or "").upper()
+            if expected_side not in {"CE", "PE"}:
+                skipped.append({"trade_id": trade_id, "reason": "invalid_position_side"})
+                continue
+            try:
+                if underlying not in expiry_cache:
+                    expiry_cache[underlying] = client.list_expiries(underlying)
+                matched = None
+                for expiry in expiry_cache[underlying]:
+                    cache_key = (underlying, expiry, expected_side)
+                    if cache_key not in contract_cache:
+                        contract_cache[cache_key] = client.search_option_contracts(
+                            underlying, option_type=expected_side,
+                            expiry=expiry, page_size=100, max_pages=100,
+                        )
+                    matched = next((
+                        item for item in contract_cache[cache_key]
+                        if str(item.get("trading_symbol") or "").strip().upper() == symbol
+                    ), None)
+                    if matched:
+                        matched = {**matched, "expiry": expiry}
+                        break
+                if not matched:
+                    skipped.append({"trade_id": trade_id, "reason": "verified_contract_not_found"})
+                    continue
+
+                side = str(matched.get("option_type") or "").upper()
+                if side not in {"CE", "PE"} or side != str(trade_record["trade"].get("open_args", {}).get("side", "")).upper():
+                    skipped.append({"trade_id": trade_id, "reason": "contract_side_mismatch"})
+                    continue
+                strike = float(matched.get("strike_price"))
+                if not math.isfinite(strike) or strike <= 0:
+                    skipped.append({"trade_id": trade_id, "reason": "invalid_contract_strike"})
+                    continue
+
+                security_id = str(matched.get("security_id") or "").strip()
+                if not re.fullmatch(r"\d+", security_id):
+                    skipped.append({"trade_id": trade_id, "reason": "verified_contract_security_id_unavailable"})
+                    continue
+                if underlying == "SENSEX":
+                    if underlying not in index_cache:
+                        index_cache[underlying] = client.get_index_security_id(underlying)
+                    chain_key = (underlying, matched["expiry"])
+                    if chain_key not in chain_cache:
+                        index = index_cache[underlying]
+                        chain_cache[chain_key] = client.get_option_chain(
+                            exchange=index["exchange"],
+                            underlying_scrip=index["security_id"],
+                            expiry=matched["expiry"],
+                            strike_count=100,
+                        )
+                    strikes = chain_cache[chain_key].get("strikes", {})
+                    legs = next((
+                        value for key, value in strikes.items()
+                        if isinstance(value, dict) and math.isclose(
+                            float(key), strike, rel_tol=0, abs_tol=0.000001
+                        )
+                    ), None)
+                    quote = legs.get(side.lower()) if isinstance(legs, dict) else None
+                    raw_price = quote.get("last_price") if isinstance(quote, dict) else None
+                else:
+                    scrip_code = f"NFO_{security_id}"
+                    live_quotes = client.get_ltp_quotes([scrip_code]).get("quotes", {})
+                    quote = live_quotes.get(scrip_code)
+                    raw_price = quote.get("live_price") if isinstance(quote, dict) else None
+                if isinstance(raw_price, bool) or raw_price is None:
+                    skipped.append({"trade_id": trade_id, "reason": "live_quote_unavailable"})
+                    continue
+                market_price = float(raw_price)
+                if not math.isfinite(market_price) or market_price <= 0:
+                    skipped.append({"trade_id": trade_id, "reason": "invalid_live_quote"})
+                    continue
+
+                stop_price = float(position.get("stop_price"))
+                target_price = float(position.get("target_price"))
+                exit_reason = "TARGET" if market_price >= target_price else (
+                    "STOP_LOSS" if market_price <= stop_price else None
+                )
+                if not exit_reason:
+                    continue
+
+                observed_at = int(datetime.now(timezone.utc).timestamp())
+                _paper_service_for_owner().close_trade(
+                    trade_id=trade_id, exit_price=market_price,
+                    exit_reason=exit_reason, market_price_observed_at=observed_at,
+                )
+                closed.append({
+                    "trade_id": trade_id, "option_symbol": symbol,
+                    "exit_reason": exit_reason, "exit_price": market_price,
+                    "observed_at": observed_at,
+                })
+            except (ValueError, TypeError, KeyError, OverflowError):
+                skipped.append({"trade_id": trade_id, "reason": "market_data_or_position_validation_failed"})
+            except INDstocksAPIError as exc:
+                skipped.append({
+                    "trade_id": trade_id,
+                    "reason": "market_data_rate_limited" if exc.status_code == 429 else "market_data_unavailable",
+                })
+
+        log_audit(
+            "paper_auto_exit_monitor", target="active_paper_positions", status="success",
+            details={"monitored_count": len(open_trades), "closed_count": len(closed)},
+        )
+        return jsonify({
+            "success": True, "mode": "PAPER",
+            "monitored_count": len(open_trades), "closed_count": len(closed),
+            "skipped_count": len(skipped), "closed": closed, "skipped": skipped,
+            "live_orders_enabled": False,
+        })
+    except Exception as exc:
+        print("Paper auto-exit monitor error:", type(exc).__name__)
+        return jsonify({
+            "success": False, "error": "Paper position monitoring is temporarily unavailable.",
+            "closed_count": 0, "live_orders_enabled": False,
+        }), 503
 
 
 @app.route("/api/trading/indstocks/status", methods=["GET"])
