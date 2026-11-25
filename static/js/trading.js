@@ -827,7 +827,11 @@
         }
       }
       status.textContent = payload.candle_count + ' verified premium candles loaded (' +
-        payload.interval + '). Consensus requires 4/5 indicators. This is not a calibrated probability or trade recommendation. ' +
+        payload.interval + '). Consensus requires 4/5 indicators. ' +
+        (consensus && consensus.candidate
+          ? 'Candidate saved as WATCHLIST in Trade Tracker; Apply is locked. '
+          : '') +
+        'This is not a calibrated probability or trade recommendation. ' +
         'Latest provider candle is not guaranteed real-time. Probability: ' +
         (payload.probability_status || 'not validated') + '.';
     } catch (error) {
