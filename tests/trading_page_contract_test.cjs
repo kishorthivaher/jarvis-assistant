@@ -343,3 +343,23 @@ test('editing any saved capital or risk amount relocks paper position entry unti
   assert.ok(js.includes("field.addEventListener('input', markPaperSettingsDirty)"));
   assert.ok(js.includes('Save and verify the updated amounts before opening a paper position.'));
 });
+
+test('recommendation diagnostics explain the validation gate and show a research-only liquidity watchlist', () => {
+  const html = read('templates/trading/index.html');
+  const js = read('static/js/trading.js');
+  const css = read('static/css/trading.css');
+  assert.ok(html.includes('id="recommendationDiagnosticsTitle"'));
+  assert.ok(html.includes('id="diagnosticContracts"'));
+  assert.ok(html.includes('id="diagnosticQuotes"'));
+  assert.ok(html.includes('id="diagnosticRankable"'));
+  assert.ok(html.includes('id="diagnosticAffordable"'));
+  assert.ok(html.includes('id="recommendationWatchlistRows"'));
+  assert.ok(html.includes('Research only · No orders'));
+  assert.ok(js.includes('function renderRecommendationDiagnostics()'));
+  assert.ok(js.includes('independent out-of-time validation for live option contracts'));
+  assert.ok(js.includes('Liquidity-ranked research candidate · probability not validated'));
+  assert.ok(js.includes('renderRecommendationDiagnostics();'));
+  assert.ok(js.includes('No verified quote candidates for the selected filters.'));
+  assert.ok(css.includes('.recommendation-diagnostics'));
+  assert.ok(css.includes('.recommendation-watchlist-table'));
+});
