@@ -378,3 +378,8 @@
 /* Clear visual separation between individual option recommendations. */
 .trade-tracker-table tbody tr { border-bottom: 2px solid color-mix(in srgb,var(--trade-border) 75%,transparent); }
 .trade-tracker-table tbody tr + tr td { padding-top: 12px; padding-bottom: 12px; }
+
+/* Keep each saved option recommendation visually distinct. */
+.trade-tracker-table tbody tr:nth-child(odd) { background: color-mix(in srgb,var(--bg-soft) 42%,transparent); }
+.trade-tracker-table tbody tr:nth-child(even) { background: color-mix(in srgb,var(--accent,#43c7e8) 5%,transparent); }
+.trade-tracker-table tbody tr + tr td { border-top: 3px solid var(--trade-border); }
