@@ -6297,7 +6297,7 @@ def trading_indstocks_scan(underlying):
     if not _indstocks_configured():
         return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
     try:
-        strike_count = request.args.get("strike_count", default=1000, type=int)
+        strike_count = request.args.get("strike_count", default=100, type=int)
         result = _indstocks_client().scan_index_options(
             underlying, strike_count=strike_count
         )
