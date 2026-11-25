@@ -5775,8 +5775,13 @@ def trading_indstocks_wave_research(underlying):
         interval = request.args.get("interval", default="5minute", type=str)
         if interval != "5minute":
             raise ValueError("Historical wave research supports 5-minute candles only.")
-        end_time = request.args.get("end_time", type=int)
-        start_time = request.args.get("start_time", type=int)
+        raw_end_time = request.args.get("end_time")
+        raw_start_time = request.args.get("start_time")
+        try:
+            end_time = int(raw_end_time) if raw_end_time is not None else None
+            start_time = int(raw_start_time) if raw_start_time is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("start_time and end_time must be Unix milliseconds.") from exc
         now_ms = int(current_time().timestamp() * 1000)
         end_time = now_ms if end_time is None else end_time
         start_time = end_time - (30 * 24 * 60 * 60 * 1000) if start_time is None else start_time
