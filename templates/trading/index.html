@@ -84,7 +84,8 @@
       <section class="trading-section trade-tracker-section" id="tradeTracker">
         <div class="eyebrow">TRADE TRACKER</div>
         <h2>My trades</h2>
-        <p>Track your paper-trade ideas here. Open items stay above; completed, stopped or cancelled items appear in history.</p>
+        <p>See every JARVIS idea and its outcome. Open ideas are listed first; completed, stopped or cancelled ideas are kept in history. An idea is recorded even if you do not take the paper trade.</p>
+        <p class="section-footnote">Entry = planned buy price · Target = planned exit with profit · Stop-loss = planned exit to limit loss · Probability = model estimate, not a guarantee.</p>
 
       <section class="capital-card" id="settings">
         <div class="capital-intro">
@@ -133,7 +134,8 @@
           <label>Loss ratio : Profit ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1">1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2" selected>1 : 2</option><option value="3">1 : 3</option></select></label>
           <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
         </div>
-        <h3>Current recommendations</h3>
+        <h3>Open recommendations</h3>
+        <p class="section-footnote">These are ideas JARVIS has already recorded. Use the Action column to manage an eligible paper-trade idea.</p>
         <div class="table-wrap">
           <table class="trade-tracker-table">
             <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
@@ -142,7 +144,8 @@
             </tbody>
           </table>
         </div>
-        <h3>History · Last 15 days</h3>
+        <h3>Past recommendations · Last 15 days</h3>
+        <p class="section-footnote">This list shows how earlier ideas ended. Past results do not predict future results.</p>
         <div class="table-wrap">
           <table class="trade-tracker-table">
             <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
@@ -196,7 +199,7 @@
           <div>
             <div class="eyebrow">AI PROBABILITY RECOMMENDATIONS</div>
             <h2>AI recommendations</h2>
-            <p class="section-footnote">JARVIS shows an idea only when its data and validation checks pass. Probability is an estimate, not a promise. If nothing passes, this section stays empty and explains why.</p>
+            <p class="section-footnote">A recommendation appears only after market data and validation checks pass. Entry is the planned buy price; Target is the planned profit exit; Stop-loss is the planned loss limit. Probability is an estimate, not a promise. No valid idea? JARVIS will explain why.</p>
           </div>
           <span class="neutral-chip">Paper only · Live orders disabled</span>
         </div>
@@ -208,7 +211,7 @@
             </tbody>
           </table>
         </div>
-        <p id="aiProbabilityStatus" class="scanner-summary" role="status" aria-live="polite">Waiting for a validated current AI recommendation. No probability is assumed or fabricated.</p>
+        <p id="aiProbabilityStatus" class="scanner-summary" role="status" aria-live="polite">Waiting for a verified idea. JARVIS will not invent a signal when data is missing.</p>
         <div class="recommendation-diagnostics" aria-labelledby="recommendationDiagnosticsTitle">
           <div class="recommendation-diagnostics-head">
             <div><div class="eyebrow">SCANNER DIAGNOSTICS</div><h3 id="recommendationDiagnosticsTitle">Why no recommendation?</h3>
@@ -387,18 +390,19 @@
       <section class="trading-section paper-ledger-section" id="paper">
         <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
         <h2>Paper Trading practice</h2>
-        <p>Create a simulated trade using an option, entry, stop-loss, target and lot size. JARVIS checks your saved budget and risk limits. Nothing is sent to your broker.</p>
+        <p>Practise with a simulated option trade. Enter your buy price, stop-loss, target and lot size. JARVIS checks your saved budget and risk limits. Nothing is sent to your broker.</p>
+        <p class="section-footnote">Paper Trading uses virtual records only. It does not place an order or move money in your broker account.</p>
         <form id="paperTradeForm">
           <div class="scanner-controls">
-            <label>Contract symbol <input id="paperSymbol" type="text" maxlength="120" placeholder="Example: NIFTY26DEC25000CE" required></label>
+            <label>Option symbol <input id="paperSymbol" type="text" maxlength="120" placeholder="Example: NIFTY26DEC25000CE" required><small>Enter the exact option contract name.</small></label>
             <label>Option side <select id="paperSide"><option value="CE">CE</option><option value="PE">PE</option></select></label>
-            <label>Entry premium (₹) <input id="paperEntry" type="number" min="0.01" step="0.01" required></label>
-            <label>Stop premium (₹) <input id="paperStop" type="number" min="0" step="0.01" required></label>
-            <label>Target premium (₹) <input id="paperTarget" type="number" min="0.01" step="0.01" required></label>
+            <label>Buy price (₹) <input id="paperEntry" type="number" min="0.01" step="0.01" required><small>Price per option unit.</small></label>
+            <label>Stop-loss price (₹) <input id="paperStop" type="number" min="0" step="0.01" required><small>Exit price to limit a loss.</small></label>
+            <label>Target price (₹) <input id="paperTarget" type="number" min="0.01" step="0.01" required><small>Planned profit exit price.</small></label>
           </div>
           <div class="scanner-controls">
-            <label>Lot size <input id="paperLotSize" type="number" min="1" step="1" required></label>
-            <label>Number of lots <input id="paperLots" type="number" min="1" step="1" value="1" required></label>
+            <label>Units in one lot <input id="paperLotSize" type="number" min="1" step="1" required><small>Use the exchange lot size.</small></label>
+            <label>Number of lots <input id="paperLots" type="number" min="1" step="1" value="1" required><small>How many lots to simulate.</small></label>
             <label>Entry charges (₹) <input id="paperEntryCharges" type="number" min="0" step="0.01" required></label>
             <label>Estimated exit charges (₹) <input id="paperExitCharges" type="number" min="0" step="0.01" required></label>
             <label>Slippage per unit (₹) <input id="paperSlippage" type="number" min="0" step="0.01" required></label>
