@@ -2246,6 +2246,6 @@
     // Quote display for pending WATCHLIST recommendations does not require a
     // configured paper ledger. The endpoint remains read-only for these rows.
     monitorPaperPositions();
-    window.setInterval(monitorPaperPositions, 30000);
+    window.setInterval(monitorPaperPositions, 5000);
   });
 })();
