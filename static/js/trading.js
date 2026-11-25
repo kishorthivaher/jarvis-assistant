@@ -1754,7 +1754,7 @@
         const tr = document.createElement('tr');
         trackerCell(tr, index + 1);
         if (!item) {
-          for (let col = 0; col < 6; col += 1) trackerCell(tr, '—');
+          for (let col = 0; col < 7; col += 1) trackerCell(tr, '—');
           const action = trackerCell(tr, 'No recommendation');
           action.colSpan = 1;
           tradeTrackerRows.appendChild(tr);
@@ -1763,6 +1763,7 @@
         const details = item.recommendation || {};
         trackerCell(tr, item.option_symbol);
         const observedEntry = safeFiniteNumber(details.entry_price ?? details.observed_premium);
+        trackerCell(tr, Number.isFinite(observedEntry) && observedEntry > 0 ? '₹' + displayValue(observedEntry) : '—');
         let displayTarget = safeFiniteNumber(details.target_price);
         let displayStop = safeFiniteNumber(details.stop_price);
         let displayReward = NaN;
