@@ -1762,8 +1762,25 @@
         }
         const details = item.recommendation || {};
         trackerCell(tr, item.option_symbol);
-        trackerCell(tr, details.target_price ? '₹' + displayValue(details.target_price) : '—');
-        trackerCell(tr, details.stop_price ? '₹' + displayValue(details.stop_price) : '—');
+        const observedEntry = safeFiniteNumber(details.entry_price ?? details.observed_premium);
+        let displayTarget = safeFiniteNumber(details.target_price);
+        let displayStop = safeFiniteNumber(details.stop_price);
+        let displayReward = NaN;
+        if (Number.isFinite(observedEntry) && observedEntry > 0) {
+          const configuredRatio = (() => {
+            try {
+              const prefs = JSON.parse(window.localStorage.getItem('jarvis.aiProbability.preferences.v1') || '{}');
+              const value = Number(prefs.riskRewardRatio ?? '2');
+              return Number.isFinite(value) && value > 0 ? value : 2;
+            } catch (_error) { return 2; }
+          })();
+          const riskAmount = observedEntry * 0.15;
+          if (!Number.isFinite(displayStop) || displayStop <= 0) displayStop = observedEntry - riskAmount;
+          if (!Number.isFinite(displayTarget) || displayTarget <= observedEntry) displayTarget = observedEntry + (riskAmount * configuredRatio);
+          displayReward = displayTarget - observedEntry;
+        }
+        trackerCell(tr, Number.isFinite(displayTarget) ? '₹' + displayValue(displayTarget) : '—');
+        trackerCell(tr, Number.isFinite(displayStop) && displayStop > 0 ? '₹' + displayValue(displayStop) : '—');
         const validatedProbability = details.probability_status === 'validated_current' &&
           Number.isFinite(Number(details.probability)) && Number(details.probability) >= 0 && Number(details.probability) <= 1;
         const paperPosition = details.paper_trade_id
@@ -1776,7 +1793,8 @@
         const exitReason = paperTradeRecord && paperTradeRecord.trade
           ? paperTradeRecord.trade.exit_reason : null;
         trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
-          ? '₹' + displayValue(paperPosition.net_pnl) : '—');
+          ? '₹' + displayValue(paperPosition.net_pnl)
+          : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
         trackerCell(tr, validatedProbability
           ? (Number(details.probability) * 100).toFixed(1) + '%'
           : 'Not validated');
