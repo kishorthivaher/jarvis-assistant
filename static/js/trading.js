@@ -792,6 +792,40 @@
           consensusNode.textContent = 'Insufficient indicator data';
         }
       }
+      if (consensus && consensus.candidate) {
+        const votes = consensus.direction === 'BULLISH'
+          ? Number(consensus.bullish_votes) : Number(consensus.bearish_votes);
+        if (Number.isInteger(votes) && votes >= 4) {
+          const candidate = {
+            underlying, option_symbol: payload.trading_symbol,
+            side: payload.option_type, direction: consensus.direction,
+            votes, latest_close: payload.indicators.latest_close,
+            security_id: payload.security_id, expiry: payload.expiry,
+            indicators: {
+              rsi: latest.rsi_14,
+              ema: { ema_9: latest.ema_9, ema_20: latest.ema_20 },
+              macd: latest.macd_histogram,
+              adx: latest.adx_14,
+              supertrend: latest.supertrend_direction
+            }
+          };
+          try {
+            const saved = await fetch('/api/trading/paper/watchlist', {
+              method: 'POST', credentials: 'same-origin',
+              headers: paperMutationHeaders(), body: JSON.stringify(candidate)
+            });
+            const result = await saved.json();
+            if (!saved.ok || !result.success) throw new Error(result.error || 'Watchlist save failed.');
+            status.textContent = result.duplicate
+              ? '4/5 consensus already exists in Trade Tracker · WATCHLIST only.'
+              : '4/5 consensus saved to Trade Tracker · WATCHLIST only. Apply remains locked; probability is not validated.';
+            await loadTradeTracker();
+          } catch (saveError) {
+            status.textContent = '4/5 consensus detected, but it could not be saved: ' +
+              (saveError instanceof Error ? saveError.message : 'unknown error');
+          }
+        }
+      }
       status.textContent = payload.candle_count + ' verified premium candles loaded (' +
         payload.interval + '). Consensus requires 4/5 indicators. This is not a calibrated probability or trade recommendation. ' +
         'Latest provider candle is not guaranteed real-time. Probability: ' +
