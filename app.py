@@ -4945,6 +4945,7 @@ def trading_paper_watchlist_candidate():
                                 "recommendation": item}), 200
         recommendation = {
             "record_type": "WATCHLIST",
+            "side": side,
             "direction": direction,
             "indicator_votes": votes,
             "indicator_total": 5,
@@ -5281,8 +5282,14 @@ def trading_paper_monitor_positions():
             underlying = str(recommendation.get("underlying") or "").upper()
             expiry = str(details.get("expiry") or "").strip()
             security_id = str(details.get("security_id") or "").strip()
-            side = str(details.get("side") or "").upper()
             symbol = str(recommendation.get("option_symbol") or "").strip().upper()
+            # Older WATCHLIST rows did not persist side separately. Recover it
+            # only from the verified option symbol suffix (CE/PE).
+            side = str(details.get("side") or "").upper()
+            if side not in {"CE", "PE"}:
+                side = "CE" if symbol.endswith("CE") else (
+                    "PE" if symbol.endswith("PE") else ""
+                )
             if (
                 not isinstance(recommendation_id, str) or not recommendation_id
                 or underlying not in {"NIFTY", "BANKNIFTY", "SENSEX"}
