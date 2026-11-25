@@ -675,3 +675,61 @@
     max-width:calc(100vw - 28px);
   }
 }
+
+/* Historical Wave Research */
+.wave-research-panel { margin-top:20px; }
+.wave-research-controls { display:flex; align-items:end; flex-wrap:wrap; gap:12px; margin:16px 0 10px; }
+.wave-research-controls label { display:grid; gap:6px; color:var(--muted); font-size:11px; }
+.wave-research-controls select { min-width:150px; padding:10px 12px; color:var(--text); background:var(--bg-soft); border:1px solid var(--trade-border); border-radius:10px; }
+.wave-research-controls button { min-height:40px; padding:10px 16px; border:1px solid color-mix(in srgb,var(--accent) 55%,var(--trade-border)); border-radius:10px; color:#07131f; background:var(--accent); font-weight:800; cursor:pointer; }
+.wave-research-controls button:disabled { opacity:.55; cursor:wait; }
+.wave-research-status { min-height:20px; color:var(--muted); font-size:12px; }
+.wave-research-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin:14px 0; }
+.wave-research-metrics > div { display:grid; gap:7px; padding:13px; border:1px solid var(--trade-border); border-radius:12px; background:var(--panel); }
+.wave-research-metrics span { color:var(--muted); font-size:10px; }
+.wave-research-metrics b { color:var(--text); font-size:19px; font-variant-numeric:tabular-nums; }
+.wave-chart-wrap { overflow:hidden; padding:14px; border:1px solid var(--trade-border); border-radius:14px; background:var(--bg-soft); }
+.wave-chart-heading { display:flex; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.wave-chart-heading strong { font-size:12px; }
+.wave-chart-heading small { color:var(--muted); font-size:10px; }
+#waveResearchChart { display:block; width:100%; min-height:210px; overflow:visible; }
+.wave-chart-grid { stroke:var(--trade-border); stroke-width:1; opacity:.55; }
+.wave-chart-placeholder { fill:var(--muted); font-size:16px; }
+.wave-chart-level-label { fill:var(--text); font-size:11px; paint-order:stroke; stroke:var(--bg-soft); stroke-width:3px; stroke-linejoin:round; }
+.wave-level-yh,.wave-level-yl,.wave-level-th,.wave-level-tl { stroke-width:1.6; stroke-dasharray:7 5; opacity:.9; }
+.wave-level-yh { stroke:#f0b45b; }
+.wave-level-yl { stroke:#e28b68; }
+.wave-level-th { stroke:#49c7bd; }
+.wave-level-tl { stroke:#65a9ee; }
+.wave-candle-wick-up,.wave-candle-wick-down { stroke-width:1.4; }
+.wave-candle-wick-up { stroke:#38c9a4; }
+.wave-candle-wick-down { stroke:#ef7f88; }
+.wave-candle-up { fill:#38c9a4; }
+.wave-candle-down { fill:#ef7f88; }
+.wave-close-path { fill:none; stroke:#8ddcff; stroke-width:1.8; opacity:.9; }
+.wave-chart-legend { display:flex; flex-wrap:wrap; gap:12px; margin-top:10px; color:var(--muted); font-size:10px; }
+.wave-chart-legend span { display:flex; align-items:center; gap:5px; }
+.wave-chart-legend i { display:inline-block; width:17px; border-top:2px dashed currentColor; }
+.wave-legend-yh { color:#f0b45b; }
+.wave-legend-yl { color:#e28b68; }
+.wave-legend-th { color:#49c7bd; }
+.wave-legend-tl { color:#65a9ee; }
+.wave-legend-path { color:#8ddcff; border-top-style:solid !important; }
+.wave-match-table-wrap { margin-top:18px; }
+.wave-match-table-wrap h3 { margin:0 0 10px; font-size:13px; }
+.wave-match-table-scroll { overflow-x:auto; }
+.wave-match-table { width:100%; border-collapse:collapse; font-size:11px; }
+.wave-match-table th,.wave-match-table td { padding:10px 12px; border-bottom:1px solid var(--trade-border); text-align:left; }
+.wave-match-table th { color:var(--muted); font-weight:700; }
+.wave-match-table td { color:var(--text); }
+.wave-research-disclaimer { margin-top:14px; color:var(--muted); font-size:11px; line-height:1.55; }
+@media (max-width:900px) {
+  .wave-research-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:600px) {
+  .wave-research-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wave-chart-heading { flex-direction:column; }
+  .wave-research-controls { align-items:stretch; }
+  .wave-research-controls label,.wave-research-controls select,.wave-research-controls button { width:100%; }
+  #waveResearchChart { min-height:170px; }
+}
