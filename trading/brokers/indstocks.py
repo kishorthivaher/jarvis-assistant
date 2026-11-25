@@ -723,6 +723,38 @@ class INDstocksReadOnlyClient:
             "mode": "read_only",
         }
 
+
+    def get_full_quotes(self, scrip_codes: list[str]) -> dict:
+        """Fetch validated full read-only quote snapshots for up to 1000 instruments."""
+        if not isinstance(scrip_codes,list) or not 1<=len(scrip_codes)<=1000:raise ValueError("One to 1000 scrip codes are required.")
+        codes=[]
+        for raw in scrip_codes:
+            value=str(raw).strip().upper();prefix,separator,token=value.partition("_")
+            if not separator or prefix not in {"NSE","BSE","NFO","BFO","MCX"} or not token.isdigit():raise ValueError("Invalid scrip code format.")
+            if value not in codes:codes.append(value)
+        payload=self._get("/market/quotes/full",{"scrip-codes":",".join(codes)})
+        data=payload.get("data")
+        if not isinstance(data,dict):raise INDstocksAPIError("Unexpected full market quote response.")
+        quotes={}
+        for code in codes:
+            item=data.get(code)
+            if item is None:continue
+            if not isinstance(item,dict):raise INDstocksAPIError("Unexpected full market quote row.")
+            raw_price=item.get("live_price")
+            if isinstance(raw_price,bool) or raw_price is None:continue
+            try:price=float(raw_price)
+            except (TypeError,ValueError,OverflowError) as exc:raise INDstocksAPIError("Invalid full market quote value.") from exc
+            if not math.isfinite(price) or price<=0:raise INDstocksAPIError("Invalid full market quote value.")
+            quote={"live_price":price}
+            for field in ("day_change","day_change_percentage"):
+                raw_value=item.get(field)
+                if isinstance(raw_value,bool) or raw_value is None:continue
+                try:numeric=float(raw_value)
+                except (TypeError,ValueError,OverflowError):continue
+                if math.isfinite(numeric):quote[field]=numeric
+            quotes[code]=quote
+        return {"quotes":quotes}
+
     def get_ltp_quotes(self, scrip_codes: list[str]) -> dict:
         """Fetch provider live-price snapshots for up to 1000 verified instruments."""
         if not isinstance(scrip_codes, list) or not 1 <= len(scrip_codes) <= 1000:

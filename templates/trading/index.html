@@ -11,7 +11,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261125-friendly-redesign1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261125-market-overview-3s1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/market-overview.css') }}?v=20261125-market-overview-3s1">
 </head>
 <body class="trading-body">
   <div class="trading-shell">
@@ -75,16 +76,20 @@
         <article class="trading-stat"><small>EXECUTION</small><strong>Paper only</strong><span>Live trading locked</span></article>
       </section>
 
-      <section class="trading-section" id="markets">
-        <div class="trading-section-head">
-          <div><div class="eyebrow">MARKET UNIVERSE</div><h2>Choose a market</h2><p class="section-footnote">Pick NIFTY, BANK NIFTY or SENSEX in the AI Scanner to request its options data.</p></div>
-          <span class="neutral-chip">Waiting for live data</span>
+      <section class="trading-section market-overview-section" id="markets" aria-labelledby="marketOverviewTitle">
+        <div class="market-overview-heading">
+          <div><div class="eyebrow">INDIAN MARKET STATUS</div><h2 id="marketOverviewTitle">Market Overview</h2>
+            <p class="section-footnote">Live index prices · Automatically refreshes every 3 seconds.</p></div>
+          <div id="marketStatusBadge" class="market-status-badge market-status-unknown" role="status" aria-live="polite">
+            <span class="market-status-light" aria-hidden="true"></span><strong id="marketStatusText">CHECKING MARKET</strong>
+          </div>
         </div>
-        <div class="market-grid">
-          <article class="market-card"><div class="market-symbol">NIFTY 50</div><strong>CE / PE</strong><small>All available expiries</small><span>Available in AI Scanner</span></article>
-          <article class="market-card"><div class="market-symbol">BANK NIFTY</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
-          <article class="market-card"><div class="market-symbol">SENSEX</div><strong>CE / PE</strong><small>All available expiries</small><span>Select in AI Scanner</span></article>
+        <div class="market-index-grid">
+          <article class="market-index-card"><small>NIFTY 50</small><strong id="marketPriceNIFTY" class="market-index-price">—</strong><span id="marketChangeNIFTY" class="market-index-change">Waiting for live data</span></article>
+          <article class="market-index-card"><small>BANK NIFTY</small><strong id="marketPriceBANKNIFTY" class="market-index-price">—</strong><span id="marketChangeBANKNIFTY" class="market-index-change">Waiting for live data</span></article>
+          <article class="market-index-card"><small>SENSEX</small><strong id="marketPriceSENSEX" class="market-index-price">—</strong><span id="marketChangeSENSEX" class="market-index-change">Waiting for live data</span></article>
         </div>
+        <div class="market-overview-footer"><span id="marketUpdatedAt">Last checked: not yet updated</span><span><span class="market-refresh-icon" aria-hidden="true">↻</span> 3-second refresh</span></div>
       </section>
 
       <section class="trading-section trade-tracker-section" id="tradeTracker">
@@ -443,6 +448,7 @@
   </div>
   <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261124-possibility1" defer></script>
   <script src="{{ url_for('static', filename='js/trading-risk-reward.js') }}?v=20261124-possibility1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-recommendation-diagnostics1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-market-overview-3s1" defer></script>
+  <script src="{{ url_for('static', filename='js/market-overview.js') }}?v=20261125-market-overview-3s1" defer></script>
 </body>
 </html>
