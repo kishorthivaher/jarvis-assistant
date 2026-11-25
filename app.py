@@ -5389,19 +5389,57 @@ def trading_paper_monitor_positions():
                         "reason": "risk_amount_or_ratio_not_configured",
                     })
                     continue
-                point_value = point_values[underlying]
-                target_points = math.floor(risk_amount / point_value)
-                target_price = entry_price + target_points
-                stop_price = entry_price - (target_points / risk_reward_ratio)
+                # Lock the levels once for this recommendation. Later preference
+                # changes must never move an already-active paper watchlist target.
+                saved_target = details.get("target_price")
+                saved_stop = details.get("stop_price")
+                if saved_target is not None and saved_stop is not None:
+                    target_price = float(saved_target)
+                    stop_price = float(saved_stop)
+                else:
+                    point_value = point_values[underlying]
+                    target_points = math.floor(risk_amount / point_value)
+                    target_price = entry_price + target_points
+                    stop_price = entry_price - (target_points / risk_reward_ratio)
+                    if (
+                        target_points <= 0
+                        or not math.isfinite(target_price) or target_price <= entry_price
+                        or not math.isfinite(stop_price) or stop_price <= 0 or stop_price >= entry_price
+                    ):
+                        watchlist_skipped.append({
+                            "recommendation_id": recommendation_id,
+                            "option_symbol": symbol,
+                            "reason": "calculated_target_or_stop_invalid",
+                        })
+                        continue
+                    locked_details = dict(details)
+                    locked_details.update({
+                        "target_price": format(target_price, ".4f"),
+                        "stop_price": format(stop_price, ".4f"),
+                        "levels_locked_at": observed_at,
+                        "levels_source": "user_configured_paper_risk",
+                    })
+                    try:
+                        store.transition_recommendation(
+                            owner_id, recommendation_id=recommendation_id,
+                            expected_status="PENDING", new_status="PENDING",
+                            payload=locked_details,
+                        )
+                    except Exception:
+                        watchlist_skipped.append({
+                            "recommendation_id": recommendation_id,
+                            "option_symbol": symbol,
+                            "reason": "trade_levels_save_conflict",
+                        })
+                        continue
                 if (
-                    target_points <= 0
-                    or not math.isfinite(target_price) or target_price <= entry_price
+                    not math.isfinite(target_price) or target_price <= entry_price
                     or not math.isfinite(stop_price) or stop_price <= 0 or stop_price >= entry_price
                 ):
                     watchlist_skipped.append({
                         "recommendation_id": recommendation_id,
                         "option_symbol": symbol,
-                        "reason": "calculated_target_or_stop_invalid",
+                        "reason": "saved_target_or_stop_invalid",
                     })
                     continue
                 current_values[-1]["target_price"] = target_price
