@@ -588,7 +588,7 @@ class INDstocksReadOnlyClient:
         self,
         underlying: str,
         *,
-        strike_count: int = 1000,
+        strike_count: int = 100,
     ) -> dict:
         """Discover all upcoming contracts once and quote the discovered strike ladder.
 
@@ -601,8 +601,8 @@ class INDstocksReadOnlyClient:
         """
         if isinstance(strike_count, bool) or not isinstance(strike_count, int):
             raise ValueError("strike_count must be an integer.")
-        if not 1 <= strike_count <= 1000:
-            raise ValueError("strike_count must be between 1 and 1000.")
+        if not 1 <= strike_count <= 100:
+            raise ValueError("strike_count must be between 1 and 100.")
         symbol = self._validate_underlying(underlying)
         index = self.get_index_security_id(symbol)
         expiries = self.list_expiries(symbol)
