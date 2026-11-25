@@ -48,47 +48,6 @@
         <a href="#overview">Overview</a><a href="#scanner">AI Scanner</a><a href="#analysis">Analysis</a><a href="#possibility">Possibility</a><a href="#backtest">Backtest</a><a href="#paper">Paper Trading</a><a href="#settings">Risk Settings</a>
       </nav>
 
-      <section class="capital-card" id="settings">
-        <div class="capital-intro">
-          <div class="eyebrow">CAPITAL & RISK FILTER</div>
-          <h2>Set your trading budget</h2>
-          <p>Enter your own capital and reserve amounts. JARVIS recalculates the usable budget from those values; no preset rupee amount is assumed.</p>
-        </div>
-        <div class="capital-controls">
-          <label>Starting capital (₹)
-            <input id="tradingCapital" type="number" min="1" step="100" placeholder="Enter your capital amount" inputmode="numeric" required>
-          </label>
-          <label>Reserve amount (₹)
-            <input id="tradingReserve" type="number" min="0" step="100" placeholder="Enter amount to keep aside" inputmode="numeric" required>
-          </label>
-        </div>
-        <div class="capital-results">
-          <div><small>Reserve amount</small><strong id="reserveAmount">Not set</strong></div>
-          <div><small>Maximum deployable</small><strong id="deployableAmount">Not set</strong></div>
-        </div>
-        <div class="capital-controls">
-          <label>Maximum loss per trade (₹)
-            <input id="paperMaxTradeLoss" type="number" min="0.01" step="0.01" placeholder="Enter your limit" inputmode="decimal" required>
-          </label>
-          <label>Maximum daily loss (₹)
-            <input id="paperDailyLossLimit" type="number" min="0.01" step="0.01" placeholder="Enter your limit" inputmode="decimal" required>
-          </label>
-        </div>
-        <div class="capital-controls">
-          <button id="savePaperSettings" type="button">Save capital & risk settings</button>
-          <small id="paperSettingsStatus" role="status">Enter your amounts and save. Settings are private to your JARVIS account.</small>
-        </div>
-        <div class="capital-controls">
-          <label>Estimated round-trip charges & taxes per lot (₹)
-            <input id="estimatedCharges" type="number" min="0" step="0.01" placeholder="Required estimate" inputmode="decimal">
-          </label>
-          <label>Estimated slippage (bps each side)
-            <input id="estimatedSlippageBps" type="number" min="0" max="9999" step="0.1" placeholder="Required estimate" inputmode="decimal">
-          </label>
-        </div>
-        <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
-      </section>
-
       <section class="trading-stat-grid" id="overview">
         <article class="trading-stat"><small>MARKETS IN SCOPE</small><strong>03</strong><span>NIFTY · BANK NIFTY · SENSEX</span></article>
         <article class="trading-stat"><small>OPTIONS SIDES</small><strong>CE + PE</strong><span>All listed strikes and expiries</span></article>
@@ -149,11 +108,6 @@
             <p class="section-footnote">Only current recommendations with independently validated probability are shown. Historical research alone is not a live signal.</p>
           </div>
           <span class="neutral-chip">Paper only · Live orders disabled</span>
-        </div>
-        <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
-          <label>Minimum win probability (%)<input id="aiWinThreshold" type="number" min="0" max="100" step="1" value="70" inputmode="numeric"></label>
-          <label>Profit / loss ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1" selected>1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select></label>
-          <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
         </div>
         <div class="ai-probability-table-wrap" role="region" aria-label="AI probability recommendations. Swipe horizontally to view all fields." tabindex="0">
           <table class="ai-probability-table">
@@ -321,6 +275,53 @@
         <div class="eyebrow">TRADE TRACKER</div>
         <h2>Trading journal</h2>
         <p>Record your trades and track the outcome. Recommendations remain in this journal whether applied, cancelled or not taken.</p>
+
+      <section class="capital-card" id="settings">
+        <div class="capital-intro">
+          <div class="eyebrow">CAPITAL & RISK FILTER</div>
+          <h2>Set your trading budget</h2>
+          <p>Enter your own capital and reserve amounts. JARVIS recalculates the usable budget from those values; no preset rupee amount is assumed.</p>
+        </div>
+        <div class="capital-controls">
+          <label>Starting capital (₹)
+            <input id="tradingCapital" type="number" min="1" step="100" placeholder="Enter your capital amount" inputmode="numeric" required>
+          </label>
+          <label>Reserve amount (₹)
+            <input id="tradingReserve" type="number" min="0" step="100" placeholder="Enter amount to keep aside" inputmode="numeric" required>
+          </label>
+        </div>
+        <div class="capital-results">
+          <div><small>Reserve amount</small><strong id="reserveAmount">Not set</strong></div>
+          <div><small>Maximum deployable</small><strong id="deployableAmount">Not set</strong></div>
+        </div>
+        <div class="capital-controls">
+          <label>Maximum loss per trade (₹)
+            <input id="paperMaxTradeLoss" type="number" min="0.01" step="0.01" placeholder="Enter your limit" inputmode="decimal" required>
+          </label>
+          <label>Maximum daily loss (₹)
+            <input id="paperDailyLossLimit" type="number" min="0.01" step="0.01" placeholder="Enter your limit" inputmode="decimal" required>
+          </label>
+        </div>
+        <div class="capital-controls">
+          <button id="savePaperSettings" type="button">Save capital & risk settings</button>
+          <small id="paperSettingsStatus" role="status">Enter your amounts and save. Settings are private to your JARVIS account.</small>
+        </div>
+        <div class="capital-controls">
+          <label>Estimated round-trip charges & taxes per lot (₹)
+            <input id="estimatedCharges" type="number" min="0" step="0.01" placeholder="Required estimate" inputmode="decimal">
+          </label>
+          <label>Estimated slippage (bps each side)
+            <input id="estimatedSlippageBps" type="number" min="0" max="9999" step="0.1" placeholder="Required estimate" inputmode="decimal">
+          </label>
+        </div>
+        <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
+      </section>
+
+        <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
+          <label>Minimum win probability (%)<input id="aiWinThreshold" type="number" min="0" max="100" step="1" value="70" inputmode="numeric"></label>
+          <label>Profit / loss ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1" selected>1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select></label>
+          <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
+        </div>
         <div class="table-wrap">
           <table class="trade-tracker-table">
             <thead><tr><th>S.No</th><th>Option</th><th>Target</th><th>Stoploss</th><th>Profit</th><th>Win or Loss</th><th>Action</th></tr></thead>
@@ -381,6 +382,6 @@
   </div>
   <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261124-possibility1" defer></script>
   <script src="{{ url_for('static', filename='js/trading-risk-reward.js') }}?v=20261124-possibility1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-probabilitysettings1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-tracker-settings1" defer></script>
 </body>
 </html>
