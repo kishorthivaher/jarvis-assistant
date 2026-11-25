@@ -1808,11 +1808,13 @@
           String(details.outcome_status || '').toUpperCase()
         );
         const watchlistExitPrice = safeFiniteNumber(details.exit_price);
+        const savedCurrentValue = safeFiniteNumber(details.last_current_value);
         const currentPrice = isClosed && Number.isFinite(savedExitPrice)
           ? savedExitPrice
           : watchlistOutcome && Number.isFinite(watchlistExitPrice)
             ? watchlistExitPrice
-            : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price : NaN;
+            : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price
+            : Number.isFinite(savedCurrentValue) && savedCurrentValue > 0 ? savedCurrentValue : NaN;
         const currentValueCell = trackerCell(tr, Number.isFinite(currentPrice)
           ? '₹' + displayValue(currentPrice) : '—');
         if (cachedQuote && Number.isFinite(cachedQuote.observedAt)) {
@@ -1823,10 +1825,12 @@
         }
         const watchlistPnlPerUnit = watchlistOutcome && Number.isFinite(watchlistExitPrice) &&
           Number.isFinite(observedEntry) ? watchlistExitPrice - observedEntry : NaN;
+        const livePnlPerUnit = Number.isFinite(currentPrice) && Number.isFinite(observedEntry)
+          ? currentPrice - observedEntry : NaN;
         trackerCell(tr, isClosed && paperPosition && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl)
-          : Number.isFinite(watchlistPnlPerUnit)
-            ? (watchlistPnlPerUnit > 0 ? '+' : '') + '₹' + displayValue(watchlistPnlPerUnit) + ' / unit'
+          : Number.isFinite(livePnlPerUnit)
+            ? (livePnlPerUnit > 0 ? '+' : '') + '₹' + displayValue(livePnlPerUnit) + ' / unit'
             : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
         trackerCell(tr, validatedProbability
           ? (Number(details.probability) * 100).toFixed(1) + '%'
