@@ -778,9 +778,24 @@
       document.getElementById('livePremiumTrend').textContent =
         latest.supertrend_direction === 1 ? 'Bullish' :
         latest.supertrend_direction === -1 ? 'Bearish' : 'Not ready';
+      const consensus = payload.indicators.consensus || null;
+      const consensusNode = document.getElementById('livePremiumConsensus');
+      if (consensusNode) {
+        if (consensus && consensus.candidate) {
+          const count = consensus.direction === 'BULLISH'
+            ? consensus.bullish_votes : consensus.bearish_votes;
+          consensusNode.textContent = consensus.direction + ' · ' + count + '/5 indicators agree';
+        } else if (consensus) {
+          consensusNode.textContent = 'No candidate · Bullish ' +
+            consensus.bullish_votes + '/5 · Bearish ' + consensus.bearish_votes + '/5';
+        } else {
+          consensusNode.textContent = 'Insufficient indicator data';
+        }
+      }
       status.textContent = payload.candle_count + ' verified premium candles loaded (' +
-        payload.interval + '). Latest provider candle is not guaranteed real-time. ' +
-        'Probability: ' + (payload.probability_status || 'not validated') + '.';
+        payload.interval + '). Consensus requires 4/5 indicators. This is not a calibrated probability or trade recommendation. ' +
+        'Latest provider candle is not guaranteed real-time. Probability: ' +
+        (payload.probability_status || 'not validated') + '.';
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'Current option-premium analysis failed.';
     } finally {
