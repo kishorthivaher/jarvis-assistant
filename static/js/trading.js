@@ -1710,6 +1710,7 @@
   if (estimatedSlippageBps) estimatedSlippageBps.addEventListener('input', renderScannerRows);
 
   const tradeTrackerRows = document.getElementById('tradeTrackerRows');
+  const tradeTrackerHistoryRows = document.getElementById('tradeTrackerHistoryRows');
   const tradeTrackerStatus = document.getElementById('tradeTrackerStatus');
 
   function trackerCell(row, value) {
@@ -1723,7 +1724,7 @@
   const latestPaperQuoteByTradeId = new Map();
   const latestPaperQuoteByRecommendationId = new Map();
   async function loadTradeTracker() {
-    if (!tradeTrackerRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
+    if (!tradeTrackerRows || !tradeTrackerHistoryRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
     tradeTrackerRefreshInFlight = true;
     if (!tradeTrackerRows.children.length) tradeTrackerStatus.textContent = 'Loading saved recommendation history…';
     try {
@@ -1750,18 +1751,14 @@
         // Keep recommendation history visible even if the paper snapshot is unavailable.
       }
       tradeTrackerRows.replaceChildren();
+      tradeTrackerHistoryRows.replaceChildren();
       const records = Array.isArray(payload.recommendations) ? payload.recommendations : [];
+      let activeRowNumber = 0;
+      let historyRowNumber = 0;
       for (let index = 0; index < 10; index += 1) {
         const item = records[index];
         const tr = document.createElement('tr');
-        trackerCell(tr, index + 1);
-        if (!item) {
-          for (let col = 0; col < 8; col += 1) trackerCell(tr, '—');
-          const action = trackerCell(tr, 'No recommendation');
-          action.colSpan = 1;
-          tradeTrackerRows.appendChild(tr);
-          continue;
-        }
+        if (!item) continue;
         const details = item.recommendation || {};
         trackerCell(tr, item.option_symbol);
         const observedEntry = safeFiniteNumber(details.entry_price ?? details.observed_premium);
@@ -1775,7 +1772,7 @@
             catch (_error) { return {}; }
           })();
           const configuredRatio = Number(settings.riskRewardRatio || '2');
-          const configuredRiskAmount = Number(settings.riskAmount || (aiRiskAmount && aiRiskAmount.value) || 2000);
+          const configuredRiskAmount = Number(settings.riskAmount || (aiRiskAmount && aiRiskAmount.value) || '');
           const pointValue = ({ NIFTY: 70, BANKNIFTY: 50, SENSEX: 20 })[String(item.underlying || '').toUpperCase()];
           const targetPoints = Number.isFinite(configuredRiskAmount) && configuredRiskAmount > 0 && pointValue
             ? Math.floor(configuredRiskAmount / pointValue) : NaN;
@@ -1844,7 +1841,11 @@
             ? String(details.direction || '—') + ' · ' +
               displayValue(details.indicator_votes, 0) + '/5'
             : 'Pending');
+        const isHistoryRow = item.status === 'CANCELLED' || item.status === 'NOT_TAKEN' || Boolean(isClosed);
         const actions = document.createElement('td');
+        if (isHistoryRow) {
+          actions.textContent = 'Saved in history';
+        }
         const apply = document.createElement('button');
         apply.type = 'button';
         apply.textContent = 'Apply';
@@ -1881,8 +1882,8 @@
             apply.disabled = false;
           }
         });
-        actions.appendChild(apply);
-        if (item.status === 'PENDING') {
+        if (!isHistoryRow) actions.appendChild(apply);
+        if (!isHistoryRow && item.status === 'PENDING') {
           const cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.textContent = 'Cancel';
@@ -1907,19 +1908,40 @@
           actions.appendChild(cancel);
         }
         tr.appendChild(actions);
-        tradeTrackerRows.appendChild(tr);
+        if (isHistoryRow) {
+          historyRowNumber += 1;
+          tr.cells[0].textContent = historyRowNumber;
+          tradeTrackerHistoryRows.appendChild(tr);
+        } else {
+          activeRowNumber += 1;
+          tr.cells[0].textContent = activeRowNumber;
+          tradeTrackerRows.appendChild(tr);
+        }
+      }
+      if (!activeRowNumber) {
+        const empty = document.createElement('tr');
+        const cell = trackerCell(empty, 'No open recommendations.');
+        cell.colSpan = 10;
+        tradeTrackerRows.appendChild(empty);
+      }
+      if (!historyRowNumber) {
+        const empty = document.createElement('tr');
+        const cell = trackerCell(empty, 'No completed or cancelled recommendations yet.');
+        cell.colSpan = 10;
+        tradeTrackerHistoryRows.appendChild(empty);
       }
       const refreshedAt = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
-      tradeTrackerStatus.textContent = (records.length
-        ? 'Showing the latest ' + records.length + ' saved recommendations. Cancelled and not-taken records remain in history.'
-        : 'No recommendations saved yet. Recommendations will appear here when connected to the JARVIS signal workflow.') +
-        ' · Last updated ' + refreshedAt + ' IST · Auto-refresh every 3 seconds.';
+      tradeTrackerStatus.textContent = 'Current: ' + activeRowNumber +
+        ' · History: ' + historyRowNumber + ' (latest 15-day records) · Last updated ' +
+        refreshedAt + ' IST · Auto-refresh every 3 seconds.';
     } catch (error) {
       tradeTrackerRows.replaceChildren();
+      tradeTrackerHistoryRows.replaceChildren();
       const row = document.createElement('tr');
       const cell = trackerCell(row, 'Recommendation history unavailable. Retry the page later.');
       cell.colSpan = 10;
       tradeTrackerRows.appendChild(row);
+      tradeTrackerHistoryRows.appendChild(row.cloneNode(true));
       tradeTrackerStatus.textContent = error instanceof Error ? error.message : 'Trade Tracker is unavailable.';
     } finally {
       tradeTrackerRefreshInFlight = false;

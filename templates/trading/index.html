@@ -275,7 +275,7 @@
       <section class="trading-section trade-tracker-section" id="tradeTracker">
         <div class="eyebrow">TRADE TRACKER</div>
         <h2>Trading journal</h2>
-        <p>Record your trades and track the outcome. Recommendations remain in this journal whether applied, cancelled or not taken.</p>
+        <p>Open recommendations stay in the current table. Target / Stoploss hit, cancelled and completed recommendations move to the history table below.</p>
 
       <section class="capital-card" id="settings">
         <div class="capital-intro">
@@ -320,15 +320,25 @@
 
         <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
           <label>Minimum win probability (%)<input id="aiWinThreshold" type="number" min="0" max="100" step="1" value="70" inputmode="numeric"></label>
-          <label>Risk Amount (₹)<input id="aiRiskAmount" type="number" min="1" step="1" value="2000" inputmode="numeric"></label>
+          <label>Risk Amount (₹)<input id="aiRiskAmount" type="number" min="1" step="1" placeholder="Enter your risk amount" inputmode="numeric"></label>
           <label>Loss ratio : Profit ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1">1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2" selected>1 : 2</option><option value="3">1 : 3</option></select></label>
           <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
         </div>
+        <h3>Current recommendations</h3>
         <div class="table-wrap">
           <table class="trade-tracker-table">
             <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
             <tbody id="tradeTrackerRows">
-              <tr><td colspan="9">Loading saved recommendations…</td></tr>
+              <tr><td colspan="10">Loading current recommendations…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>History · Last 15 days</h3>
+        <div class="table-wrap">
+          <table class="trade-tracker-table">
+            <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
+            <tbody id="tradeTrackerHistoryRows">
+              <tr><td colspan="10">Loading recommendation history…</td></tr>
             </tbody>
           </table>
         </div>
