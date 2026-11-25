@@ -1897,9 +1897,11 @@
         tr.appendChild(actions);
         tradeTrackerRows.appendChild(tr);
       }
-      tradeTrackerStatus.textContent = records.length
+      const refreshedAt = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
+      tradeTrackerStatus.textContent = (records.length
         ? 'Showing the latest ' + records.length + ' saved recommendations. Cancelled and not-taken records remain in history.'
-        : 'No recommendations saved yet. Recommendations will appear here when connected to the JARVIS signal workflow.';
+        : 'No recommendations saved yet. Recommendations will appear here when connected to the JARVIS signal workflow.') +
+        ' · Last updated ' + refreshedAt + ' IST · Auto-refresh every 3 seconds.';
     } catch (error) {
       tradeTrackerRows.replaceChildren();
       const row = document.createElement('tr');
@@ -2155,9 +2157,13 @@
   // Refresh only Trade Tracker data every three seconds; never reload the page.
   // Quote checks remain on their safer broker polling interval to avoid rate limits.
   // Pause while this browser tab is hidden and avoid overlapping requests.
-  window.setInterval(() => {
-    if (!document.hidden) loadTradeTracker();
-  }, 3000);
+  const scheduleTradeTrackerRefresh = () => {
+    window.setTimeout(async () => {
+      if (!document.hidden) await loadTradeTracker();
+      scheduleTradeTrackerRefresh();
+    }, 3000);
+  };
+  scheduleTradeTrackerRefresh();
   loadAIProbabilityRecommendations();
 
   // Load owner settings before requesting a paper-ledger snapshot. A first-time
