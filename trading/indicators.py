@@ -277,6 +277,71 @@ def calculate_indicators(candles: Iterable[Mapping[str, Any]]) -> dict:
         "atr_14": latest["atr_14"] is not None,
         "vwap": latest["vwap"] is not None,
     }
+    # A directional candidate requires at least four of five independent
+    # indicator votes. ADX is a trend-strength filter; +DI/-DI supplies its
+    # direction. Missing or neutral readings never count as a vote.
+    rsi_value = latest["rsi_14"]
+    ema9_value, ema20_value = latest["ema_9"], latest["ema_20"]
+    macd_value = latest["macd_histogram"]
+    adx_value = latest["adx_14"]
+    plus_di_value, minus_di_value = latest["plus_di_14"], latest["minus_di_14"]
+    supertrend_value = latest["supertrend_direction"]
+
+    votes = {
+        "rsi": (
+            "BULLISH" if rsi_value is not None and rsi_value > 50
+            else "BEARISH" if rsi_value is not None and rsi_value < 50
+            else None
+        ),
+        "ema_9_20": (
+            "BULLISH" if ema9_value is not None and ema20_value is not None and ema9_value > ema20_value
+            else "BEARISH" if ema9_value is not None and ema20_value is not None and ema9_value < ema20_value
+            else None
+        ),
+        "macd": (
+            "BULLISH" if macd_value is not None and macd_value > 0
+            else "BEARISH" if macd_value is not None and macd_value < 0
+            else None
+        ),
+        "adx_direction": (
+            "BULLISH" if adx_value is not None and adx_value >= 20
+                and plus_di_value is not None and minus_di_value is not None
+                and plus_di_value > minus_di_value
+            else "BEARISH" if adx_value is not None and adx_value >= 20
+                and plus_di_value is not None and minus_di_value is not None
+                and minus_di_value > plus_di_value
+            else None
+        ),
+        "supertrend": (
+            "BULLISH" if supertrend_value == 1
+            else "BEARISH" if supertrend_value == -1
+            else None
+        ),
+    }
+    bullish_votes = sum(value == "BULLISH" for value in votes.values())
+    bearish_votes = sum(value == "BEARISH" for value in votes.values())
+    consensus_direction = (
+        "BULLISH" if bullish_votes >= 4
+        else "BEARISH" if bearish_votes >= 4
+        else None
+    )
+    consensus = {
+        "rule": "at_least_4_of_5",
+        "required_votes": 4,
+        "available_votes": sum(value is not None for value in votes.values()),
+        "bullish_votes": bullish_votes,
+        "bearish_votes": bearish_votes,
+        "direction": consensus_direction,
+        "candidate": consensus_direction is not None,
+        "votes": votes,
+        "probability": None,
+        "probability_status": "not_validated",
+        "note": (
+            "Technical indicator consensus only; not a calibrated win probability "
+            "or an automatic trade recommendation."
+        ),
+    }
+
     return {
         "candle_count": count,
         "latest_close": closes[-1],
@@ -284,10 +349,12 @@ def calculate_indicators(candles: Iterable[Mapping[str, Any]]) -> dict:
         "ready": ready,
         "series": cleaned,
         "latest": latest,
+        "consensus": consensus,
         "status": "ready" if all(ready.values()) else "insufficient_history",
         "notes": [
             "VWAP resets when a candle's optional session field changes; without session labels it is cumulative over the supplied candles.",
             "Warm-up values are null until enough candles exist.",
             "Indicators are descriptive calculations, not a prediction or probability of profit.",
+            "Consensus requires at least four of RSI, EMA 9/20, MACD histogram, ADX with +DI/-DI direction, and Supertrend.",
         ],
     }
