@@ -1720,6 +1720,7 @@
   }
 
   let tradeTrackerRefreshInFlight = false;
+  const latestPaperQuoteByTradeId = new Map();
   async function loadTradeTracker() {
     if (!tradeTrackerRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
     tradeTrackerRefreshInFlight = true;
@@ -1754,7 +1755,7 @@
         const tr = document.createElement('tr');
         trackerCell(tr, index + 1);
         if (!item) {
-          for (let col = 0; col < 7; col += 1) trackerCell(tr, '—');
+          for (let col = 0; col < 8; col += 1) trackerCell(tr, '—');
           const action = trackerCell(tr, 'No recommendation');
           action.colSpan = 1;
           tradeTrackerRows.appendChild(tr);
@@ -1796,6 +1797,22 @@
         const isClosed = paperPosition && String(paperPosition.status).toUpperCase() === 'CLOSED';
         const exitReason = paperTradeRecord && paperTradeRecord.trade
           ? paperTradeRecord.trade.exit_reason : null;
+        const cachedQuote = details.paper_trade_id
+          ? latestPaperQuoteByTradeId.get(String(details.paper_trade_id)) : null;
+        const savedExitPrice = paperTradeRecord && paperTradeRecord.trade &&
+          paperTradeRecord.trade.close_args
+          ? safeFiniteNumber(paperTradeRecord.trade.close_args.exit_price) : NaN;
+        const currentPrice = isClosed && Number.isFinite(savedExitPrice)
+          ? savedExitPrice
+          : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price : NaN;
+        const currentValueCell = trackerCell(tr, Number.isFinite(currentPrice)
+          ? '₹' + displayValue(currentPrice) : '—');
+        if (cachedQuote && Number.isFinite(cachedQuote.observedAt)) {
+          currentValueCell.title = 'Last verified broker quote · ' +
+            new Date(cachedQuote.observedAt * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
+        } else if (isClosed && Number.isFinite(savedExitPrice)) {
+          currentValueCell.title = 'Final saved exit value';
+        }
         trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl)
           : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
@@ -1885,7 +1902,7 @@
       tradeTrackerRows.replaceChildren();
       const row = document.createElement('tr');
       const cell = trackerCell(row, 'Recommendation history unavailable. Retry the page later.');
-      cell.colSpan = 8;
+      cell.colSpan = 10;
       tradeTrackerRows.appendChild(row);
       tradeTrackerStatus.textContent = error instanceof Error ? error.message : 'Trade Tracker is unavailable.';
     } finally {
@@ -2102,12 +2119,23 @@
         if (payload.error && paperTradeStatus) paperTradeStatus.textContent = payload.error;
         return;
       }
+      const currentValues = Array.isArray(payload.current_values) ? payload.current_values : [];
+      for (const quote of currentValues) {
+        const tradeId = quote && String(quote.trade_id || '');
+        const price = safeFiniteNumber(quote && quote.current_value);
+        const observedAt = safeFiniteNumber(quote && quote.observed_at);
+        if (tradeId && Number.isFinite(price) && price > 0 && Number.isFinite(observedAt) && observedAt > 0) {
+          latestPaperQuoteByTradeId.set(tradeId, { price, observedAt });
+        }
+      }
       if (payload.closed_count > 0) {
         if (paperTradeStatus) {
           paperTradeStatus.textContent = payload.closed_count +
             ' paper position(s) auto-closed at verified option-chain Target / Stop-loss. History updated.';
         }
         await Promise.all([refreshPaperLedger(), loadTradeTracker(), loadAIProbabilityRecommendations()]);
+      } else if (currentValues.length > 0) {
+        await loadTradeTracker();
       }
     } catch (_error) {
       // A temporary quote failure must never close a paper position.
@@ -2117,11 +2145,12 @@
   }
 
   loadTradeTracker();
-  // Refresh only Trade Tracker data every five seconds; never reload the page.
+  // Refresh only Trade Tracker data every three seconds; never reload the page.
+  // Quote checks remain on their safer broker polling interval to avoid rate limits.
   // Pause while this browser tab is hidden and avoid overlapping requests.
   window.setInterval(() => {
     if (!document.hidden) loadTradeTracker();
-  }, 5000);
+  }, 3000);
   loadAIProbabilityRecommendations();
 
   // Load owner settings before requesting a paper-ledger snapshot. A first-time
