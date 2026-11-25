@@ -4900,6 +4900,77 @@ def trading_paper_recommendations():
 
 
 
+@app.route("/api/trading/paper/watchlist", methods=["POST"])
+@login_required
+def trading_paper_watchlist_candidate():
+    """Save a four-of-five indicator consensus as a non-actionable watchlist candidate."""
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    data = request_json_object()
+    try:
+        underlying = str(data.get("underlying") or "").strip().upper()
+        option_symbol = str(data.get("option_symbol") or "").strip().upper()
+        side = str(data.get("side") or "").strip().upper()
+        direction = str(data.get("direction") or "").strip().upper()
+        votes = data.get("votes")
+        price = data.get("latest_close")
+        if underlying not in {"NIFTY", "BANKNIFTY", "SENSEX"}:
+            raise ValueError("Underlying must be NIFTY, BANKNIFTY or SENSEX.")
+        if not option_symbol or len(option_symbol) > 120:
+            raise ValueError("A verified option symbol is required.")
+        if side not in {"CE", "PE"} or direction not in {"BULLISH", "BEARISH"}:
+            raise ValueError("A verified CE/PE side and indicator direction are required.")
+        if isinstance(votes, bool) or not isinstance(votes, int) or votes not in {4, 5}:
+            raise ValueError("A watchlist candidate requires at least four agreeing indicators.")
+        price_number = float(price)
+        if not math.isfinite(price_number) or price_number <= 0:
+            raise ValueError("A valid observed option premium is required.")
+        indicators = data.get("indicators")
+        if not isinstance(indicators, dict):
+            raise ValueError("Indicator readings are required.")
+        required_indicators = {"rsi", "ema", "macd", "adx", "supertrend"}
+        if not required_indicators.issubset(indicators):
+            raise ValueError("All five indicator readings are required.")
+        store, owner_id = _paper_store_for_owner()
+        existing = store.list_recommendations(owner_id, limit=100, offset=0)
+        for item in existing:
+            details = item.get("recommendation") or {}
+            if (item.get("status") == "PENDING"
+                    and details.get("record_type") == "WATCHLIST"
+                    and item.get("option_symbol") == option_symbol
+                    and details.get("direction") == direction):
+                return jsonify({"success": True, "duplicate": True,
+                                "recommendation": item}), 200
+        recommendation = {
+            "record_type": "WATCHLIST",
+            "direction": direction,
+            "indicator_votes": votes,
+            "indicator_total": 5,
+            "indicators": indicators,
+            "observed_premium": format(price_number, ".4f"),
+            "security_id": str(data.get("security_id") or "")[:32],
+            "expiry": str(data.get("expiry") or "")[:32],
+            "probability": None,
+            "probability_status": "unavailable_not_live_validated",
+            "source": "four_of_five_indicator_consensus",
+            "note": "Watchlist candidate only. Entry, target, stop-loss and probability are not validated; Apply is locked."
+        }
+        recommendation_id = "rec_" + secrets.token_urlsafe(18)
+        saved = store.create_recommendation(
+            owner_id, recommendation_id=recommendation_id,
+            underlying=underlying, option_symbol=option_symbol,
+            payload=recommendation,
+        )
+        log_audit("paper_watchlist_candidate_create", target=recommendation_id, status="success")
+        return jsonify({"success": True, "duplicate": False,
+                        "recommendation": saved}), 201
+    except (ValueError, TypeError, OverflowError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        print("Trade watchlist candidate save error:", type(exc).__name__)
+        return jsonify({"success": False, "error": "Watchlist candidate could not be saved."}), 503
+
+
 @app.route("/api/trading/paper/recommendations/<recommendation_id>/apply", methods=["POST"])
 @login_required
 def trading_paper_recommendation_apply(recommendation_id):
