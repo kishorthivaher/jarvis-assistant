@@ -707,6 +707,7 @@
     } catch (error) {
       refreshBrokerStatus();
       scannerData = null;
+      renderRecommendationDiagnostics();
       scannerRows.replaceChildren();
       const tr = document.createElement('tr');
       const td = document.createElement('td');
