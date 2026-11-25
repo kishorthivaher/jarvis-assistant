@@ -209,7 +209,7 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
   assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261124-possibility1"));
-  assert.ok(html.includes("filename='js/trading.js') }}?v=20261125-marketautodata1"));
+  assert.ok(html.includes("filename='js/trading.js') }}?v=20261125-recommendation-diagnostics1"));
   assert.ok(js.includes('ranking.rankAffordableContracts(quotedRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
   assert.ok(js.includes(': quotedRows.slice(0, 5)'));
@@ -302,7 +302,7 @@ test('options scanner summary reports quote coverage for the active filters', ()
 test('broker token countdown follows server expiry and clears stale owner alerts on status failure', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
-  assert.ok(html.includes('20261125-marketautodata1'));
+  assert.ok(html.includes('20261125-recommendation-diagnostics1'));
   assert.ok(js.includes('function renderBrokerTokenCountdown()'));
   assert.ok(js.includes('brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000)'));
   assert.ok(js.includes('window.setInterval(renderBrokerTokenCountdown, 1000)'));
