@@ -588,20 +588,21 @@ class INDstocksReadOnlyClient:
         self,
         underlying: str,
         *,
-        strike_count: int = 100,
+        strike_count: int = 1000,
     ) -> dict:
-        """Discover all upcoming contracts once, then attach each expiry's live chain.
+        """Discover all upcoming contracts once and quote the discovered strike ladder.
 
-        The contracts search endpoint supports an omitted expiry and returns the
-        complete upcoming OPTIDX universe with an expiry field on every row. Fetching
-        that universe once avoids repeating paginated contract searches for every
-        expiry. Each expiry still receives its own authoritative live option-chain
-        request; missing quotes remain explicitly unavailable.
+        Contract discovery is paginated once for every upcoming expiry. For each
+        expiry, size the option-chain request from the number of unique discovered
+        strikes. The provider's strike_count is per side of ATM, so requesting at
+        least N covers even an uneven strike distribution. The response can contain
+        up to 2N+1 strikes. Requests are capped at the app safety limit; any expiry
+        whose discovered ladder exceeds the response capacity is explicitly marked truncated.
         """
         if isinstance(strike_count, bool) or not isinstance(strike_count, int):
             raise ValueError("strike_count must be an integer.")
-        if not 1 <= strike_count <= 100:
-            raise ValueError("strike_count must be between 1 and 100.")
+        if not 1 <= strike_count <= 1000:
+            raise ValueError("strike_count must be between 1 and 1000.")
         symbol = self._validate_underlying(underlying)
         index = self.get_index_security_id(symbol)
         expiries = self.list_expiries(symbol)
@@ -620,8 +621,25 @@ class INDstocksReadOnlyClient:
                 contracts_by_expiry[contract_expiry].append(contract)
 
         results = []
+        truncated_expiry_count = 0
         for expiry in expiries:
             contracts = contracts_by_expiry[expiry]
+            unique_strikes = set()
+            for contract in contracts:
+                try:
+                    strike_value = float(contract.get("strike_price"))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if math.isfinite(strike_value) and strike_value > 0:
+                    unique_strikes.add(strike_value)
+
+            # strike_count means strikes on EACH side of ATM. Requesting at
+            # least the number of discovered strikes covers an uneven ladder too.
+            requested_strike_count = min(max(1, len(unique_strikes)), strike_count)
+            strike_request_truncated = len(unique_strikes) > (2 * requested_strike_count + 1)
+            if strike_request_truncated:
+                truncated_expiry_count += 1
+
             quotes_by_key = {}
             chain_error = None
             try:
@@ -629,7 +647,7 @@ class INDstocksReadOnlyClient:
                     exchange=index["exchange"],
                     underlying_scrip=index["security_id"],
                     expiry=expiry,
-                    strike_count=strike_count,
+                    strike_count=requested_strike_count,
                 )
                 for strike, legs in chain.get("strikes", {}).items():
                     if not isinstance(legs, dict):
@@ -673,6 +691,9 @@ class INDstocksReadOnlyClient:
             expiry_quoted_count = sum(1 for row in rows if row["quote"] is not None)
             results.append({
                 "expiry": expiry,
+                "discovered_strike_count": len(unique_strikes),
+                "requested_strike_count": requested_strike_count,
+                "strike_request_truncated": strike_request_truncated,
                 "contract_count": expiry_contract_count,
                 "quoted_count": expiry_quoted_count,
                 "quote_coverage_pct": round(
@@ -696,6 +717,8 @@ class INDstocksReadOnlyClient:
             ) if total_contract_count else 0.0,
             "quote_coverage_basis": "discovered_contracts",
             "contract_discovery_scope": "all_upcoming_expiries_single_search",
+            "quote_strike_limit_per_expiry": strike_count,
+            "strike_request_truncated_expiry_count": truncated_expiry_count,
             "expiries": results,
             "mode": "read_only",
         }
@@ -751,8 +774,8 @@ class INDstocksReadOnlyClient:
         scrip = str(underlying_scrip).strip()
         if not re.fullmatch(r"\d+", scrip):
             raise ValueError("underlying_scrip must be a numeric index security ID.")
-        if not 1 <= int(strike_count) <= 100:
-            raise ValueError("strike_count must be between 1 and 100.")
+        if isinstance(strike_count, bool) or not isinstance(strike_count, int) or not 1 <= strike_count <= 1000:
+            raise ValueError("strike_count must be an integer between 1 and 1000.")
         payload = self._get(
             "/market/option-chain",
             {
