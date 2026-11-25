@@ -150,11 +150,16 @@
           </div>
           <span class="neutral-chip">Paper only · Live orders disabled</span>
         </div>
+        <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
+          <label>Minimum win probability (%)<input id="aiWinThreshold" type="number" min="0" max="100" step="1" value="70" inputmode="numeric"></label>
+          <label>Profit / loss ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1" selected>1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select></label>
+          <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
+        </div>
         <div class="ai-probability-table-wrap" role="region" aria-label="AI probability recommendations. Swipe horizontally to view all fields." tabindex="0">
           <table class="ai-probability-table">
-            <thead><tr><th>OPTION</th><th>ENTRY</th><th>TARGET</th><th>STOPLOSS</th><th>PROBABILITY</th><th>RESULT</th><th>ACTION</th></tr></thead>
+            <thead><tr><th>OPTION</th><th>ENTRY</th><th>TARGET</th><th>REQUIRED AMOUNT</th><th>STOPLOSS</th><th>PROBABILITY</th><th>RESULT</th><th>ACTION</th></tr></thead>
             <tbody id="aiProbabilityRows">
-              <tr><td colspan="7">Insufficient data · No validated current recommendation.</td></tr>
+              <tr><td colspan="8">Insufficient data · No validated current recommendation.</td></tr>
             </tbody>
           </table>
         </div>
