@@ -54,8 +54,9 @@ uses only the existing owner-authenticated INDstocks read-only adapter.
 
 - The current endpoint researches the latest wave in a bounded 30-day default
   window (up to 60 days when explicitly requested).
-- The first version is an API foundation; the Trading page still needs a
-  dedicated Wave Research panel and chart overlay.
+- The Trading page now includes a user-triggered Historical Wave Research
+  panel, four-level candlestick overlay, historical match list and frequency
+  summary. The panel does not auto-poll; the owner explicitly starts each scan.
 - Broader historical coverage requires a provider-supported index-history
   entitlement or an approved archive source. Do not scrape or invent candles.
 - Before using any frequency as a decision input, validate the matching
