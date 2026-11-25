@@ -1809,7 +1809,7 @@
           : item.status === 'NOT_TAKEN' ? 'Not taken'
           : item.status === 'APPLIED' ? 'Applied · open'
           : details.record_type === 'WATCHLIST'
-            ? 'WATCHLIST · ' + String(details.direction || '—') + ' · ' +
+            ? String(details.direction || '—') + ' · ' +
               displayValue(details.indicator_votes, 0) + '/5'
             : 'Pending');
         const actions = document.createElement('td');
