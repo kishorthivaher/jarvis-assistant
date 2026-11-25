@@ -1792,7 +1792,10 @@
         const paperTradeRecord = details.paper_trade_id
           ? paperTradeRecords.find(record => record.trade_id === details.paper_trade_id)
           : null;
-        const isClosed = paperPosition && String(paperPosition.status).toUpperCase() === 'CLOSED';
+        const isClosed = Boolean(
+          (paperPosition && String(paperPosition.status).toUpperCase() === 'CLOSED') ||
+          (paperTradeRecord && String(paperTradeRecord.status).toUpperCase() === 'CLOSED')
+        );
         const exitReason = paperTradeRecord && paperTradeRecord.trade
           ? paperTradeRecord.trade.exit_reason : null;
         const cachedQuote = details.paper_trade_id
@@ -1820,7 +1823,7 @@
         }
         const watchlistPnlPerUnit = watchlistOutcome && Number.isFinite(watchlistExitPrice) &&
           Number.isFinite(observedEntry) ? watchlistExitPrice - observedEntry : NaN;
-        trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
+        trackerCell(tr, isClosed && paperPosition && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl)
           : Number.isFinite(watchlistPnlPerUnit)
             ? (watchlistPnlPerUnit > 0 ? '+' : '') + '₹' + displayValue(watchlistPnlPerUnit) + ' / unit'
@@ -1831,7 +1834,7 @@
         trackerCell(tr, isClosed
           ? exitReason === 'TARGET' ? 'Target Hit'
           : exitReason === 'STOP_LOSS' ? 'Stop-loss Hit'
-          : (Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
+          : (paperPosition && Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
           : String(details.outcome_status || '').toUpperCase() === 'TARGET_HIT' ? 'WIN · TARGET HIT'
           : String(details.outcome_status || '').toUpperCase() === 'STOP_LOSS_HIT' ? 'LOSS · STOPLOSS HIT'
           : item.status === 'CANCELLED' ? 'Cancelled'
