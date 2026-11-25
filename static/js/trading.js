@@ -1900,7 +1900,7 @@
     try {
       const saved = JSON.parse(window.localStorage.getItem(aiProbabilityPreferencesKey) || '{}');
       const threshold = Number(saved.winThreshold);
-      const ratio = String(saved.riskRewardRatio || '2');
+      const ratio = String(saved.riskRewardRatio === '1.1' ? '2' : (saved.riskRewardRatio || '2'));
       if (aiWinThreshold && Number.isFinite(threshold) && threshold >= 0 && threshold <= 100) aiWinThreshold.value = String(threshold);
       if (aiRiskRewardRatio && ['1', '1.1', '1.5', '2', '3'].includes(ratio)) aiRiskRewardRatio.value = ratio;
     } catch (_error) {
