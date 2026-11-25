@@ -35,13 +35,13 @@ class MarketOverviewTests(unittest.TestCase):
         provider = MagicMock()
         provider.list_index_instruments.return_value = [
             {"exchange": "NSE", "index_name": "NIFTY 50", "security_id": "40000001"},
-            {"exchange": "NSE", "index_name": "NIFTY BANK", "security_id": "40000002"},
+            {"exchange": "NSE", "index_name": "BANK NIFTY", "security_id": "40000002"},
             {"exchange": "BSE", "index_name": "SENSEX", "security_id": "40000003"},
         ]
-        provider.get_full_quotes.return_value = {"quotes": {
-            "NSE_40000001": {"live_price": 26000.5, "day_change_percentage": 0.4},
-            "NSE_40000002": {"live_price": 59000.0, "day_change_percentage": -0.2},
-            "BSE_40000003": {"live_price": 85000.0, "day_change_percentage": 0.1},
+        provider.get_index_ltp_quotes.return_value = {"quotes": {
+            "NIFTY": {"live_price": 26000.5},
+            "BANKNIFTY": {"live_price": 59000.0},
+            "SENSEX": {"live_price": 85000.0},
         }}
         jarvis_app._MARKET_INDEX_CACHE.update({"expires_at": 0.0, "indices": None})
         with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
@@ -53,7 +53,11 @@ class MarketOverviewTests(unittest.TestCase):
         self.assertEqual([item["underlying"] for item in payload["indices"]], ["NIFTY", "BANKNIFTY", "SENSEX"])
         self.assertEqual(payload["indices"][0]["live_price"], 26000.5)
         self.assertEqual(payload["mode"], "read_only")
-        provider.get_full_quotes.assert_called_once_with(["NSE_40000001", "NSE_40000002", "BSE_40000003"])
+        provider.get_index_ltp_quotes.assert_called_once_with([
+            {"underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"},
+            {"underlying": "BANKNIFTY", "exchange": "NSE", "security_id": "40000002"},
+            {"underlying": "SENSEX", "exchange": "BSE", "security_id": "40000003"},
+        ])
 
     def test_snapshot_requires_configured_read_only_token(self):
         with patch.object(jarvis_app, "_indstocks_configured", return_value=False):
@@ -62,6 +66,30 @@ class MarketOverviewTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         provider.assert_not_called()
 
+    def test_index_websocket_subscribes_to_nse_and_bse_index_segments(self):
+        import json
+        from trading.brokers.indstocks import INDstocksReadOnlyClient
+        connection = MagicMock()
+        connection.recv.side_effect = [
+            json.dumps({"mode": "ltp", "instrument": "40000001", "data": {"ltp": 26001.25}}),
+            json.dumps({"mode": "ltp", "instrument": "40000002", "data": {"ltp": 59001.5}}),
+            json.dumps({"mode": "ltp", "instrument": "40000003", "data": {"ltp": 85001.75}}),
+        ]
+        client = INDstocksReadOnlyClient(token_provider=lambda: "test-token")
+        with patch("trading.brokers.indstocks.websocket.create_connection", return_value=connection) as connect:
+            result = client.get_index_ltp_quotes([
+                {"underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"},
+                {"underlying": "BANKNIFTY", "exchange": "NSE", "security_id": "40000002"},
+                {"underlying": "SENSEX", "exchange": "BSE", "security_id": "40000003"},
+            ])
+        self.assertEqual(result["quotes"]["NIFTY"]["live_price"], 26001.25)
+        self.assertEqual(result["quotes"]["BANKNIFTY"]["live_price"], 59001.5)
+        self.assertEqual(result["quotes"]["SENSEX"]["live_price"], 85001.75)
+        connect.assert_called_once()
+        self.assertIn("Authorization: test-token", connect.call_args.kwargs["header"])
+        subscription = json.loads(connection.send.call_args.args[0])
+        self.assertEqual(subscription["instruments"], ["NIDX:40000001", "NIDX:40000002", "BIDX:40000003"])
+        connection.close.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()
