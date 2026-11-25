@@ -238,7 +238,7 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
 
 
     def test_scanner_rejects_invalid_strike_count_before_provider_calls(self):
-        for value in (0, 101, -1, True, 1.5, "10"):
+        for value in (0, 1001, -1, True, 1.5, "10"):
             with self.subTest(strike_count=value):
                 with patch.object(self.client, "get_index_security_id") as index_lookup:
                     with patch.object(self.client, "list_expiries") as expiry_lookup:
@@ -288,6 +288,18 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         self.assertEqual(rows[0]["quote"]["top_ask_quantity"], 30)
         self.assertEqual(rows[2]["quote_status"], "not_returned")
 
+    def test_option_chain_accepts_more_than_one_hundred_strikes_up_to_app_cap(self):
+        self.response({"data": {"strikes": {}}})
+        self.client.get_option_chain(
+            exchange="NSE", underlying_scrip="40000001",
+            expiry="2026-12-01", strike_count=101,
+        )
+        self.assertEqual(self.session.get.call_args.kwargs["params"]["strike_count"], 101)
+        with self.assertRaises(ValueError):
+            self.client.get_option_chain(
+                exchange="NSE", underlying_scrip="40000001",
+                expiry="2026-12-01", strike_count=1001,
+            )
 
     def test_historical_candles_normalize_provider_fields_and_query(self):
         self.response({
