@@ -26,7 +26,7 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
             session["jarvis_server_token"] = "watchlist-test-session"
             session["jarvis_session_id"] = "watchlist-outcome-test"
 
-    def _run_monitor(self, current_price):
+    def _run_monitor(self, current_price, risk_amount=2000, ratio=2, saved_levels=None):
         recommendation = {
             "recommendation_id": "rec_testwatchlist123",
             "status": "PENDING",
@@ -38,6 +38,7 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
                 "expiry": "2026-12-01",
                 "security_id": "12345",
                 "observed_premium": "61.6000",
+                **(saved_levels or {}),
             },
         }
         store = MagicMock()
@@ -62,8 +63,8 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
             response = self.client.post(
                 "/api/trading/paper/monitor",
                 json={
-                    "watchlist_risk_amount": 2000,
-                    "watchlist_risk_reward_ratio": 2,
+                    "watchlist_risk_amount": risk_amount,
+                    "watchlist_risk_reward_ratio": ratio,
                 },
             )
         return response, store
@@ -75,14 +76,33 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
         self.assertEqual(payload["watchlist_closed_count"], 1)
         self.assertEqual(payload["watchlist_closed"][0]["outcome"], "WIN")
         self.assertEqual(payload["watchlist_closed"][0]["outcome_status"], "TARGET_HIT")
-        store.transition_recommendation.assert_called_once()
-        kwargs = store.transition_recommendation.call_args.kwargs
-        self.assertEqual(kwargs["expected_status"], "PENDING")
-        self.assertEqual(kwargs["new_status"], "NOT_TAKEN")
-        self.assertEqual(kwargs["payload"]["outcome"], "WIN")
-        self.assertEqual(kwargs["payload"]["target_price"], "89.6000")
-        self.assertEqual(kwargs["payload"]["stop_price"], "47.6000")
-        self.assertEqual(kwargs["payload"]["exit_price"], "216.4500")
+        self.assertEqual(store.transition_recommendation.call_count, 2)
+        lock_kwargs = store.transition_recommendation.call_args_list[0].kwargs
+        close_kwargs = store.transition_recommendation.call_args_list[-1].kwargs
+        self.assertEqual(lock_kwargs["expected_status"], "PENDING")
+        self.assertEqual(lock_kwargs["new_status"], "PENDING")
+        self.assertEqual(close_kwargs["expected_status"], "PENDING")
+        self.assertEqual(close_kwargs["new_status"], "NOT_TAKEN")
+        self.assertEqual(close_kwargs["payload"]["outcome"], "WIN")
+        self.assertEqual(close_kwargs["payload"]["target_price"], "89.6000")
+        self.assertEqual(close_kwargs["payload"]["stop_price"], "47.6000")
+        self.assertEqual(close_kwargs["payload"]["exit_price"], "216.4500")
+
+
+    def test_saved_levels_are_not_recalculated_when_risk_settings_change(self):
+        response, store = self._run_monitor(
+            90.00,
+            risk_amount=5000,
+            ratio=3,
+            saved_levels={"target_price": "89.6000", "stop_price": "47.6000"},
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["watchlist_closed_count"], 1)
+        self.assertEqual(payload["watchlist_closed"][0]["outcome"], "WIN")
+        close_kwargs = store.transition_recommendation.call_args.kwargs
+        self.assertEqual(close_kwargs["payload"]["target_price"], "89.6000")
+        self.assertEqual(close_kwargs["payload"]["stop_price"], "47.6000")
 
     def test_missing_risk_amount_keeps_current_quote_but_does_not_close(self):
         recommendation = {
@@ -134,7 +154,8 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
         self.assertEqual(payload["watchlist_closed_count"], 1)
         self.assertEqual(payload["watchlist_closed"][0]["outcome"], "LOSS")
         self.assertEqual(payload["watchlist_closed"][0]["outcome_status"], "STOP_LOSS_HIT")
-        kwargs = store.transition_recommendation.call_args.kwargs
+        self.assertEqual(store.transition_recommendation.call_count, 2)
+        kwargs = store.transition_recommendation.call_args_list[-1].kwargs
         self.assertEqual(kwargs["payload"]["outcome"], "LOSS")
         self.assertEqual(kwargs["payload"]["exit_price"], "40.0000")
 
