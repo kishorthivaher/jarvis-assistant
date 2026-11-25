@@ -5383,6 +5383,24 @@ def trading_paper_monitor_positions():
                     "observed_at": observed_at,
                 })
                 if not valid_risk_settings:
+                    quote_details = dict(details)
+                    quote_details.update({
+                        "last_current_value": format(price, ".4f"),
+                        "last_quote_observed_at": observed_at,
+                    })
+                    try:
+                        store.transition_recommendation(
+                            owner_id, recommendation_id=recommendation_id,
+                            expected_status="PENDING", new_status="PENDING",
+                            payload=quote_details,
+                        )
+                    except Exception:
+                        watchlist_skipped.append({
+                            "recommendation_id": recommendation_id,
+                            "option_symbol": symbol,
+                            "reason": "current_value_save_conflict",
+                        })
+                        continue
                     watchlist_skipped.append({
                         "recommendation_id": recommendation_id,
                         "option_symbol": symbol,
@@ -5418,6 +5436,8 @@ def trading_paper_monitor_positions():
                         "stop_price": format(stop_price, ".4f"),
                         "levels_locked_at": observed_at,
                         "levels_source": "user_configured_paper_risk",
+                        "last_current_value": format(price, ".4f"),
+                        "last_quote_observed_at": observed_at,
                     })
                     try:
                         store.transition_recommendation(
@@ -5444,6 +5464,29 @@ def trading_paper_monitor_positions():
                     continue
                 current_values[-1]["target_price"] = target_price
                 current_values[-1]["stop_price"] = stop_price
+                # Persist the latest verified quote so a page refresh can still
+                # display the last observed value and its timestamp.
+                if saved_target is not None and saved_stop is not None:
+                    quote_details = dict(details)
+                    quote_details.update({
+                        "target_price": format(target_price, ".4f"),
+                        "stop_price": format(stop_price, ".4f"),
+                        "last_current_value": format(price, ".4f"),
+                        "last_quote_observed_at": observed_at,
+                    })
+                    try:
+                        store.transition_recommendation(
+                            owner_id, recommendation_id=recommendation_id,
+                            expected_status="PENDING", new_status="PENDING",
+                            payload=quote_details,
+                        )
+                    except Exception:
+                        watchlist_skipped.append({
+                            "recommendation_id": recommendation_id,
+                            "option_symbol": symbol,
+                            "reason": "current_value_save_conflict",
+                        })
+                        continue
                 exit_reason = "TARGET" if price >= target_price else (
                     "STOP_LOSS" if price <= stop_price else None
                 )
