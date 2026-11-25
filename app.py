@@ -5286,6 +5286,8 @@ def trading_paper_monitor_positions():
             and risk_reward_ratio in {1.0, 1.1, 1.5, 2.0, 3.0}
         )
         point_values = {"NIFTY": 70, "BANKNIFTY": 50, "SENSEX": 20}
+        # Premium target increments follow the user's index-specific rule.
+        target_steps = {"NIFTY": 5, "BANKNIFTY": 10, "SENSEX": 20}
         pending_quote_cache = {}
         watchlist_closed = []
         watchlist_skipped = []
@@ -5416,7 +5418,11 @@ def trading_paper_monitor_positions():
                     stop_price = float(saved_stop)
                 else:
                     point_value = point_values[underlying]
-                    target_points = math.floor(risk_amount / point_value)
+                    target_step = target_steps[underlying]
+                    raw_target_points = risk_amount / point_value
+                    target_points = (
+                        math.floor(raw_target_points / target_step) * target_step
+                    )
                     target_price = entry_price + target_points
                     stop_price = entry_price - (target_points / risk_reward_ratio)
                     if (
@@ -5465,11 +5471,13 @@ def trading_paper_monitor_positions():
                 # Persist the latest verified quote so a page refresh can still
                 # display the last observed value and its timestamp.
                 quote_details = dict(details)
+                profit_per_unit = round(price - entry_price, 4)
                 quote_details.update({
                     "target_price": format(target_price, ".4f"),
                     "stop_price": format(stop_price, ".4f"),
                     "last_current_value": format(price, ".4f"),
                     "last_quote_observed_at": observed_at,
+                    "profit_per_unit": format(profit_per_unit, ".4f"),
                 })
                 try:
                     store.transition_recommendation(
@@ -5491,11 +5499,18 @@ def trading_paper_monitor_positions():
                     continue
                 outcome = "TARGET_HIT" if exit_reason == "TARGET" else "STOP_LOSS_HIT"
                 final_details = dict(details)
+                # Keep the terminal history row self-contained: the final quote,
+                # observation time, locked levels and per-unit result must survive
+                # the PENDING -> NOT_TAKEN transition (which replaces the payload).
                 final_details.update({
                     "target_price": format(target_price, ".4f"),
                     "stop_price": format(stop_price, ".4f"),
+                    "last_current_value": format(price, ".4f"),
+                    "last_quote_observed_at": observed_at,
+                    "profit_per_unit": format(profit_per_unit, ".4f"),
                     "exit_price": format(price, ".4f"),
                     "exit_observed_at": observed_at,
+                    "outcome_profit_per_unit": format(profit_per_unit, ".4f"),
                     "outcome": "WIN" if exit_reason == "TARGET" else "LOSS",
                     "outcome_status": outcome,
                     "outcome_source": "verified_read_only_market_quote",
