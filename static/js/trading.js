@@ -1775,7 +1775,11 @@
           : (Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
           : item.status === 'CANCELLED' ? 'Cancelled'
           : item.status === 'NOT_TAKEN' ? 'Not taken'
-          : item.status === 'APPLIED' ? 'Applied · open' : 'Pending');
+          : item.status === 'APPLIED' ? 'Applied · open'
+          : details.record_type === 'WATCHLIST'
+            ? 'WATCHLIST · ' + String(details.direction || '—') + ' · ' +
+              displayValue(details.indicator_votes, 0) + '/5'
+            : 'Pending');
         const actions = document.createElement('td');
         const apply = document.createElement('button');
         apply.type = 'button';
