@@ -197,8 +197,8 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
 
         result = client.scan_index_options("NIFTY")
 
-        self.assertEqual(client.get_option_chain.call_args.kwargs["strike_count"], 1000)
-        self.assertEqual(result["quote_strike_limit_per_expiry"], 1000)
+        self.assertEqual(client.get_option_chain.call_args.kwargs["strike_count"], 100)
+        self.assertEqual(result["quote_strike_limit_per_expiry"], 100)
         self.assertEqual(result["strike_request_truncated_expiry_count"], 1)
         self.assertEqual(result["expiries"][0]["discovered_strike_count"], 2003)
         self.assertTrue(result["expiries"][0]["strike_request_truncated"])
