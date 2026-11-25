@@ -1804,9 +1804,15 @@
         const savedExitPrice = paperTradeRecord && paperTradeRecord.trade &&
           paperTradeRecord.trade.close_args
           ? safeFiniteNumber(paperTradeRecord.trade.close_args.exit_price) : NaN;
+        const watchlistOutcome = ['TARGET_HIT', 'STOP_LOSS_HIT'].includes(
+          String(details.outcome_status || '').toUpperCase()
+        );
+        const watchlistExitPrice = safeFiniteNumber(details.exit_price);
         const currentPrice = isClosed && Number.isFinite(savedExitPrice)
           ? savedExitPrice
-          : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price : NaN;
+          : watchlistOutcome && Number.isFinite(watchlistExitPrice)
+            ? watchlistExitPrice
+            : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price : NaN;
         const currentValueCell = trackerCell(tr, Number.isFinite(currentPrice)
           ? '₹' + displayValue(currentPrice) : '—');
         if (cachedQuote && Number.isFinite(cachedQuote.observedAt)) {
@@ -1815,9 +1821,13 @@
         } else if (isClosed && Number.isFinite(savedExitPrice)) {
           currentValueCell.title = 'Final saved exit value';
         }
+        const watchlistPnlPerUnit = watchlistOutcome && Number.isFinite(watchlistExitPrice) &&
+          Number.isFinite(observedEntry) ? watchlistExitPrice - observedEntry : NaN;
         trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl)
-          : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
+          : Number.isFinite(watchlistPnlPerUnit)
+            ? (watchlistPnlPerUnit > 0 ? '+' : '') + '₹' + displayValue(watchlistPnlPerUnit) + ' / unit'
+            : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
         trackerCell(tr, validatedProbability
           ? (Number(details.probability) * 100).toFixed(1) + '%'
           : 'Not validated');
@@ -1825,6 +1835,8 @@
           ? exitReason === 'TARGET' ? 'Target Hit'
           : exitReason === 'STOP_LOSS' ? 'Stop-loss Hit'
           : (Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
+          : String(details.outcome_status || '').toUpperCase() === 'TARGET_HIT' ? 'WIN · TARGET HIT'
+          : String(details.outcome_status || '').toUpperCase() === 'STOP_LOSS_HIT' ? 'LOSS · STOPLOSS HIT'
           : item.status === 'CANCELLED' ? 'Cancelled'
           : item.status === 'NOT_TAKEN' ? 'Not taken'
           : item.status === 'APPLIED' ? 'Applied · open'
@@ -2114,9 +2126,15 @@
     if (paperMonitorInFlight) return;
     paperMonitorInFlight = true;
     try {
+      const monitorRiskAmount = safeFiniteNumber(aiRiskAmount && aiRiskAmount.value);
+      const monitorRiskRewardRatio = safeFiniteNumber(aiRiskRewardRatio && aiRiskRewardRatio.value);
       const response = await fetch('/api/trading/paper/monitor', {
         method: 'POST', credentials: 'same-origin',
-        headers: paperMutationHeaders(), body: JSON.stringify({})
+        headers: paperMutationHeaders(),
+        body: JSON.stringify({
+          watchlist_risk_amount: monitorRiskAmount,
+          watchlist_risk_reward_ratio: monitorRiskRewardRatio
+        })
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
@@ -2137,10 +2155,18 @@
           latestPaperQuoteByRecommendationId.set(recommendationId, { price, observedAt });
         }
       }
-      if (payload.closed_count > 0) {
+      if (payload.closed_count > 0 || Number(payload.watchlist_closed_count || 0) > 0) {
+        const watchlistClosedCount = Number(payload.watchlist_closed_count || 0);
         if (paperTradeStatus) {
-          paperTradeStatus.textContent = payload.closed_count +
-            ' paper position(s) auto-closed at verified option-chain Target / Stop-loss. History updated.';
+          paperTradeStatus.textContent = [
+            payload.closed_count > 0
+              ? payload.closed_count + ' paper position(s) auto-closed at verified Target / Stop-loss.'
+              : '',
+            watchlistClosedCount > 0
+              ? watchlistClosedCount + ' WATCHLIST row(s) moved to WIN / LOSS history.'
+              : '',
+            'History updated. Paper mode only; no broker order was sent.'
+          ].filter(Boolean).join(' ');
         }
         await Promise.all([refreshPaperLedger(), loadTradeTracker(), loadAIProbabilityRecommendations()]);
       } else if (currentValues.length > 0) {
