@@ -5844,6 +5844,7 @@ def trading_indstocks_wave_research(underlying):
             "history_start_time": start_time,
             "history_end_time": end_time,
             "research": research,
+            "chart_candles": ordered_candles[-60:],
             "mode": "read_only",
             "live_orders_enabled": False,
         })
