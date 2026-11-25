@@ -1765,7 +1765,6 @@
         trackerCell(tr, Number.isFinite(observedEntry) && observedEntry > 0 ? '₹' + displayValue(observedEntry) : '—');
         let displayTarget = safeFiniteNumber(details.target_price);
         let displayStop = safeFiniteNumber(details.stop_price);
-        let displayReward = NaN;
         if (Number.isFinite(observedEntry) && observedEntry > 0) {
           const settings = (() => {
             try { return JSON.parse(window.localStorage.getItem('jarvis.aiProbability.preferences.v1') || '{}'); }
@@ -1779,7 +1778,6 @@
           if (Number.isFinite(targetPoints) && targetPoints > 0 && Number.isFinite(configuredRatio) && configuredRatio > 0) {
             if (!Number.isFinite(displayStop) || displayStop <= 0) displayStop = observedEntry - (targetPoints / configuredRatio);
             if (!Number.isFinite(displayTarget) || displayTarget <= observedEntry) displayTarget = observedEntry + targetPoints;
-            displayReward = displayTarget - observedEntry;
           }
         }
         trackerCell(tr, Number.isFinite(displayTarget) ? '₹' + displayValue(displayTarget) : '—');
@@ -1829,15 +1827,13 @@
               new Date(savedQuoteAt * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
           }
         }
-        const watchlistPnlPerUnit = watchlistOutcome && Number.isFinite(watchlistExitPrice) &&
-          Number.isFinite(observedEntry) ? watchlistExitPrice - observedEntry : NaN;
         const livePnlPerUnit = Number.isFinite(currentPrice) && Number.isFinite(observedEntry)
           ? currentPrice - observedEntry : NaN;
         trackerCell(tr, isClosed && paperPosition && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl)
           : Number.isFinite(livePnlPerUnit)
             ? (livePnlPerUnit > 0 ? '+' : '') + '₹' + displayValue(livePnlPerUnit) + ' / unit'
-            : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
+            : '—');
         trackerCell(tr, validatedProbability
           ? (Number(details.probability) * 100).toFixed(1) + '%'
           : 'Not validated');
