@@ -5308,7 +5308,7 @@ def trading_paper_monitor_positions():
             if (
                 not isinstance(recommendation_id, str) or not recommendation_id
                 or underlying not in {"NIFTY", "BANKNIFTY", "SENSEX"}
-                or not expiry or not re.fullmatch(r"\\d+", security_id)
+                or not expiry or not re.fullmatch(r"\d+", security_id)
                 or side not in {"CE", "PE"} or not symbol
             ):
                 watchlist_skipped.append({
