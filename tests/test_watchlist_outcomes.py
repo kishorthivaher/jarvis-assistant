@@ -50,6 +50,7 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
         market_open = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)
 
         with (
+            patch.object(jarvis_app, "is_server_session_valid", return_value=True),
             patch.object(jarvis_app, "_paper_mutation_is_authorized", return_value=True),
             patch.object(jarvis_app, "_indstocks_configured", return_value=True),
             patch.object(jarvis_app, "_paper_store_for_owner", return_value=(store, "owner-1")),
