@@ -84,6 +84,49 @@ class WatchlistOutcomeRouteTests(unittest.TestCase):
         self.assertEqual(kwargs["payload"]["stop_price"], "47.6000")
         self.assertEqual(kwargs["payload"]["exit_price"], "216.4500")
 
+    def test_missing_risk_amount_keeps_current_quote_but_does_not_close(self):
+        recommendation = {
+            "recommendation_id": "rec_testwatchlist456",
+            "status": "PENDING",
+            "underlying": "NIFTY",
+            "option_symbol": "NIFTY26DEC0125800CE",
+            "recommendation": {
+                "record_type": "WATCHLIST",
+                "side": "CE",
+                "expiry": "2026-12-01",
+                "security_id": "12345",
+                "observed_premium": "61.6000",
+            },
+        }
+        store = MagicMock()
+        store.list_trades.return_value = []
+        store.list_recommendations.return_value = [recommendation]
+        market_client = MagicMock()
+        market_client.get_ltp_quotes.return_value = {
+            "quotes": {"NFO_12345": {"live_price": 216.45}}
+        }
+        market_open = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)
+        with (
+            patch.object(jarvis_app, "is_server_session_valid", return_value=True),
+            patch.object(jarvis_app, "_paper_mutation_is_authorized", return_value=True),
+            patch.object(jarvis_app, "_indstocks_configured", return_value=True),
+            patch.object(jarvis_app, "_paper_store_for_owner", return_value=(store, "owner-1")),
+            patch.object(jarvis_app, "_indstocks_client", return_value=market_client),
+            patch.object(jarvis_app, "log_audit"),
+            patch.object(jarvis_app, "datetime") as datetime_mock,
+        ):
+            datetime_mock.now.return_value = market_open
+            response = self.client.post(
+                "/api/trading/paper/monitor",
+                json={"watchlist_risk_amount": None, "watchlist_risk_reward_ratio": 2},
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["current_values"][0]["current_value"], 216.45)
+        self.assertEqual(payload["watchlist_closed_count"], 0)
+        self.assertEqual(payload["watchlist_skipped"][0]["reason"], "risk_amount_or_ratio_not_configured")
+        store.transition_recommendation.assert_not_called()
+
     def test_stoploss_hit_moves_watchlist_to_loss_history(self):
         response, store = self._run_monitor(40.00)
         self.assertEqual(response.status_code, 200)

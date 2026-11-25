@@ -1728,7 +1728,7 @@
     tradeTrackerRefreshInFlight = true;
     if (!tradeTrackerRows.children.length) tradeTrackerStatus.textContent = 'Loading saved recommendation history…';
     try {
-      const response = await fetch('/api/trading/paper/recommendations?limit=10&offset=0', {
+      const response = await fetch('/api/trading/paper/recommendations?limit=500&offset=0', {
         method: 'GET', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Accept': 'application/json' }
       });
@@ -1755,10 +1755,10 @@
       const records = Array.isArray(payload.recommendations) ? payload.recommendations : [];
       let activeRowNumber = 0;
       let historyRowNumber = 0;
-      for (let index = 0; index < 10; index += 1) {
+      for (let index = 0; index < records.length; index += 1) {
         const item = records[index];
         const tr = document.createElement('tr');
-        if (!item) continue;
+        trackerCell(tr, '');
         const details = item.recommendation || {};
         trackerCell(tr, item.option_symbol);
         const observedEntry = safeFiniteNumber(details.entry_price ?? details.observed_premium);
