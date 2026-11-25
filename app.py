@@ -5268,6 +5268,84 @@ def trading_paper_monitor_positions():
                     "reason": "market_data_rate_limited" if exc.status_code == 429 else "market_data_unavailable",
                 })
 
+        # Pending WATCHLIST rows also need a current quote; they are not paper
+        # positions yet, so they must never trigger an automatic exit.
+        pending_quote_cache = {}
+        for recommendation in recommendations:
+            if recommendation.get("status") != "PENDING":
+                continue
+            details = recommendation.get("recommendation") or {}
+            if details.get("record_type") != "WATCHLIST":
+                continue
+            recommendation_id = recommendation.get("recommendation_id")
+            underlying = str(recommendation.get("underlying") or "").upper()
+            expiry = str(details.get("expiry") or "").strip()
+            security_id = str(details.get("security_id") or "").strip()
+            side = str(details.get("side") or "").upper()
+            symbol = str(recommendation.get("option_symbol") or "").strip().upper()
+            if (
+                not isinstance(recommendation_id, str) or not recommendation_id
+                or underlying not in {"NIFTY", "BANKNIFTY", "SENSEX"}
+                or not expiry or not re.fullmatch(r"\\d+", security_id)
+                or side not in {"CE", "PE"} or not symbol
+            ):
+                continue
+            quote_key = (underlying, expiry, security_id, side)
+            try:
+                if quote_key not in pending_quote_cache:
+                    if underlying == "SENSEX":
+                        if underlying not in index_cache:
+                            index_cache[underlying] = client.get_index_security_id(underlying)
+                        chain_key = (underlying, expiry)
+                        if chain_key not in chain_cache:
+                            index = index_cache[underlying]
+                            chain_cache[chain_key] = client.get_option_chain(
+                                exchange=index["exchange"],
+                                underlying_scrip=index["security_id"],
+                                expiry=expiry,
+                                strike_count=100,
+                            )
+                        contract = client.search_option_contracts(
+                            underlying, option_type=side, expiry=expiry,
+                            page_size=100, max_pages=100,
+                        )
+                        matched = next((
+                            item for item in contract
+                            if str(item.get("security_id") or "").strip() == security_id
+                            and str(item.get("trading_symbol") or "").strip().upper() == symbol
+                        ), None)
+                        raw_price = None
+                        if matched:
+                            strike = float(matched.get("strike_price"))
+                            strikes = chain_cache[chain_key].get("strikes", {})
+                            legs = next((
+                                value for key, value in strikes.items()
+                                if isinstance(value, dict) and math.isclose(
+                                    float(key), strike, rel_tol=0, abs_tol=0.000001
+                                )
+                            ), None)
+                            quote = legs.get(side.lower()) if isinstance(legs, dict) else None
+                            raw_price = quote.get("last_price") if isinstance(quote, dict) else None
+                    else:
+                        code = f"NFO_{security_id}"
+                        quote = client.get_ltp_quotes([code]).get("quotes", {}).get(code)
+                        raw_price = quote.get("live_price") if isinstance(quote, dict) else None
+                    price = float(raw_price) if raw_price is not None and not isinstance(raw_price, bool) else float("nan")
+                    pending_quote_cache[quote_key] = price if math.isfinite(price) and price > 0 else None
+                price = pending_quote_cache[quote_key]
+                if price is None:
+                    continue
+                current_values.append({
+                    "recommendation_id": recommendation_id,
+                    "option_symbol": symbol,
+                    "current_value": price,
+                    "observed_at": int(datetime.now(timezone.utc).timestamp()),
+                })
+            except (ValueError, TypeError, KeyError, OverflowError):
+                continue
+            except INDstocksAPIError:
+                continue
+
         log_audit(
             "paper_auto_exit_monitor", target="active_paper_positions", status="success",
             details={"monitored_count": len(open_trades), "closed_count": len(closed)},
