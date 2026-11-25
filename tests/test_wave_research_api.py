@@ -47,7 +47,7 @@ class HistoricalWaveResearchRouteTests(unittest.TestCase):
                 "low": 24990, "close": 25005, "volume": 100,
             }]}},
             {"candles": {"NSE_13": [{
-                "timestamp": 1790600000, "open": 25005, "high": 25015,
+                "timestamp": 1790605000, "open": 25005, "high": 25015,
                 "low": 24995, "close": 25010, "volume": 110,
             }]}},
         ]
