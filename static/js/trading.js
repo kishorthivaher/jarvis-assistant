@@ -1721,6 +1721,7 @@
 
   let tradeTrackerRefreshInFlight = false;
   const latestPaperQuoteByTradeId = new Map();
+  const latestPaperQuoteByRecommendationId = new Map();
   async function loadTradeTracker() {
     if (!tradeTrackerRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
     tradeTrackerRefreshInFlight = true;
@@ -1798,7 +1799,8 @@
         const exitReason = paperTradeRecord && paperTradeRecord.trade
           ? paperTradeRecord.trade.exit_reason : null;
         const cachedQuote = details.paper_trade_id
-          ? latestPaperQuoteByTradeId.get(String(details.paper_trade_id)) : null;
+          ? latestPaperQuoteByTradeId.get(String(details.paper_trade_id))
+          : latestPaperQuoteByRecommendationId.get(String(item.recommendation_id));
         const savedExitPrice = paperTradeRecord && paperTradeRecord.trade &&
           paperTradeRecord.trade.close_args
           ? safeFiniteNumber(paperTradeRecord.trade.close_args.exit_price) : NaN;
@@ -2127,6 +2129,11 @@
         if (tradeId && Number.isFinite(price) && price > 0 && Number.isFinite(observedAt) && observedAt > 0) {
           latestPaperQuoteByTradeId.set(tradeId, { price, observedAt });
         }
+        const recommendationId = quote && String(quote.recommendation_id || '');
+        if (recommendationId && Number.isFinite(price) && price > 0 &&
+            Number.isFinite(observedAt) && observedAt > 0) {
+          latestPaperQuoteByRecommendationId.set(recommendationId, { price, observedAt });
+        }
       }
       if (payload.closed_count > 0) {
         if (paperTradeStatus) {
@@ -2158,8 +2165,6 @@
   loadPaperSettings().then((hasSettings) => {
     if (hasSettings) {
       refreshPaperLedger();
-      monitorPaperPositions();
-      window.setInterval(monitorPaperPositions, 30000);
     } else if (hasSettings === false && paperTradeStatus) {
       paperTradeStatus.textContent =
         'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
@@ -2167,5 +2172,9 @@
       paperTradeStatus.textContent =
         'Saved capital and risk settings could not be verified. Retry loading settings before opening a paper position.';
     }
+    // Quote display for pending WATCHLIST recommendations does not require a
+    // configured paper ledger. The endpoint remains read-only for these rows.
+    monitorPaperPositions();
+    window.setInterval(monitorPaperPositions, 30000);
   });
 })();
