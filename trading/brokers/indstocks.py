@@ -590,11 +590,13 @@ class INDstocksReadOnlyClient:
         *,
         strike_count: int = 100,
     ) -> dict:
-        """Discover every listed option for all upcoming expiries and attach available quotes.
+        """Discover all upcoming contracts once, then attach each expiry's live chain.
 
-        Contract discovery is authoritative for universe completeness. Live option-chain
-        quotes are merged where present; contracts outside the provider's returned
-        strike window remain in the result with quote_status='not_returned'.
+        The contracts search endpoint supports an omitted expiry and returns the
+        complete upcoming OPTIDX universe with an expiry field on every row. Fetching
+        that universe once avoids repeating paginated contract searches for every
+        expiry. Each expiry still receives its own authoritative live option-chain
+        request; missing quotes remain explicitly unavailable.
         """
         if isinstance(strike_count, bool) or not isinstance(strike_count, int):
             raise ValueError("strike_count must be an integer.")
@@ -603,11 +605,23 @@ class INDstocksReadOnlyClient:
         symbol = self._validate_underlying(underlying)
         index = self.get_index_security_id(symbol)
         expiries = self.list_expiries(symbol)
+
+        # One paginated search for the full listed universe, rather than one search
+        # per expiry. The provider includes expiry on each OPTIDX contract row.
+        all_contracts = self.search_option_contracts(
+            symbol, page_size=100, max_pages=100
+        )
+        contracts_by_expiry = {expiry: [] for expiry in expiries}
+        for contract in all_contracts:
+            if not isinstance(contract, dict):
+                continue
+            contract_expiry = contract.get("expiry")
+            if contract_expiry in contracts_by_expiry:
+                contracts_by_expiry[contract_expiry].append(contract)
+
         results = []
         for expiry in expiries:
-            contracts = self.search_option_contracts(
-                symbol, expiry=expiry, page_size=100, max_pages=100
-            )
+            contracts = contracts_by_expiry[expiry]
             quotes_by_key = {}
             chain_error = None
             try:
@@ -681,6 +695,7 @@ class INDstocksReadOnlyClient:
                 total_quoted_count / total_contract_count * 100, 2
             ) if total_contract_count else 0.0,
             "quote_coverage_basis": "discovered_contracts",
+            "contract_discovery_scope": "all_upcoming_expiries_single_search",
             "expiries": results,
             "mode": "read_only",
         }
