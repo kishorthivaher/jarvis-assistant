@@ -622,7 +622,14 @@
       scannerStatus.textContent = 'Read-only market data loaded';
       renderScannerRows();
       const firstPremiumButton = scannerRows.querySelector('button[data-analyze-option="true"]:not(:disabled)');
-      if (firstPremiumButton) await loadCurrentOptionPremium(firstPremiumButton);
+      if (firstPremiumButton) {
+        await loadCurrentOptionPremium(firstPremiumButton);
+      } else {
+        const premiumStatus = document.getElementById('livePremiumStatus');
+        if (premiumStatus) {
+          premiumStatus.textContent = 'No verified quoted contract is available in the current scanner results. Refresh quotes or choose another expiry/option side; no indicators or probability have been assumed.';
+        }
+      }
     } catch (error) {
       refreshBrokerStatus();
       scannerData = null;
@@ -769,15 +776,31 @@
         return;
       }
       const latest = payload.indicators.latest;
-      document.getElementById('livePremiumClose').textContent = '₹' + displayValue(payload.indicators.latest_close);
-      document.getElementById('livePremiumRsi').textContent = displayValue(latest.rsi_14, 2);
-      document.getElementById('livePremiumEma').textContent =
-        displayValue(latest.ema_9, 2) + ' / ' + displayValue(latest.ema_20, 2);
-      document.getElementById('livePremiumMacd').textContent = displayValue(latest.macd_histogram, 4);
-      document.getElementById('livePremiumAdx').textContent = displayValue(latest.adx_14, 2);
-      document.getElementById('livePremiumTrend').textContent =
-        latest.supertrend_direction === 1 ? 'Bullish' :
-        latest.supertrend_direction === -1 ? 'Bearish' : 'Not ready';
+      const setPremiumMetric = (id, value, digits = 2, prefix = '') => {
+        const node = document.getElementById(id);
+        if (!node) return;
+        const number = safeFiniteNumber(value);
+        node.textContent = Number.isFinite(number)
+          ? prefix + displayValue(number, digits)
+          : 'Insufficient data';
+      };
+      setPremiumMetric('livePremiumClose', payload.indicators.latest_close, 2, '₹');
+      setPremiumMetric('livePremiumRsi', latest.rsi_14, 2);
+      const emaNode = document.getElementById('livePremiumEma');
+      if (emaNode) {
+        const ema9 = safeFiniteNumber(latest.ema_9);
+        const ema20 = safeFiniteNumber(latest.ema_20);
+        emaNode.textContent = Number.isFinite(ema9) && Number.isFinite(ema20)
+          ? displayValue(ema9, 2) + ' / ' + displayValue(ema20, 2)
+          : 'Insufficient data';
+      }
+      setPremiumMetric('livePremiumMacd', latest.macd_histogram, 4);
+      setPremiumMetric('livePremiumAdx', latest.adx_14, 2);
+      const trendNode = document.getElementById('livePremiumTrend');
+      if (trendNode) {
+        trendNode.textContent = latest.supertrend_direction === 1 ? 'Bullish' :
+          latest.supertrend_direction === -1 ? 'Bearish' : 'Insufficient data';
+      }
       const consensus = payload.indicators.consensus || null;
       const consensusNode = document.getElementById('livePremiumConsensus');
       if (consensusNode) {
@@ -837,7 +860,12 @@
         'Latest provider candle is not guaranteed real-time. Probability: ' +
         (payload.probability_status || 'not validated') + '.';
     } catch (error) {
+      requiredNodes.forEach(node => { node.textContent = 'Unavailable'; });
+      const consensusNode = document.getElementById('livePremiumConsensus');
+      if (consensusNode) consensusNode.textContent = 'Not evaluated';
       status.textContent = error instanceof Error ? error.message : 'Current option-premium analysis failed.';
+      probability.textContent = 'Not validated';
+      probabilityNote.textContent = 'No calibrated probability is available. Indicator-fetch errors do not count as a validated estimate.';
     } finally {
       button.disabled = false;
     }
