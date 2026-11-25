@@ -254,9 +254,9 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         })
         self.client.list_expiries = Mock(return_value=["2026-12-01"])
         self.client.search_option_contracts = Mock(return_value=[
-            {"security_id": "1", "strike_price": 25000, "option_type": "CE"},
-            {"security_id": "2", "strike_price": 25000, "option_type": "PE"},
-            {"security_id": "3", "strike_price": 25100, "option_type": "CE"},
+            {"security_id": "1", "expiry": "2026-12-01", "strike_price": 25000, "option_type": "CE"},
+            {"security_id": "2", "expiry": "2026-12-01", "strike_price": 25000, "option_type": "PE"},
+            {"security_id": "3", "expiry": "2026-12-01", "strike_price": 25100, "option_type": "CE"},
         ])
         self.client.get_option_chain = Mock(return_value={
             "strikes": {
