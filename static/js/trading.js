@@ -1822,6 +1822,12 @@
             new Date(cachedQuote.observedAt * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
         } else if (isClosed && Number.isFinite(savedExitPrice)) {
           currentValueCell.title = 'Final saved exit value';
+        } else {
+          const savedQuoteAt = safeFiniteNumber(details.last_quote_observed_at);
+          if (Number.isFinite(savedQuoteAt) && savedQuoteAt > 0) {
+            currentValueCell.title = 'Last saved broker quote · ' +
+              new Date(savedQuoteAt * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
+          }
         }
         const watchlistPnlPerUnit = watchlistOutcome && Number.isFinite(watchlistExitPrice) &&
           Number.isFinite(observedEntry) ? watchlistExitPrice - observedEntry : NaN;
