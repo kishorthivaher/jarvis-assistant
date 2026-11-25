@@ -754,6 +754,9 @@
     symbolNode.textContent = symbol;
     probability.textContent = 'Not validated';
     probabilityNote.textContent = 'Current option indicators are not a probability. No live estimate is published.';
+    requiredNodes.forEach(node => { node.textContent = 'Loading…'; });
+    const consensusLoadingNode = document.getElementById('livePremiumConsensus');
+    if (consensusLoadingNode) consensusLoadingNode.textContent = 'Not evaluated';
     try {
       const end = Date.now();
       const start = end - 6 * 24 * 60 * 60 * 1000;
@@ -772,6 +775,10 @@
       if (!payload.candle_count || !payload.indicators || !payload.indicators.latest) {
         requiredNodes.forEach(node => { node.textContent = 'Insufficient data'; });
         document.getElementById('livePremiumClose').textContent = 'No candles';
+        const consensusNode = document.getElementById('livePremiumConsensus');
+        if (consensusNode) consensusNode.textContent = 'Not evaluated · no verified premium candles';
+        probability.textContent = 'Not validated';
+        probabilityNote.textContent = 'Insufficient historical premium candles. No probability is assumed.';
         status.textContent = payload.note || 'No current option-premium candles were returned.';
         return;
       }
