@@ -4922,6 +4922,8 @@ def trading_paper_watchlist_candidate():
             raise ValueError("A verified CE/PE side and indicator direction are required.")
         if isinstance(votes, bool) or not isinstance(votes, int) or votes not in {4, 5}:
             raise ValueError("A watchlist candidate requires at least four agreeing indicators.")
+        if isinstance(price, bool):
+            raise ValueError("A valid observed option premium is required.")
         price_number = float(price)
         if not math.isfinite(price_number) or price_number <= 0:
             raise ValueError("A valid observed option premium is required.")
