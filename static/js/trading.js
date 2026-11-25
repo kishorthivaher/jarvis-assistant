@@ -1847,7 +1847,7 @@
           : item.status === 'NOT_TAKEN' ? 'Not taken'
           : item.status === 'APPLIED' ? 'Applied · open'
           : details.record_type === 'WATCHLIST'
-            ? String(details.direction || '—') + ' · ' +
+            ? 'Pending · ' + String(details.direction || '—') + ' · ' +
               displayValue(details.indicator_votes, 0) + '/5'
             : 'Pending');
         const isHistoryRow = item.status === 'CANCELLED' || item.status === 'NOT_TAKEN' || Boolean(isClosed);
