@@ -1752,7 +1752,7 @@
         const tr = document.createElement('tr');
         trackerCell(tr, index + 1);
         if (!item) {
-          for (let col = 0; col < 5; col += 1) trackerCell(tr, '—');
+          for (let col = 0; col < 6; col += 1) trackerCell(tr, '—');
           const action = trackerCell(tr, 'No recommendation');
           action.colSpan = 1;
           tradeTrackerRows.appendChild(tr);
@@ -1775,6 +1775,9 @@
           ? paperTradeRecord.trade.exit_reason : null;
         trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl) : '—');
+        trackerCell(tr, validatedProbability
+          ? (Number(details.probability) * 100).toFixed(1) + '%'
+          : 'Not validated');
         trackerCell(tr, isClosed
           ? exitReason === 'TARGET' ? 'Target Hit'
           : exitReason === 'STOP_LOSS' ? 'Stop-loss Hit'
@@ -1858,7 +1861,7 @@
       tradeTrackerRows.replaceChildren();
       const row = document.createElement('tr');
       const cell = trackerCell(row, 'Recommendation history unavailable. Retry the page later.');
-      cell.colSpan = 7;
+      cell.colSpan = 8;
       tradeTrackerRows.appendChild(row);
       tradeTrackerStatus.textContent = error instanceof Error ? error.message : 'Trade Tracker is unavailable.';
     }
