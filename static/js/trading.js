@@ -1710,6 +1710,7 @@
   if (estimatedSlippageBps) estimatedSlippageBps.addEventListener('input', renderScannerRows);
 
   const tradeTrackerRows = document.getElementById('tradeTrackerRows');
+  const tradeTrackerHistoryRows = document.getElementById('tradeTrackerHistoryRows');
   const tradeTrackerStatus = document.getElementById('tradeTrackerStatus');
 
   function trackerCell(row, value) {
@@ -1723,11 +1724,11 @@
   const latestPaperQuoteByTradeId = new Map();
   const latestPaperQuoteByRecommendationId = new Map();
   async function loadTradeTracker() {
-    if (!tradeTrackerRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
+    if (!tradeTrackerRows || !tradeTrackerHistoryRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
     tradeTrackerRefreshInFlight = true;
     if (!tradeTrackerRows.children.length) tradeTrackerStatus.textContent = 'Loading saved recommendation history…';
     try {
-      const response = await fetch('/api/trading/paper/recommendations?limit=10&offset=0', {
+      const response = await fetch('/api/trading/paper/recommendations?limit=500&offset=0', {
         method: 'GET', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Accept': 'application/json' }
       });
@@ -1750,18 +1751,14 @@
         // Keep recommendation history visible even if the paper snapshot is unavailable.
       }
       tradeTrackerRows.replaceChildren();
+      tradeTrackerHistoryRows.replaceChildren();
       const records = Array.isArray(payload.recommendations) ? payload.recommendations : [];
-      for (let index = 0; index < 10; index += 1) {
+      let activeRowNumber = 0;
+      let historyRowNumber = 0;
+      for (let index = 0; index < records.length; index += 1) {
         const item = records[index];
         const tr = document.createElement('tr');
-        trackerCell(tr, index + 1);
-        if (!item) {
-          for (let col = 0; col < 8; col += 1) trackerCell(tr, '—');
-          const action = trackerCell(tr, 'No recommendation');
-          action.colSpan = 1;
-          tradeTrackerRows.appendChild(tr);
-          continue;
-        }
+        trackerCell(tr, '');
         const details = item.recommendation || {};
         trackerCell(tr, item.option_symbol);
         const observedEntry = safeFiniteNumber(details.entry_price ?? details.observed_premium);
@@ -1775,7 +1772,7 @@
             catch (_error) { return {}; }
           })();
           const configuredRatio = Number(settings.riskRewardRatio || '2');
-          const configuredRiskAmount = Number(settings.riskAmount || (aiRiskAmount && aiRiskAmount.value) || 2000);
+          const configuredRiskAmount = Number(settings.riskAmount || (aiRiskAmount && aiRiskAmount.value) || '');
           const pointValue = ({ NIFTY: 70, BANKNIFTY: 50, SENSEX: 20 })[String(item.underlying || '').toUpperCase()];
           const targetPoints = Number.isFinite(configuredRiskAmount) && configuredRiskAmount > 0 && pointValue
             ? Math.floor(configuredRiskAmount / pointValue) : NaN;
@@ -1795,7 +1792,10 @@
         const paperTradeRecord = details.paper_trade_id
           ? paperTradeRecords.find(record => record.trade_id === details.paper_trade_id)
           : null;
-        const isClosed = paperPosition && String(paperPosition.status).toUpperCase() === 'CLOSED';
+        const isClosed = Boolean(
+          (paperPosition && String(paperPosition.status).toUpperCase() === 'CLOSED') ||
+          (paperTradeRecord && String(paperTradeRecord.status).toUpperCase() === 'CLOSED')
+        );
         const exitReason = paperTradeRecord && paperTradeRecord.trade
           ? paperTradeRecord.trade.exit_reason : null;
         const cachedQuote = details.paper_trade_id
@@ -1804,9 +1804,15 @@
         const savedExitPrice = paperTradeRecord && paperTradeRecord.trade &&
           paperTradeRecord.trade.close_args
           ? safeFiniteNumber(paperTradeRecord.trade.close_args.exit_price) : NaN;
+        const watchlistOutcome = ['TARGET_HIT', 'STOP_LOSS_HIT'].includes(
+          String(details.outcome_status || '').toUpperCase()
+        );
+        const watchlistExitPrice = safeFiniteNumber(details.exit_price);
         const currentPrice = isClosed && Number.isFinite(savedExitPrice)
           ? savedExitPrice
-          : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price : NaN;
+          : watchlistOutcome && Number.isFinite(watchlistExitPrice)
+            ? watchlistExitPrice
+            : cachedQuote && Number.isFinite(cachedQuote.price) ? cachedQuote.price : NaN;
         const currentValueCell = trackerCell(tr, Number.isFinite(currentPrice)
           ? '₹' + displayValue(currentPrice) : '—');
         if (cachedQuote && Number.isFinite(cachedQuote.observedAt)) {
@@ -1815,16 +1821,22 @@
         } else if (isClosed && Number.isFinite(savedExitPrice)) {
           currentValueCell.title = 'Final saved exit value';
         }
-        trackerCell(tr, isClosed && Number.isFinite(Number(paperPosition.net_pnl))
+        const watchlistPnlPerUnit = watchlistOutcome && Number.isFinite(watchlistExitPrice) &&
+          Number.isFinite(observedEntry) ? watchlistExitPrice - observedEntry : NaN;
+        trackerCell(tr, isClosed && paperPosition && Number.isFinite(Number(paperPosition.net_pnl))
           ? '₹' + displayValue(paperPosition.net_pnl)
-          : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
+          : Number.isFinite(watchlistPnlPerUnit)
+            ? (watchlistPnlPerUnit > 0 ? '+' : '') + '₹' + displayValue(watchlistPnlPerUnit) + ' / unit'
+            : Number.isFinite(displayReward) ? '+₹' + displayValue(displayReward) + ' / unit' : '—');
         trackerCell(tr, validatedProbability
           ? (Number(details.probability) * 100).toFixed(1) + '%'
           : 'Not validated');
         trackerCell(tr, isClosed
           ? exitReason === 'TARGET' ? 'Target Hit'
           : exitReason === 'STOP_LOSS' ? 'Stop-loss Hit'
-          : (Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
+          : (paperPosition && Number(paperPosition.net_pnl) >= 0 ? 'Win' : 'Loss')
+          : String(details.outcome_status || '').toUpperCase() === 'TARGET_HIT' ? 'WIN · TARGET HIT'
+          : String(details.outcome_status || '').toUpperCase() === 'STOP_LOSS_HIT' ? 'LOSS · STOPLOSS HIT'
           : item.status === 'CANCELLED' ? 'Cancelled'
           : item.status === 'NOT_TAKEN' ? 'Not taken'
           : item.status === 'APPLIED' ? 'Applied · open'
@@ -1832,7 +1844,11 @@
             ? String(details.direction || '—') + ' · ' +
               displayValue(details.indicator_votes, 0) + '/5'
             : 'Pending');
+        const isHistoryRow = item.status === 'CANCELLED' || item.status === 'NOT_TAKEN' || Boolean(isClosed);
         const actions = document.createElement('td');
+        if (isHistoryRow) {
+          actions.textContent = 'Saved in history';
+        }
         const apply = document.createElement('button');
         apply.type = 'button';
         apply.textContent = 'Apply';
@@ -1869,8 +1885,8 @@
             apply.disabled = false;
           }
         });
-        actions.appendChild(apply);
-        if (item.status === 'PENDING') {
+        if (!isHistoryRow) actions.appendChild(apply);
+        if (!isHistoryRow && item.status === 'PENDING') {
           const cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.textContent = 'Cancel';
@@ -1895,19 +1911,40 @@
           actions.appendChild(cancel);
         }
         tr.appendChild(actions);
-        tradeTrackerRows.appendChild(tr);
+        if (isHistoryRow) {
+          historyRowNumber += 1;
+          tr.cells[0].textContent = historyRowNumber;
+          tradeTrackerHistoryRows.appendChild(tr);
+        } else {
+          activeRowNumber += 1;
+          tr.cells[0].textContent = activeRowNumber;
+          tradeTrackerRows.appendChild(tr);
+        }
+      }
+      if (!activeRowNumber) {
+        const empty = document.createElement('tr');
+        const cell = trackerCell(empty, 'No open recommendations.');
+        cell.colSpan = 10;
+        tradeTrackerRows.appendChild(empty);
+      }
+      if (!historyRowNumber) {
+        const empty = document.createElement('tr');
+        const cell = trackerCell(empty, 'No completed or cancelled recommendations yet.');
+        cell.colSpan = 10;
+        tradeTrackerHistoryRows.appendChild(empty);
       }
       const refreshedAt = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
-      tradeTrackerStatus.textContent = (records.length
-        ? 'Showing the latest ' + records.length + ' saved recommendations. Cancelled and not-taken records remain in history.'
-        : 'No recommendations saved yet. Recommendations will appear here when connected to the JARVIS signal workflow.') +
-        ' · Last updated ' + refreshedAt + ' IST · Auto-refresh every 3 seconds.';
+      tradeTrackerStatus.textContent = 'Current: ' + activeRowNumber +
+        ' · History: ' + historyRowNumber + ' (latest 15-day records) · Last updated ' +
+        refreshedAt + ' IST · Auto-refresh every 3 seconds.';
     } catch (error) {
       tradeTrackerRows.replaceChildren();
+      tradeTrackerHistoryRows.replaceChildren();
       const row = document.createElement('tr');
       const cell = trackerCell(row, 'Recommendation history unavailable. Retry the page later.');
       cell.colSpan = 10;
       tradeTrackerRows.appendChild(row);
+      tradeTrackerHistoryRows.appendChild(row.cloneNode(true));
       tradeTrackerStatus.textContent = error instanceof Error ? error.message : 'Trade Tracker is unavailable.';
     } finally {
       tradeTrackerRefreshInFlight = false;
@@ -2114,9 +2151,15 @@
     if (paperMonitorInFlight) return;
     paperMonitorInFlight = true;
     try {
+      const monitorRiskAmount = safeFiniteNumber(aiRiskAmount && aiRiskAmount.value);
+      const monitorRiskRewardRatio = safeFiniteNumber(aiRiskRewardRatio && aiRiskRewardRatio.value);
       const response = await fetch('/api/trading/paper/monitor', {
         method: 'POST', credentials: 'same-origin',
-        headers: paperMutationHeaders(), body: JSON.stringify({})
+        headers: paperMutationHeaders(),
+        body: JSON.stringify({
+          watchlist_risk_amount: monitorRiskAmount,
+          watchlist_risk_reward_ratio: monitorRiskRewardRatio
+        })
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
@@ -2137,14 +2180,30 @@
           latestPaperQuoteByRecommendationId.set(recommendationId, { price, observedAt });
         }
       }
-      if (payload.closed_count > 0) {
+      if (payload.closed_count > 0 || Number(payload.watchlist_closed_count || 0) > 0) {
+        const watchlistClosedCount = Number(payload.watchlist_closed_count || 0);
         if (paperTradeStatus) {
-          paperTradeStatus.textContent = payload.closed_count +
-            ' paper position(s) auto-closed at verified option-chain Target / Stop-loss. History updated.';
+          paperTradeStatus.textContent = [
+            payload.closed_count > 0
+              ? payload.closed_count + ' paper position(s) auto-closed at verified Target / Stop-loss.'
+              : '',
+            watchlistClosedCount > 0
+              ? watchlistClosedCount + ' WATCHLIST row(s) moved to WIN / LOSS history.'
+              : '',
+            'History updated. Paper mode only; no broker order was sent.'
+          ].filter(Boolean).join(' ');
         }
         await Promise.all([refreshPaperLedger(), loadTradeTracker(), loadAIProbabilityRecommendations()]);
-      } else if (currentValues.length > 0) {
-        await loadTradeTracker();
+      } else {
+        if (currentValues.length > 0) await loadTradeTracker();
+        const watchlistSkipped = Array.isArray(payload.watchlist_skipped)
+          ? payload.watchlist_skipped : [];
+        if (watchlistSkipped.length > 0 && paperTradeStatus) {
+          const firstReason = String(watchlistSkipped[0].reason || 'market_data_unavailable')
+            .replaceAll('_', ' ');
+          paperTradeStatus.textContent = 'Current quotes checked. ' +
+            watchlistSkipped.length + ' WATCHLIST row(s) not auto-closed: ' + firstReason + '.';
+        }
       }
     } catch (_error) {
       // A temporary quote failure must never close a paper position.

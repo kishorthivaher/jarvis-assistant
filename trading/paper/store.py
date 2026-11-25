@@ -333,7 +333,7 @@ class PaperTradingStore:
         if expected_status not in allowed or new_status not in allowed:
             raise ValueError("Invalid recommendation status.")
         valid_transition = (
-            (expected_status == "PENDING" and new_status in {"APPLYING", "CANCELLED", "NOT_TAKEN"})
+            (expected_status == "PENDING" and new_status in {"PENDING", "APPLYING", "CANCELLED", "NOT_TAKEN"})
             or (expected_status == "APPLYING" and new_status in {"PENDING", "APPLIED"})
         )
         if not valid_transition:

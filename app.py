@@ -5269,9 +5269,26 @@ def trading_paper_monitor_positions():
                     "reason": "market_data_rate_limited" if exc.status_code == 429 else "market_data_unavailable",
                 })
 
-        # Pending WATCHLIST rows also need a current quote; they are not paper
-        # positions yet, so they must never trigger an automatic exit.
+        # Pending WATCHLIST rows are evaluated as paper-only observations.
+        # They are never sent to a broker and never create a live order.
+        monitor_data = request.get_json(silent=True) or {}
+        raw_risk_amount = monitor_data.get("watchlist_risk_amount")
+        raw_ratio = monitor_data.get("watchlist_risk_reward_ratio")
+        try:
+            risk_amount = float(raw_risk_amount) if not isinstance(raw_risk_amount, bool) else float("nan")
+            risk_reward_ratio = float(raw_ratio) if not isinstance(raw_ratio, bool) else float("nan")
+        except (TypeError, ValueError, OverflowError):
+            risk_amount = float("nan")
+            risk_reward_ratio = float("nan")
+        valid_risk_settings = (
+            math.isfinite(risk_amount) and risk_amount > 0
+            and math.isfinite(risk_reward_ratio)
+            and risk_reward_ratio in {1.0, 1.1, 1.5, 2.0, 3.0}
+        )
+        point_values = {"NIFTY": 70, "BANKNIFTY": 50, "SENSEX": 20}
         pending_quote_cache = {}
+        watchlist_closed = []
+        watchlist_skipped = []
         for recommendation in recommendations:
             if recommendation.get("status") != "PENDING":
                 continue
@@ -5283,8 +5300,6 @@ def trading_paper_monitor_positions():
             expiry = str(details.get("expiry") or "").strip()
             security_id = str(details.get("security_id") or "").strip()
             symbol = str(recommendation.get("option_symbol") or "").strip().upper()
-            # Older WATCHLIST rows did not persist side separately. Recover it
-            # only from the verified option symbol suffix (CE/PE).
             side = str(details.get("side") or "").upper()
             if side not in {"CE", "PE"}:
                 side = "CE" if symbol.endswith("CE") else (
@@ -5296,9 +5311,22 @@ def trading_paper_monitor_positions():
                 or not expiry or not re.fullmatch(r"\d+", security_id)
                 or side not in {"CE", "PE"} or not symbol
             ):
+                watchlist_skipped.append({
+                    "recommendation_id": recommendation_id,
+                    "option_symbol": symbol,
+                    "reason": "verified_contract_details_missing",
+                })
                 continue
-            quote_key = (underlying, expiry, security_id, side)
             try:
+                entry_price = float(details.get("observed_premium"))
+                if not math.isfinite(entry_price) or entry_price <= 0:
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "invalid_observed_entry_premium",
+                    })
+                    continue
+                quote_key = (underlying, expiry, security_id, side)
                 if quote_key not in pending_quote_cache:
                     if underlying == "SENSEX":
                         if underlying not in index_cache:
@@ -5341,17 +5369,133 @@ def trading_paper_monitor_positions():
                     pending_quote_cache[quote_key] = price if math.isfinite(price) and price > 0 else None
                 price = pending_quote_cache[quote_key]
                 if price is None:
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "verified_current_quote_unavailable",
+                    })
                     continue
+                observed_at = int(datetime.now(timezone.utc).timestamp())
                 current_values.append({
                     "recommendation_id": recommendation_id,
                     "option_symbol": symbol,
                     "current_value": price,
-                    "observed_at": int(datetime.now(timezone.utc).timestamp()),
+                    "observed_at": observed_at,
+                })
+                if not valid_risk_settings:
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "risk_amount_or_ratio_not_configured",
+                    })
+                    continue
+                # Lock the levels once for this recommendation. Later preference
+                # changes must never move an already-active paper watchlist target.
+                saved_target = details.get("target_price")
+                saved_stop = details.get("stop_price")
+                if saved_target is not None and saved_stop is not None:
+                    target_price = float(saved_target)
+                    stop_price = float(saved_stop)
+                else:
+                    point_value = point_values[underlying]
+                    target_points = math.floor(risk_amount / point_value)
+                    target_price = entry_price + target_points
+                    stop_price = entry_price - (target_points / risk_reward_ratio)
+                    if (
+                        target_points <= 0
+                        or not math.isfinite(target_price) or target_price <= entry_price
+                        or not math.isfinite(stop_price) or stop_price <= 0 or stop_price >= entry_price
+                    ):
+                        watchlist_skipped.append({
+                            "recommendation_id": recommendation_id,
+                            "option_symbol": symbol,
+                            "reason": "calculated_target_or_stop_invalid",
+                        })
+                        continue
+                    locked_details = dict(details)
+                    locked_details.update({
+                        "target_price": format(target_price, ".4f"),
+                        "stop_price": format(stop_price, ".4f"),
+                        "levels_locked_at": observed_at,
+                        "levels_source": "user_configured_paper_risk",
+                    })
+                    try:
+                        store.transition_recommendation(
+                            owner_id, recommendation_id=recommendation_id,
+                            expected_status="PENDING", new_status="PENDING",
+                            payload=locked_details,
+                        )
+                    except Exception:
+                        watchlist_skipped.append({
+                            "recommendation_id": recommendation_id,
+                            "option_symbol": symbol,
+                            "reason": "trade_levels_save_conflict",
+                        })
+                        continue
+                if (
+                    not math.isfinite(target_price) or target_price <= entry_price
+                    or not math.isfinite(stop_price) or stop_price <= 0 or stop_price >= entry_price
+                ):
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "saved_target_or_stop_invalid",
+                    })
+                    continue
+                current_values[-1]["target_price"] = target_price
+                current_values[-1]["stop_price"] = stop_price
+                exit_reason = "TARGET" if price >= target_price else (
+                    "STOP_LOSS" if price <= stop_price else None
+                )
+                if not exit_reason:
+                    continue
+                outcome = "TARGET_HIT" if exit_reason == "TARGET" else "STOP_LOSS_HIT"
+                final_details = dict(details)
+                final_details.update({
+                    "target_price": format(target_price, ".4f"),
+                    "stop_price": format(stop_price, ".4f"),
+                    "exit_price": format(price, ".4f"),
+                    "exit_observed_at": observed_at,
+                    "outcome": "WIN" if exit_reason == "TARGET" else "LOSS",
+                    "outcome_status": outcome,
+                    "outcome_source": "verified_read_only_market_quote",
+                    "outcome_note": "Paper-only watchlist outcome. No broker order was sent.",
+                })
+                try:
+                    store.transition_recommendation(
+                        owner_id, recommendation_id=recommendation_id,
+                        expected_status="PENDING", new_status="NOT_TAKEN",
+                        payload=final_details,
+                    )
+                except Exception:
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "outcome_history_save_conflict",
+                    })
+                    continue
+                watchlist_closed.append({
+                    "recommendation_id": recommendation_id,
+                    "option_symbol": symbol,
+                    "outcome": "WIN" if exit_reason == "TARGET" else "LOSS",
+                    "outcome_status": outcome,
+                    "exit_price": price,
+                    "target_price": target_price,
+                    "stop_price": stop_price,
+                    "observed_at": observed_at,
                 })
             except (ValueError, TypeError, KeyError, OverflowError):
-                continue
-            except INDstocksAPIError:
-                continue
+                watchlist_skipped.append({
+                    "recommendation_id": recommendation_id,
+                    "option_symbol": symbol,
+                    "reason": "market_data_or_level_validation_failed",
+                })
+            except INDstocksAPIError as exc:
+                watchlist_skipped.append({
+                    "recommendation_id": recommendation_id,
+                    "option_symbol": symbol,
+                    "reason": "market_data_rate_limited" if exc.status_code == 429 else "market_data_unavailable",
+                })
 
         log_audit(
             "paper_auto_exit_monitor", target="active_paper_positions", status="success",
@@ -5361,6 +5505,9 @@ def trading_paper_monitor_positions():
             "success": True, "mode": "PAPER",
             "monitored_count": len(open_trades), "closed_count": len(closed),
             "skipped_count": len(skipped), "closed": closed, "skipped": skipped,
+            "watchlist_closed_count": len(watchlist_closed),
+            "watchlist_closed": watchlist_closed,
+            "watchlist_skipped": watchlist_skipped,
             "current_values": current_values,
             "live_orders_enabled": False,
         })
