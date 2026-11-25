@@ -5317,29 +5317,13 @@ def trading_paper_monitor_positions():
                     "reason": "verified_contract_details_missing",
                 })
                 continue
-            if not valid_risk_settings:
-                watchlist_skipped.append({
-                    "recommendation_id": recommendation_id,
-                    "option_symbol": symbol,
-                    "reason": "risk_amount_or_ratio_not_configured",
-                })
-                continue
             try:
                 entry_price = float(details.get("observed_premium"))
-                point_value = point_values[underlying]
-                target_points = math.floor(risk_amount / point_value)
-                target_price = entry_price + target_points
-                stop_price = entry_price - (target_points / risk_reward_ratio)
-                if (
-                    not math.isfinite(entry_price) or entry_price <= 0
-                    or target_points <= 0
-                    or not math.isfinite(target_price) or target_price <= entry_price
-                    or not math.isfinite(stop_price) or stop_price <= 0 or stop_price >= entry_price
-                ):
+                if not math.isfinite(entry_price) or entry_price <= 0:
                     watchlist_skipped.append({
                         "recommendation_id": recommendation_id,
                         "option_symbol": symbol,
-                        "reason": "calculated_target_or_stop_invalid",
+                        "reason": "invalid_observed_entry_premium",
                     })
                     continue
                 quote_key = (underlying, expiry, security_id, side)
@@ -5397,9 +5381,31 @@ def trading_paper_monitor_positions():
                     "option_symbol": symbol,
                     "current_value": price,
                     "observed_at": observed_at,
-                    "target_price": target_price,
-                    "stop_price": stop_price,
                 })
+                if not valid_risk_settings:
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "risk_amount_or_ratio_not_configured",
+                    })
+                    continue
+                point_value = point_values[underlying]
+                target_points = math.floor(risk_amount / point_value)
+                target_price = entry_price + target_points
+                stop_price = entry_price - (target_points / risk_reward_ratio)
+                if (
+                    target_points <= 0
+                    or not math.isfinite(target_price) or target_price <= entry_price
+                    or not math.isfinite(stop_price) or stop_price <= 0 or stop_price >= entry_price
+                ):
+                    watchlist_skipped.append({
+                        "recommendation_id": recommendation_id,
+                        "option_symbol": symbol,
+                        "reason": "calculated_target_or_stop_invalid",
+                    })
+                    continue
+                current_values[-1]["target_price"] = target_price
+                current_values[-1]["stop_price"] = stop_price
                 exit_reason = "TARGET" if price >= target_price else (
                     "STOP_LOSS" if price <= stop_price else None
                 )
