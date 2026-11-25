@@ -1719,9 +1719,11 @@
     return cell;
   }
 
+  let tradeTrackerRefreshInFlight = false;
   async function loadTradeTracker() {
-    if (!tradeTrackerRows || !tradeTrackerStatus) return;
-    tradeTrackerStatus.textContent = 'Loading saved recommendation history…';
+    if (!tradeTrackerRows || !tradeTrackerStatus || tradeTrackerRefreshInFlight) return;
+    tradeTrackerRefreshInFlight = true;
+    if (!tradeTrackerRows.children.length) tradeTrackerStatus.textContent = 'Loading saved recommendation history…';
     try {
       const response = await fetch('/api/trading/paper/recommendations?limit=10&offset=0', {
         method: 'GET', credentials: 'same-origin', cache: 'no-store',
@@ -1864,6 +1866,8 @@
       cell.colSpan = 8;
       tradeTrackerRows.appendChild(row);
       tradeTrackerStatus.textContent = error instanceof Error ? error.message : 'Trade Tracker is unavailable.';
+    } finally {
+      tradeTrackerRefreshInFlight = false;
     }
   }
 
@@ -2086,6 +2090,11 @@
   }
 
   loadTradeTracker();
+  // Refresh only Trade Tracker data every five seconds; never reload the page.
+  // Pause while this browser tab is hidden and avoid overlapping requests.
+  window.setInterval(() => {
+    if (!document.hidden) loadTradeTracker();
+  }, 5000);
   loadAIProbabilityRecommendations();
 
   // Load owner settings before requesting a paper-ledger snapshot. A first-time
