@@ -393,6 +393,86 @@
     }
   }
 
+  function renderRecommendationDiagnostics() {
+    const reasonNode=document.getElementById('recommendationDiagnosticsReason');
+    const blockersNode=document.getElementById('recommendationBlockers');
+    const watchlistNode=document.getElementById('recommendationWatchlistRows');
+    const metricNodes={
+      contracts:document.getElementById('diagnosticContracts'),
+      quotes:document.getElementById('diagnosticQuotes'),
+      rankable:document.getElementById('diagnosticRankable'),
+      affordable:document.getElementById('diagnosticAffordable')
+    };
+    if(!reasonNode||!blockersNode||!watchlistNode)return;
+    if(!scannerData||!Array.isArray(scannerData.expiries)){
+      reasonNode.textContent='Scanner data is not available yet. Check the read-only broker connection and retry the scan.';
+      Object.values(metricNodes).forEach(node=>{if(node)node.textContent='—';});
+      blockersNode.replaceChildren();watchlistNode.replaceChildren();
+      const row=document.createElement('tr'),cell=document.createElement('td');
+      cell.colSpan=5;cell.textContent='No verified scanner data. No candidate has been invented.';
+      row.appendChild(cell);watchlistNode.appendChild(row);return;
+    }
+    const expiryFilter=scannerExpiry&&scannerExpiry.value,sideFilter=scannerSide&&scannerSide.value;
+    const entries=[];
+    for(const expiry of scannerData.expiries){
+      if(expiryFilter&&expiry.expiry!==expiryFilter)continue;
+      for(const contract of Array.isArray(expiry.contracts)?expiry.contracts:[]){
+        if(sideFilter&&contract.option_type!==sideFilter)continue;
+        entries.push({expiry:expiry.expiry,contract});
+      }
+    }
+    const quoted=entries.filter(item=>item.contract&&item.contract.quote_status==='available'&&isValidQuoteObject(item.contract.quote));
+    const ranking=window.JarvisTradingRanking;
+    const ranked=ranking&&typeof ranking.rankAffordableContracts==='function'?ranking.rankAffordableContracts(quoted):[];
+    const affordable=quoted.filter(item=>affordabilityLabel(item.contract).startsWith('Affordable')).length;
+    if(metricNodes.contracts)metricNodes.contracts.textContent=displayValue(entries.length,0);
+    if(metricNodes.quotes)metricNodes.quotes.textContent=displayValue(quoted.length,0);
+    if(metricNodes.rankable)metricNodes.rankable.textContent=displayValue(ranked.length,0);
+    if(metricNodes.affordable)metricNodes.affordable.textContent=displayValue(affordable,0);
+    reasonNode.textContent='No validated recommendation is published. The current probability model has not passed independent out-of-time validation for live option contracts. Liquidity and 4/5 indicator consensus are research filters only; they cannot be presented as a win probability.';
+    const reasons=[];
+    const noQuote=entries.length-quoted.length;
+    let missingOi=0,missingVolume=0,missingBidAsk=0,invalidBook=0;
+    for(const item of quoted){
+      const quote=item.contract.quote||{};
+      const oi=safeFiniteNumber(quote.oi),volume=safeFiniteNumber(quote.volume);
+      const bid=safeFiniteNumber(quote.top_bid_price),ask=safeFiniteNumber(quote.top_ask_price);
+      if(!Number.isFinite(oi)||oi<=0)missingOi++;
+      if(!Number.isFinite(volume)||volume<=0)missingVolume++;
+      if(!Number.isFinite(bid)||bid<=0||!Number.isFinite(ask)||ask<=0)missingBidAsk++;
+      else if(ask<bid)invalidBook++;
+    }
+    if(noQuote)reasons.push(noQuote+' contract(s) have no verified quote.');
+    if(missingOi)reasons.push(missingOi+' quoted contract(s) are missing positive open interest.');
+    if(missingVolume)reasons.push(missingVolume+' quoted contract(s) are missing positive volume.');
+    if(missingBidAsk)reasons.push(missingBidAsk+' quoted contract(s) are missing a valid bid/ask pair.');
+    if(invalidBook)reasons.push(invalidBook+' quoted contract(s) have crossed bid/ask prices.');
+    if(!ranked.length&&quoted.length)reasons.push('No quoted contract currently passes every liquidity-ranking input.');
+    if(!affordable)reasons.push('No verified quote currently passes the user-entered affordability estimate, or required capital/cost inputs are incomplete.');
+    reasons.push('Probability gate: NOT VALIDATED. No percentage or trade recommendation will be fabricated.');
+    blockersNode.replaceChildren();
+    for(const reason of reasons){const item=document.createElement('li');item.textContent=reason;blockersNode.appendChild(item);}
+    watchlistNode.replaceChildren();
+    const candidates=ranked.length?ranked.slice(0,5):quoted.slice(0,5);
+    if(!candidates.length){
+      const row=document.createElement('tr'),cell=document.createElement('td');
+      cell.colSpan=5;cell.textContent='No verified quote candidates for the selected filters.';
+      row.appendChild(cell);watchlistNode.appendChild(row);return;
+    }
+    const rankedSymbols=new Set(ranked.map(item=>item.contract.trading_symbol));
+    for(const candidate of candidates){
+      const contract=candidate.contract,quote=contract.quote||{};
+      const isRanked=rankedSymbols.has(contract.trading_symbol);
+      const note=isRanked?'Liquidity-ranked research candidate · probability not validated':'Not liquidity-rankable · review missing OI, volume or bid/ask data';
+      const row=document.createElement('tr');
+      const values=[contract.trading_symbol||'Symbol unavailable',candidate.expiry||'—',
+        Number.isFinite(safeFiniteNumber(quote.last_price))?'₹'+displayValue(quote.last_price):'—',
+        isRanked?displayValue(candidate.liquidity_score,1)+'/100':'Unranked',note];
+      for(const value of values){const cell=document.createElement('td');cell.textContent=String(value);row.appendChild(cell);}
+      watchlistNode.appendChild(row);
+    }
+  }
+
   function renderScannerRows() {
     if (!scannerData || !scannerRows) {
       renderDerivativesSummary();
@@ -448,6 +528,7 @@
     const rows = rankedRows.length
       ? rankedRows.slice(0, 5)
       : quotedRows.slice(0, 5);
+    renderRecommendationDiagnostics();
     scannerRows.replaceChildren();
     if (scannerSummary) {
       const quoteCoverage = matchingContracts
