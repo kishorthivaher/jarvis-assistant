@@ -142,6 +142,43 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
         )
         self.assertEqual(client.get_option_chain.call_count, 2)
 
+    def test_scan_expands_to_discovered_strikes_and_reports_safety_cap(self):
+        client = INDstocksReadOnlyClient("private-token", session=Mock())
+        client.get_index_security_id = Mock(return_value={
+            "underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"
+        })
+        client.list_expiries = Mock(return_value=["2026-11-26"])
+        client.search_option_contracts = Mock(return_value=[
+            {"expiry": "2026-11-26", "strike_price": strike, "option_type": "CE"}
+            for strike in range(1000, 3003)
+        ])
+        client.get_option_chain = Mock(return_value={"strikes": {}})
+
+        result = client.scan_index_options("NIFTY")
+
+        self.assertEqual(client.get_option_chain.call_args.kwargs["strike_count"], 1000)
+        self.assertEqual(result["quote_strike_limit_per_expiry"], 1000)
+        self.assertEqual(result["strike_request_truncated_expiry_count"], 1)
+        self.assertEqual(result["expiries"][0]["discovered_strike_count"], 2003)
+        self.assertTrue(result["expiries"][0]["strike_request_truncated"])
+
+    def test_scan_requests_enough_strikes_for_an_uneven_discovered_ladder(self):
+        client = INDstocksReadOnlyClient("private-token", session=Mock())
+        client.get_index_security_id = Mock(return_value={
+            "underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"
+        })
+        client.list_expiries = Mock(return_value=["2026-11-26"])
+        client.search_option_contracts = Mock(return_value=[
+            {"expiry": "2026-11-26", "strike_price": strike, "option_type": "CE"}
+            for strike in (25000, 25050, 25100, 25150)
+        ])
+        client.get_option_chain = Mock(return_value={"strikes": {}})
+
+        result = client.scan_index_options("NIFTY")
+
+        self.assertEqual(client.get_option_chain.call_args.kwargs["strike_count"], 4)
+        self.assertFalse(result["expiries"][0]["strike_request_truncated"])
+
     def test_scan_keeps_contracts_visible_when_one_expiry_chain_fails(self):
         client = INDstocksReadOnlyClient("private-token", session=Mock())
         client.get_index_security_id = Mock(return_value={
