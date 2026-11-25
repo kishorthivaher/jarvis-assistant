@@ -658,5 +658,102 @@ class TradingRouteIntegrationTests(unittest.TestCase):
         self.assertEqual(api.headers.get("Expires"), "0")
 
 
+    def test_option_premium_indicators_route_returns_verified_contract_indicators(self):
+        candles = [
+            {"timestamp": 1795348200 + index * 300, "open": 100 + index,
+             "high": 102 + index, "low": 99 + index,
+             "close": 101 + index, "volume": 1000}
+            for index in range(40)
+        ]
+        snapshot = {
+            "status": "ready", "candle_count": 40, "latest_close": 140,
+            "latest": {
+                "rsi_14": 68.0, "ema_9": 138.0, "ema_20": 132.0,
+                "macd_histogram": 1.5, "adx_14": 27.0,
+                "supertrend": {"direction": "bullish"},
+            },
+        }
+        with patch.dict(os.environ, {"INDSTOCKS_ACCESS_TOKEN": "test-only-token"}):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                client = client_factory.return_value
+                client.list_expiries.return_value = ["2026-12-01"]
+                client.search_option_contracts.return_value = [{
+                    "security_id": "12345", "option_type": "CE",
+                    "trading_symbol": "NIFTY26DEC0125800CE",
+                    "lot_size": 65, "strike_price": 25800,
+                }]
+                client.get_historical_candles.return_value = {
+                    "candles": {"NFO_12345": candles}
+                }
+                with patch.object(
+                    jarvis_app, "calculate_indicators", return_value=snapshot
+                ) as calculate:
+                    response = self.client.get(
+                        "/api/trading/indstocks/option-indicators/NIFTY/2026-12-01"
+                        "?security_id=12345&interval=5minute"
+                        "&start_time=1795348000&end_time=1795359000"
+                    )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["success"])
+        self.assertEqual(payload["trading_symbol"], "NIFTY26DEC0125800CE")
+        self.assertEqual(payload["security_id"], "12345")
+        self.assertEqual(payload["candle_count"], 40)
+        self.assertEqual(payload["indicators"], snapshot)
+        self.assertIsNone(payload["probability"])
+        self.assertEqual(
+            payload["probability_status"],
+            "historical_model_not_validated_for_live_contract",
+        )
+        client.get_historical_candles.assert_called_once_with(
+            interval="5minute", scrip_codes=["NFO_12345"],
+            start_time=1795348000, end_time=1795359000,
+        )
+        calculate.assert_called_once_with(candles)
+
+    def test_option_premium_indicators_route_reports_no_candles_without_probability(self):
+        with patch.dict(os.environ, {"INDSTOCKS_ACCESS_TOKEN": "test-only-token"}):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                client = client_factory.return_value
+                client.list_expiries.return_value = ["2026-12-01"]
+                client.search_option_contracts.return_value = [{
+                    "security_id": "12345", "option_type": "PE",
+                    "trading_symbol": "NIFTY26DEC0125800PE",
+                    "lot_size": 65,
+                }]
+                client.get_historical_candles.return_value = {
+                    "candles": {"NFO_12345": []}
+                }
+                response = self.client.get(
+                    "/api/trading/indstocks/option-indicators/NIFTY/2026-12-01"
+                    "?security_id=12345&start_time=1795348000&end_time=1795359000"
+                )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["success"])
+        self.assertEqual(payload["candle_count"], 0)
+        self.assertIsNone(payload["indicators"])
+        self.assertIsNone(payload["probability"])
+        self.assertEqual(payload["probability_status"], "insufficient_data")
+
+    def test_option_premium_indicators_route_rejects_unverified_security_id(self):
+        with patch.dict(os.environ, {"INDSTOCKS_ACCESS_TOKEN": "test-only-token"}):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                client = client_factory.return_value
+                client.list_expiries.return_value = ["2026-12-01"]
+                client.search_option_contracts.return_value = []
+                response = self.client.get(
+                    "/api/trading/indstocks/option-indicators/NIFTY/2026-12-01"
+                    "?security_id=99999&start_time=1795348000&end_time=1795359000"
+                )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("not part of the verified current option chain",
+                      response.get_json()["error"])
+        client.get_historical_candles.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
