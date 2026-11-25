@@ -5280,6 +5280,23 @@ def trading_paper_monitor_positions():
         except (TypeError, ValueError, OverflowError):
             risk_amount = float("nan")
             risk_reward_ratio = float("nan")
+
+        # The watchlist risk amount is optional browser UI state. If it has
+        # never been entered, use the owner's saved server-side max loss per
+        # trade so target/stop levels can still be locked consistently.
+        if raw_risk_amount in (None, ""):
+            try:
+                saved_settings = store.get_settings(owner_id)
+                saved_trade_limit = (
+                    saved_settings.get("max_trade_loss_amount")
+                    if isinstance(saved_settings, dict) else None
+                )
+                saved_trade_limit = float(saved_trade_limit)
+                if math.isfinite(saved_trade_limit) and saved_trade_limit > 0:
+                    risk_amount = saved_trade_limit
+            except (TypeError, ValueError, OverflowError):
+                pass
+
         valid_risk_settings = (
             math.isfinite(risk_amount) and risk_amount > 0
             and math.isfinite(risk_reward_ratio)
