@@ -10,6 +10,8 @@ import hashlib
 import hmac
 import json
 import math
+import threading
+import time
 from urllib.parse import urlsplit
 
 from functools import wraps
@@ -6381,6 +6383,66 @@ def trading_indstocks_indices():
             status = 429 if exc.status_code == 429 else 502
         return jsonify({"success": False, "error": str(exc)}), status
 
+
+
+# Index IDs are cached so the 3-second price refresh does not redownload the
+# exchange instrument master on every request.
+_MARKET_INDEX_CACHE = {"expires_at": 0.0, "indices": None}
+_MARKET_INDEX_CACHE_LOCK = threading.Lock()
+_MARKET_INDEX_ALIASES = {"NIFTY": ("NSE", "NIFTY 50"), "BANKNIFTY": ("NSE", "NIFTY BANK"), "SENSEX": ("BSE", "SENSEX")}
+_MARKET_HOLIDAYS_2026 = {"2026-01-15","2026-01-26","2026-03-03","2026-03-26","2026-03-31","2026-04-03","2026-04-14","2026-05-01","2026-05-28","2026-06-26","2026-09-14","2026-10-02","2026-10-20","2026-11-10","2026-11-24","2026-12-25"}
+
+def _cached_market_index_ids(client):
+    now=time.monotonic()
+    with _MARKET_INDEX_CACHE_LOCK:
+        cached=_MARKET_INDEX_CACHE.get("indices")
+        if cached and now<_MARKET_INDEX_CACHE.get("expires_at",0):
+            return [dict(item) for item in cached]
+        rows=client.list_index_instruments()
+        resolved=[]
+        for underlying,expected in _MARKET_INDEX_ALIASES.items():
+            matches=[row for row in rows if (str(row.get("exchange","")).upper(),str(row.get("index_name","")).upper())==expected]
+            unique={(row["exchange"],row["security_id"]) for row in matches}
+            if len(unique)!=1: raise INDstocksAPIError("Index security ID could not be resolved uniquely from the instrument master.")
+            exchange,security_id=next(iter(unique))
+            resolved.append({"underlying":underlying,"exchange":exchange,"security_id":security_id})
+        _MARKET_INDEX_CACHE["indices"]=[dict(item) for item in resolved]
+        _MARKET_INDEX_CACHE["expires_at"]=now+21600
+        return resolved
+
+def _is_regular_indian_market_session(now):
+    if now.weekday()>=5 or now.date().isoformat() in _MARKET_HOLIDAYS_2026:return False
+    minutes=now.hour*60+now.minute
+    return 555<=minutes<930
+
+@app.route("/api/trading/indstocks/market-snapshot",methods=["GET"])
+@login_required
+def trading_indstocks_market_snapshot():
+    """Read-only current index values for the JARVIS market overview."""
+    if not _indstocks_configured():return jsonify({"success":False,"error":"INDstocks token is not configured."}),503
+    try:
+        client=_indstocks_client()
+        indices=_cached_market_index_ids(client)
+        codes=[f"{item['exchange']}_{item['security_id']}" for item in indices]
+        quotes=client.get_full_quotes(codes).get("quotes",{})
+        results=[]
+        for item,code in zip(indices,codes):
+            quote=quotes.get(code)
+            if not isinstance(quote,dict):continue
+            row={"underlying":item["underlying"],"live_price":quote.get("live_price")}
+            if "day_change" in quote:row["day_change"]=quote["day_change"]
+            if "day_change_percentage" in quote:row["day_change_percentage"]=quote["day_change_percentage"]
+            results.append(row)
+        now=datetime.now(ZoneInfo("Asia/Kolkata"))
+        market_status="DATA_UNAVAILABLE" if len(results)!=len(indices) else ("LIVE" if _is_regular_indian_market_session(now) else "CLOSED")
+        return jsonify({"success":True,"indices":results,"market_status":market_status,"checked_at":int(now.timestamp()),"mode":"read_only"})
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401,403):
+            _record_indstocks_owner_alert("indstocks_token_attention","warning","Broker authentication rejected","The broker rejected the current access token. Verify authentication settings.")
+            status=503
+        else:status=429 if exc.status_code==429 else 502
+        return jsonify({"success":False,"error":str(exc)}),status
+    except ValueError as exc:return jsonify({"success":False,"error":str(exc)}),400
 
 @app.route("/api/trading/indstocks/option-chain/<underlying>/<expiry>", methods=["GET"])
 @login_required
