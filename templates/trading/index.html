@@ -87,6 +87,35 @@
         <p>See every JARVIS idea and its outcome. Open ideas are listed first; completed, stopped or cancelled ideas are kept in history. An idea is recorded even if you do not take the paper trade.</p>
         <p class="section-footnote">Entry = planned buy price · Target = planned exit with profit · Stop-loss = planned exit to limit loss · Probability = model estimate, not a guarantee.</p>
 
+        <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
+          <label>Minimum win probability (%)<input id="aiWinThreshold" type="number" min="0" max="100" step="1" value="70" inputmode="numeric"></label>
+          <label>Risk Amount (₹)<input id="aiRiskAmount" type="number" min="1" step="1" placeholder="Enter your risk amount" inputmode="numeric"></label>
+          <label>Loss ratio : Profit ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1">1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2" selected>1 : 2</option><option value="3">1 : 3</option></select></label>
+          <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
+        </div>
+        <h3>Open recommendations</h3>
+        <p class="section-footnote">These are ideas JARVIS has already recorded. Use the Action column to manage an eligible paper-trade idea.</p>
+        <div class="table-wrap">
+          <table class="trade-tracker-table">
+            <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
+            <tbody id="tradeTrackerRows">
+              <tr><td colspan="10">Loading current recommendations…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>Past recommendations · Last 15 days</h3>
+        <p class="section-footnote">This list shows how earlier ideas ended. Past results do not predict future results.</p>
+        <div class="table-wrap">
+          <table class="trade-tracker-table">
+            <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
+            <tbody id="tradeTrackerHistoryRows">
+              <tr><td colspan="10">Loading recommendation history…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p id="tradeTrackerStatus" class="scanner-summary" role="status" aria-live="polite">Loading your private recommendation history…</p>
+      </section>
+
       <section class="capital-card" id="settings">
         <div class="capital-intro">
           <div class="eyebrow">CAPITAL & RISK FILTER</div>
@@ -126,35 +155,6 @@
           </label>
         </div>
         <p class="section-footnote">Affordability is calculated per complete lot using the displayed option premium, your cost estimates and a two-sided slippage estimate. Missing quotes or estimates are never marked affordable. This is not broker funds, margin or strategy-risk validation.</p>
-      </section>
-
-        <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
-          <label>Minimum win probability (%)<input id="aiWinThreshold" type="number" min="0" max="100" step="1" value="70" inputmode="numeric"></label>
-          <label>Risk Amount (₹)<input id="aiRiskAmount" type="number" min="1" step="1" placeholder="Enter your risk amount" inputmode="numeric"></label>
-          <label>Loss ratio : Profit ratio<select id="aiRiskRewardRatio"><option value="1">1 : 1</option><option value="1.1">1 : 1.1</option><option value="1.5">1 : 1.5</option><option value="2" selected>1 : 2</option><option value="3">1 : 3</option></select></label>
-          <small id="aiProbabilitySettingsStatus" class="section-footnote">70% is a minimum display filter, not a guaranteed win rate. Settings are saved in this browser.</small>
-        </div>
-        <h3>Open recommendations</h3>
-        <p class="section-footnote">These are ideas JARVIS has already recorded. Use the Action column to manage an eligible paper-trade idea.</p>
-        <div class="table-wrap">
-          <table class="trade-tracker-table">
-            <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
-            <tbody id="tradeTrackerRows">
-              <tr><td colspan="10">Loading current recommendations…</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <h3>Past recommendations · Last 15 days</h3>
-        <p class="section-footnote">This list shows how earlier ideas ended. Past results do not predict future results.</p>
-        <div class="table-wrap">
-          <table class="trade-tracker-table">
-            <thead><tr><th>S.No</th><th>Option</th><th>Entry</th><th>Target</th><th>Stoploss</th><th>Current Value</th><th>Profit</th><th>Win Probability</th><th>Win or Loss</th><th>Action</th></tr></thead>
-            <tbody id="tradeTrackerHistoryRows">
-              <tr><td colspan="10">Loading recommendation history…</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p id="tradeTrackerStatus" class="scanner-summary" role="status" aria-live="polite">Loading your private recommendation history…</p>
       </section>
 
 
