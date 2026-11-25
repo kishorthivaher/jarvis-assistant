@@ -1808,6 +1808,50 @@
 
   const aiProbabilityRows = document.getElementById('aiProbabilityRows');
   const aiProbabilityStatus = document.getElementById('aiProbabilityStatus');
+  const aiWinThreshold = document.getElementById('aiWinThreshold');
+  const aiRiskRewardRatio = document.getElementById('aiRiskRewardRatio');
+  const aiProbabilitySettingsStatus = document.getElementById('aiProbabilitySettingsStatus');
+  const aiProbabilityPreferencesKey = 'jarvis.aiProbability.preferences.v1';
+  function loadAIProbabilityPreferences() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(aiProbabilityPreferencesKey) || '{}');
+      const threshold = Number(saved.winThreshold);
+      const ratio = String(saved.riskRewardRatio || '1.1');
+      if (aiWinThreshold && Number.isFinite(threshold) && threshold >= 0 && threshold <= 100) aiWinThreshold.value = String(threshold);
+      if (aiRiskRewardRatio && ['1', '1.1', '1.5', '2', '3'].includes(ratio)) aiRiskRewardRatio.value = ratio;
+    } catch (_error) {
+      if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Browser settings could not be loaded; using 70% and 1:1.1 defaults.';
+    }
+  }
+  function saveAIProbabilityPreferences() {
+    const threshold = safeFiniteNumber(aiWinThreshold && aiWinThreshold.value);
+    const ratio = String(aiRiskRewardRatio && aiRiskRewardRatio.value || '');
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100 || !['1', '1.1', '1.5', '2', '3'].includes(ratio)) {
+      if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Enter a win threshold from 0 to 100 and choose a supported ratio.';
+      return false;
+    }
+    try {
+      window.localStorage.setItem(aiProbabilityPreferencesKey, JSON.stringify({ winThreshold: threshold, riskRewardRatio: ratio }));
+      if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Saved in this browser · minimum ' + threshold + '% · risk/reward 1:' + ratio + '.';
+      return true;
+    } catch (_error) {
+      if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Could not save browser preferences. Current selections will still apply until this page closes.';
+      return false;
+    }
+  }
+  loadAIProbabilityPreferences();
+  if (aiWinThreshold) aiWinThreshold.addEventListener('change', () => { saveAIProbabilityPreferences(); loadAIProbabilityRecommendations(); });
+  if (aiRiskRewardRatio) aiRiskRewardRatio.addEventListener('change', () => {
+    saveAIProbabilityPreferences();
+    if (possibilityRatio) {
+      possibilityRatio.value = aiRiskRewardRatio.value;
+      updatePossibilityDiagram();
+    }
+  });
+  if (possibilityRatio && aiRiskRewardRatio) {
+    possibilityRatio.value = aiRiskRewardRatio.value;
+    updatePossibilityDiagram();
+  }
 
   async function loadAIProbabilityRecommendations() {
     if (!aiProbabilityRows || !aiProbabilityStatus) return;
@@ -1819,20 +1863,21 @@
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'AI recommendations are unavailable.');
+      const minimumProbability = safeFiniteNumber(aiWinThreshold && aiWinThreshold.value) / 100;
       const records = (Array.isArray(payload.recommendations) ? payload.recommendations : [])
         .filter(item => {
           const details = item && item.recommendation ? item.recommendation : {};
           const probability = Number(details.probability);
           return item.status === 'PENDING' && details.probability_status === 'validated_current' &&
-            Number.isFinite(probability) && probability >= 0 && probability <= 1;
+            Number.isFinite(probability) && probability >= minimumProbability && probability <= 1;
         }).slice(0, 10);
       aiProbabilityRows.replaceChildren();
       if (!records.length) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 7;
+        cell.colSpan = 8;
         cell.className = 'ai-empty-cell';
-        cell.textContent = 'Insufficient data · No independently validated current AI recommendation is available.';
+        cell.textContent = 'No independently validated current recommendation meets the selected ' + displayValue(minimumProbability * 100, 0) + '% minimum filter.';
         row.appendChild(cell);
         aiProbabilityRows.appendChild(row);
         aiProbabilityStatus.textContent = 'No current probability is published. Historical walk-forward results are research only and cannot unlock Apply.';
@@ -1841,10 +1886,22 @@
       records.forEach(item => {
         const details = item.recommendation || {};
         const row = document.createElement('tr');
+        const premium = safeFiniteNumber(details.entry_price);
+        const lotSizeForAmount = safeFiniteNumber(details.lot_size);
+        const lotsForAmount = safeFiniteNumber(details.lots);
+        const entryCharges = safeFiniteNumber(details.entry_charges);
+        const exitCharges = safeFiniteNumber(details.exit_charges_estimate);
+        const slippagePerUnit = safeFiniteNumber(details.slippage_per_unit);
+        const requiredAmount = [premium, lotSizeForAmount, lotsForAmount, entryCharges, exitCharges, slippagePerUnit].every(Number.isFinite) &&
+          premium > 0 && Number.isInteger(lotSizeForAmount) && lotSizeForAmount > 0 &&
+          Number.isInteger(lotsForAmount) && lotsForAmount > 0 && entryCharges >= 0 && exitCharges >= 0 && slippagePerUnit >= 0
+          ? premium * lotSizeForAmount * lotsForAmount + entryCharges + exitCharges + slippagePerUnit * lotSizeForAmount * lotsForAmount
+          : NaN;
         const values = [
           item.option_symbol,
           '₹' + displayValue(details.entry_price),
           '₹' + displayValue(details.target_price),
+          Number.isFinite(requiredAmount) ? '₹' + displayValue(requiredAmount) : 'Not verified',
           '₹' + displayValue(details.stop_price),
           displayValue(Number(details.probability) * 100, 1) + '%'
         ];
