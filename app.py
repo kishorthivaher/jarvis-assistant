@@ -6389,7 +6389,7 @@ def trading_indstocks_indices():
 # exchange instrument master on every request.
 _MARKET_INDEX_CACHE = {"expires_at": 0.0, "indices": None}
 _MARKET_INDEX_CACHE_LOCK = threading.Lock()
-_MARKET_INDEX_ALIASES = {"NIFTY": ("NSE", "NIFTY 50"), "BANKNIFTY": ("NSE", "NIFTY BANK"), "SENSEX": ("BSE", "SENSEX")}
+_MARKET_INDEX_ALIASES = {"NIFTY": {("NSE", "NIFTY 50")}, "BANKNIFTY": {("NSE", "NIFTY BANK"), ("NSE", "BANK NIFTY")}, "SENSEX": {("BSE", "SENSEX")}}
 _MARKET_HOLIDAYS_2026 = {"2026-01-15","2026-01-26","2026-03-03","2026-03-26","2026-03-31","2026-04-03","2026-04-14","2026-05-01","2026-05-28","2026-06-26","2026-09-14","2026-10-02","2026-10-20","2026-11-10","2026-11-24","2026-12-25"}
 
 def _cached_market_index_ids(client):
@@ -6401,7 +6401,7 @@ def _cached_market_index_ids(client):
         rows=client.list_index_instruments()
         resolved=[]
         for underlying,expected in _MARKET_INDEX_ALIASES.items():
-            matches=[row for row in rows if (str(row.get("exchange","")).upper(),str(row.get("index_name","")).upper())==expected]
+            matches=[row for row in rows if (str(row.get("exchange","")).upper(),str(row.get("index_name","")).upper()) in expected]
             unique={(row["exchange"],row["security_id"]) for row in matches}
             if len(unique)!=1: raise INDstocksAPIError("Index security ID could not be resolved uniquely from the instrument master.")
             exchange,security_id=next(iter(unique))
