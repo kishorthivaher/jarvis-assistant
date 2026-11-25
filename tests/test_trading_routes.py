@@ -42,6 +42,77 @@ class TradingRouteIntegrationTests(unittest.TestCase):
 
 
 
+    def test_shortlist_ltp_rejects_unsupported_underlying_before_provider_call(self):
+        with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                response = self.client.get(
+                    "/api/trading/indstocks/shortlist-ltp?underlying=UNKNOWN&security_ids=123"
+                )
+        self.assertEqual(response.status_code, 400)
+        client_factory.assert_not_called()
+
+    def test_shortlist_ltp_rejects_invalid_or_more_than_five_ids_before_provider_call(self):
+        cases = ("abc", "12,../13", "1,2,3,4,5,6")
+        for ids in cases:
+            with self.subTest(ids=ids):
+                with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
+                    with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                        response = self.client.get(
+                            "/api/trading/indstocks/shortlist-ltp"
+                            f"?underlying=NIFTY&security_ids={ids}"
+                        )
+                self.assertEqual(response.status_code, 400)
+                client_factory.assert_not_called()
+
+    def test_shortlist_ltp_returns_only_requested_read_only_prices(self):
+        provider = MagicMock()
+        provider.get_ltp_quotes.return_value = {
+            "quotes": {
+                "NFO_101": {"live_price": 123.45},
+                "NFO_202": {"live_price": 67.8},
+                "NFO_999": {"live_price": 999.0},
+            }
+        }
+        with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
+            with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
+                response = self.client.get(
+                    "/api/trading/indstocks/shortlist-ltp"
+                    "?underlying=NIFTY&security_ids=101,202"
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {
+            "success": True,
+            "underlying": "NIFTY",
+            "quotes": {"101": 123.45, "202": 67.8},
+            "mode": "read_only",
+        })
+        provider.get_ltp_quotes.assert_called_once_with(["NFO_101", "NFO_202"])
+
+    def test_shortlist_ltp_uses_bfo_segment_for_sensex(self):
+        provider = MagicMock()
+        provider.get_ltp_quotes.return_value = {
+            "quotes": {"BFO_303": {"live_price": 55.5}}
+        }
+        with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
+            with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
+                response = self.client.get(
+                    "/api/trading/indstocks/shortlist-ltp"
+                    "?underlying=SENSEX&security_ids=303"
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["quotes"], {"303": 55.5})
+        provider.get_ltp_quotes.assert_called_once_with(["BFO_303"])
+
+    def test_shortlist_ltp_reports_unconfigured_broker_without_provider_call(self):
+        with patch.object(jarvis_app, "_indstocks_configured", return_value=False):
+            with patch.object(jarvis_app, "_indstocks_client") as client_factory:
+                response = self.client.get(
+                    "/api/trading/indstocks/shortlist-ltp"
+                    "?underlying=NIFTY&security_ids=101"
+                )
+        self.assertEqual(response.status_code, 503)
+        client_factory.assert_not_called()
+
     def test_managed_token_provider_reads_shared_manager(self):
         managed_env = {
             "INDSTOCKS_TOKEN_ENCRYPTION_KEY": "dGVzdC1rZXk=",

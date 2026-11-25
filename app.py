@@ -6316,6 +6316,47 @@ def trading_indstocks_scan(underlying):
         return jsonify({"success": False, "error": str(exc)}), status
 
 
+@app.route("/api/trading/indstocks/shortlist-ltp", methods=["GET"])
+@login_required
+def trading_indstocks_shortlist_ltp():
+    """Refresh LTP only for up to five verified shortlist contracts; read-only."""
+    if not _indstocks_configured():
+        return jsonify({"success": False, "error": "INDstocks token is not configured."}), 503
+    try:
+        underlying = str(request.args.get("underlying", "")).strip().upper()
+        if underlying not in {"NIFTY", "BANKNIFTY", "SENSEX"}:
+            raise ValueError("Select a supported index.")
+        raw_ids = str(request.args.get("security_ids", "")).split(",")
+        security_ids = list(dict.fromkeys(item.strip() for item in raw_ids if item.strip()))
+        if not 1 <= len(security_ids) <= 5 or any(not re.fullmatch(r"\d{1,20}", item) for item in security_ids):
+            raise ValueError("Provide one to five verified numeric contract IDs.")
+        segment = "BFO" if underlying == "SENSEX" else "NFO"
+        codes = [f"{segment}_{item}" for item in security_ids]
+        quotes = _indstocks_client().get_ltp_quotes(codes).get("quotes", {})
+        return jsonify({
+            "success": True,
+            "underlying": underlying,
+            "quotes": {
+                security_id: quotes[code]["live_price"]
+                for security_id, code in zip(security_ids, codes)
+                if isinstance(quotes.get(code), dict) and quotes[code].get("live_price") is not None
+            },
+            "mode": "read_only",
+        })
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. Verify authentication settings."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({"success": False, "error": str(exc)}), status
+
+
 @app.route("/api/trading/indstocks/indices", methods=["GET"])
 @login_required
 def trading_indstocks_indices():

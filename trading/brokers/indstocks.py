@@ -731,7 +731,7 @@ class INDstocksReadOnlyClient:
         for raw in scrip_codes:
             value = str(raw).strip().upper()
             prefix, separator, token = value.partition("_")
-            if not separator or prefix not in {"NSE", "BSE", "NFO", "MCX"} or not token.isdigit():
+            if not separator or prefix not in {"NSE", "BSE", "NFO", "BFO", "MCX"} or not token.isdigit():
                 raise ValueError("Invalid scrip code format.")
             if value not in codes:
                 codes.append(value)

@@ -84,6 +84,47 @@ class INDstocksReadOnlyClientTests(unittest.TestCase):
 
         self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
 
+    def test_ltp_quotes_requests_only_supplied_codes_and_returns_live_prices(self):
+        session = Mock()
+        session.get.return_value = self.response(payload={"data": {
+            "NFO_101": {"live_price": 123.45},
+            "BFO_202": {"live_price": 67.8},
+        }})
+        client = INDstocksReadOnlyClient("private-token", session=session)
+
+        result = client.get_ltp_quotes(["NFO_101", "BFO_202"])
+
+        self.assertEqual(result, {
+            "quotes": {
+                "NFO_101": {"live_price": 123.45},
+                "BFO_202": {"live_price": 67.8},
+            },
+            "mode": "read_only",
+        })
+        args, kwargs = session.get.call_args
+        self.assertTrue(args[0].endswith("/market/quotes/ltp"))
+        self.assertEqual(kwargs["params"]["scrip-codes"], "NFO_101,BFO_202")
+
+    def test_ltp_quotes_rejects_invalid_codes_before_network_call(self):
+        session = Mock()
+        client = INDstocksReadOnlyClient("private-token", session=session)
+
+        with self.assertRaises(ValueError):
+            client.get_ltp_quotes(["NFO_101", "NFO_invalid"])
+
+        session.get.assert_not_called()
+
+    def test_ltp_quotes_rejects_empty_or_oversized_requests(self):
+        session = Mock()
+        client = INDstocksReadOnlyClient("private-token", session=session)
+
+        for codes in ([], ["NFO_1"] * 1001):
+            with self.subTest(codes_count=len(codes)):
+                with self.assertRaises(ValueError):
+                    client.get_ltp_quotes(codes)
+
+        session.get.assert_not_called()
+
     def test_unsupported_underlying_is_rejected_before_network_call(self):
         session = Mock()
         client = INDstocksReadOnlyClient("private-token", session=session)

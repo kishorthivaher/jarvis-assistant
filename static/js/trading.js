@@ -473,6 +473,60 @@
     }
   }
 
+  let liquidityLtpRefreshInFlight = false;
+  async function refreshLiquidityWatchlistLtp() {
+    if (liquidityLtpRefreshInFlight || document.hidden || !scannerData || !Array.isArray(scannerData.expiries) || !scannerUnderlying) return;
+    const status = document.getElementById('liquidityWatchlistRefreshStatus');
+    const expiryFilter = scannerExpiry && scannerExpiry.value;
+    const sideFilter = scannerSide && scannerSide.value;
+    const entries = [];
+    for (const expiry of scannerData.expiries) {
+      if (expiryFilter && expiry.expiry !== expiryFilter) continue;
+      for (const contract of Array.isArray(expiry.contracts) ? expiry.contracts : []) {
+        if (!contract || contract.quote_status !== 'available' || !isValidQuoteObject(contract.quote)) continue;
+        if (sideFilter && contract.option_type !== sideFilter) continue;
+        entries.push({ expiry: expiry.expiry, contract });
+      }
+    }
+    const ranking = window.JarvisTradingRanking;
+    const ranked = ranking && typeof ranking.rankAffordableContracts === 'function'
+      ? ranking.rankAffordableContracts(entries) : [];
+    const candidates = (ranked.length ? ranked : entries).slice(0, 5);
+    const ids = [...new Set(candidates.map(item => String(item.contract.security_id || '')).filter(id => /^\d+$/.test(id)))];
+    if (!ids.length) {
+      if (status) status.textContent = 'LTP auto-refresh: no verified shortlist contracts for the selected filters.';
+      return;
+    }
+    liquidityLtpRefreshInFlight = true;
+    try {
+      const params = new URLSearchParams({ security_ids: ids.join(','), underlying: scannerUnderlying.value });
+      const response = await fetch('/api/trading/indstocks/shortlist-ltp?' + params.toString(), {
+        method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload || !payload.success) throw new Error(payload && payload.error || 'LTP refresh unavailable');
+      let updated = 0;
+      for (const item of candidates) {
+        const id = String(item.contract.security_id || '');
+        const price = Number(payload.quotes && payload.quotes[id]);
+        if (Number.isFinite(price) && price > 0) {
+          item.contract.quote = item.contract.quote || {};
+          item.contract.quote.last_price = price;
+          updated++;
+        }
+      }
+      renderRecommendationDiagnostics();
+      if (status) {
+        const fetchedAt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium' }).format(new Date());
+        status.textContent = 'LTP auto-refresh: ' + updated + '/' + ids.length + ' shortlist quotes updated at ' + fetchedAt + ' IST. OI, volume and spread remain from the last full scan.';
+      }
+    } catch (error) {
+      if (status) status.textContent = 'LTP auto-refresh paused after an error: ' + (error instanceof Error ? error.message : 'market quote unavailable') + '. Manual full scan remains available.';
+    } finally {
+      liquidityLtpRefreshInFlight = false;
+    }
+  }
+
   function renderScannerRows() {
     if (!scannerData || !scannerRows) {
       renderDerivativesSummary();
@@ -2311,6 +2365,12 @@
     }, 3000);
   };
   scheduleTradeTrackerRefresh();
+
+  // Refresh only the top-five shortlist LTP every 15 seconds; never rescan all expiries.
+  window.setInterval(refreshLiquidityWatchlistLtp, 15000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshLiquidityWatchlistLtp();
+  });
   loadAIProbabilityRecommendations();
 
   // Load owner settings before requesting a paper-ledger snapshot. A first-time
