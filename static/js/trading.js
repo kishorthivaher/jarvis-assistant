@@ -1908,7 +1908,7 @@
         values.forEach((value, index) => {
           const cell = document.createElement('td');
           cell.textContent = value;
-          if (index === 4) cell.className = 'probability-value';
+          if (index === 5) cell.className = 'probability-value';
           row.appendChild(cell);
         });
         const resultCell = document.createElement('td');
@@ -1986,7 +1986,7 @@
       aiProbabilityRows.replaceChildren();
       const row = document.createElement('tr');
       const cell = document.createElement('td');
-      cell.colSpan = 7;
+      cell.colSpan = 8;
       cell.className = 'ai-empty-cell';
       cell.textContent = 'AI recommendation data unavailable.';
       row.appendChild(cell);
