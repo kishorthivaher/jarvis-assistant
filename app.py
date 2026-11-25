@@ -6261,6 +6261,64 @@ def trading_indstocks_probability_research(underlying, expiry):
         return jsonify({"success": False, "error": str(exc)}), status
 
 
+def _build_options_intelligence(contracts):
+    """Aggregate verified option-chain OI without inventing missing market data."""
+    sides = {"CE": [], "PE": []}
+    for contract in contracts if isinstance(contracts, list) else []:
+        if not isinstance(contract, dict):
+            continue
+        side = str(contract.get("option_type") or "").upper()
+        quote = contract.get("quote")
+        if side in sides and contract.get("quote_status") == "available" and isinstance(quote, dict):
+            sides[side].append(quote)
+
+    def finite_nonnegative(value):
+        if isinstance(value, bool) or value is None or value == "":
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if math.isfinite(number) and number >= 0 else None
+
+    def totals(rows):
+        current = [finite_nonnegative(row.get("oi")) for row in rows]
+        previous = [finite_nonnegative(row.get("previous_oi")) for row in rows]
+        current_ok = bool(rows) and all(value is not None for value in current)
+        previous_ok = bool(rows) and all(value is not None for value in previous)
+        current_total = sum(current) if current_ok else None
+        previous_total = sum(previous) if previous_ok else None
+        change = current_total - previous_total if current_ok and previous_ok else None
+        change_pct = change / previous_total * 100 if change is not None and previous_total else None
+        return {
+            "oi": current_total, "previous_oi": previous_total,
+            "oi_change": change, "oi_change_pct": change_pct,
+            "contracts_counted": len(rows), "oi_complete": current_ok,
+        }
+
+    ce, pe = totals(sides["CE"]), totals(sides["PE"])
+    combined_current = ce["oi"] + pe["oi"] if ce["oi"] is not None and pe["oi"] is not None else None
+    combined_previous = ce["previous_oi"] + pe["previous_oi"] if ce["previous_oi"] is not None and pe["previous_oi"] is not None else None
+    combined_change = combined_current - combined_previous if combined_current is not None and combined_previous is not None else None
+    return {
+        "aggregate_ce_oi": ce["oi"],
+        "aggregate_pe_oi": pe["oi"],
+        "put_call_ratio_oi": pe["oi"] / ce["oi"] if pe["oi"] is not None and ce["oi"] not in (None, 0) else None,
+        "aggregate_oi_change": combined_change,
+        "aggregate_oi_change_pct": combined_change / combined_previous * 100 if combined_change is not None and combined_previous else None,
+        "ce_oi_change": ce["oi_change"],
+        "ce_oi_change_pct": ce["oi_change_pct"],
+        "pe_oi_change": pe["oi_change"],
+        "pe_oi_change_pct": pe["oi_change_pct"],
+        "ce_contracts_counted": ce["contracts_counted"],
+        "pe_contracts_counted": pe["contracts_counted"],
+        "ce_oi_complete": ce["oi_complete"],
+        "pe_oi_complete": pe["oi_complete"],
+        "source": "INDstocks option-chain quotes",
+        "mode": "read_only",
+    }
+
+
 @app.route("/api/trading/indstocks/scan/<underlying>", methods=["GET"])
 @login_required
 def trading_indstocks_scan(underlying):
@@ -6272,6 +6330,14 @@ def trading_indstocks_scan(underlying):
         result = _indstocks_client().scan_index_options(
             underlying, strike_count=strike_count
         )
+        contracts = [
+            contract
+            for expiry_row in result.get("expiries", [])
+            if isinstance(expiry_row, dict)
+            for contract in expiry_row.get("contracts", [])
+            if isinstance(contract, dict)
+        ]
+        result["options_intelligence"] = _build_options_intelligence(contracts)
         return jsonify({"success": True, "scanner": result})
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
