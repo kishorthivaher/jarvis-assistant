@@ -6330,14 +6330,11 @@ def trading_indstocks_scan(underlying):
         result = _indstocks_client().scan_index_options(
             underlying, strike_count=strike_count
         )
-        contracts = [
-            contract
+        result["options_intelligence_by_expiry"] = {
+            expiry_row["expiry"]: _build_options_intelligence(expiry_row.get("contracts", []))
             for expiry_row in result.get("expiries", [])
-            if isinstance(expiry_row, dict)
-            for contract in expiry_row.get("contracts", [])
-            if isinstance(contract, dict)
-        ]
-        result["options_intelligence"] = _build_options_intelligence(contracts)
+            if isinstance(expiry_row, dict) and isinstance(expiry_row.get("expiry"), str)
+        }
         return jsonify({"success": True, "scanner": result})
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
