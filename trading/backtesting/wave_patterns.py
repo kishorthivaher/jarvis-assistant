@@ -249,7 +249,7 @@ def research_combined_wave_patterns(
             "message": "The latest session has no previous-session high/low context yet.",
         }
 
-    candidates = []
+    candidates_by_session: dict[str, dict] = {}
     # Scan bounded history; only completed prior-session windows with a fully
     # observed outcome horizon are eligible. No current-session look-ahead.
     earliest = max(window_bars - 1, len(rows) - 10000)
@@ -267,15 +267,24 @@ def research_combined_wave_patterns(
         outcome = _forward_outcome(rows, end_index, horizon_bars, float(threshold_pct))
         if outcome is None:
             continue
-        candidates.append({
-            "session_date": rows[end_index]["session_date"],
+        day = rows[end_index]["session_date"]
+        candidate = {
+            "session_date": day,
             "start_timestamp": rows[start_index]["timestamp"],
             "end_timestamp": rows[end_index]["timestamp"],
             "similarity": round(similarity, 6),
             "outcome": outcome,
-        })
+        }
+        # Overlapping windows from one session are not independent samples.
+        # Keep only that session's strongest match before counting frequencies.
+        if day not in candidates_by_session or similarity > candidates_by_session[day]["similarity"]:
+            candidates_by_session[day] = candidate
 
-    candidates.sort(key=lambda item: item["similarity"], reverse=True)
+    candidates = sorted(
+        candidates_by_session.values(),
+        key=lambda item: item["similarity"],
+        reverse=True,
+    )
     matches = candidates[:max_matches]
     resolved = [item for item in matches if item["outcome"] in {"up", "down", "sideways"}]
     counts = {name: sum(item["outcome"] == name for item in resolved) for name in ("up", "down", "sideways")}
