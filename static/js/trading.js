@@ -2169,8 +2169,16 @@
           ].filter(Boolean).join(' ');
         }
         await Promise.all([refreshPaperLedger(), loadTradeTracker(), loadAIProbabilityRecommendations()]);
-      } else if (currentValues.length > 0) {
-        await loadTradeTracker();
+      } else {
+        if (currentValues.length > 0) await loadTradeTracker();
+        const watchlistSkipped = Array.isArray(payload.watchlist_skipped)
+          ? payload.watchlist_skipped : [];
+        if (watchlistSkipped.length > 0 && paperTradeStatus) {
+          const firstReason = String(watchlistSkipped[0].reason || 'market_data_unavailable')
+            .replaceAll('_', ' ');
+          paperTradeStatus.textContent = 'Current quotes checked. ' +
+            watchlistSkipped.length + ' WATCHLIST row(s) not auto-closed: ' + firstReason + '.';
+        }
       }
     } catch (_error) {
       // A temporary quote failure must never close a paper position.
