@@ -5150,7 +5150,7 @@ def trading_paper_monitor_positions():
 
         client = _indstocks_client()
         index_cache, expiry_cache, contract_cache, chain_cache = {}, {}, {}, {}
-        closed, skipped = [], []
+        closed, skipped, current_values = [], [], []
 
         for trade_record in open_trades:
             trade_id = trade_record.get("trade_id")
@@ -5241,13 +5241,16 @@ def trading_paper_monitor_positions():
 
                 stop_price = float(position.get("stop_price"))
                 target_price = float(position.get("target_price"))
+                observed_at = int(datetime.now(timezone.utc).timestamp())
+                current_values.append({
+                    "trade_id": trade_id, "option_symbol": symbol,
+                    "current_value": market_price, "observed_at": observed_at,
+                })
                 exit_reason = "TARGET" if market_price >= target_price else (
                     "STOP_LOSS" if market_price <= stop_price else None
                 )
                 if not exit_reason:
                     continue
-
-                observed_at = int(datetime.now(timezone.utc).timestamp())
                 _paper_service_for_owner().close_trade(
                     trade_id=trade_id, exit_price=market_price,
                     exit_reason=exit_reason, market_price_observed_at=observed_at,
@@ -5273,6 +5276,7 @@ def trading_paper_monitor_positions():
             "success": True, "mode": "PAPER",
             "monitored_count": len(open_trades), "closed_count": len(closed),
             "skipped_count": len(skipped), "closed": closed, "skipped": skipped,
+            "current_values": current_values,
             "live_orders_enabled": False,
         })
     except Exception as exc:
