@@ -209,7 +209,7 @@ test('Top 5 liquidity ranking is transparent and not a trade signal', () => {
   assert.ok(html.includes('<th>Liquidity score</th>'));
   assert.ok(html.includes('trading-ranking.js'));
   assert.ok(html.includes("filename='js/trading-ranking.js') }}?v=20261124-possibility1"));
-  assert.ok(html.includes("filename='js/trading.js') }}?v=20261125-marketautodata1"));
+  assert.ok(html.includes("filename='js/trading.js') }}?v=20261125-recommendation-diagnostics1"));
   assert.ok(js.includes('ranking.rankAffordableContracts(quotedRows)'));
   assert.ok(js.includes('rankedRows.slice(0, 5)'));
   assert.ok(js.includes(': quotedRows.slice(0, 5)'));
@@ -302,7 +302,7 @@ test('options scanner summary reports quote coverage for the active filters', ()
 test('broker token countdown follows server expiry and clears stale owner alerts on status failure', () => {
   const html = read('templates/trading/index.html');
   const js = read('static/js/trading.js');
-  assert.ok(html.includes('20261125-marketautodata1'));
+  assert.ok(html.includes('20261125-recommendation-diagnostics1'));
   assert.ok(js.includes('function renderBrokerTokenCountdown()'));
   assert.ok(js.includes('brokerTokenExpiryEpoch - Math.floor(Date.now() / 1000)'));
   assert.ok(js.includes('window.setInterval(renderBrokerTokenCountdown, 1000)'));
@@ -342,4 +342,24 @@ test('editing any saved capital or risk amount relocks paper position entry unti
   assert.ok(js.includes('for (const field of [capital, reserve, maxTradeLossInput, dailyLossLimitInput])'));
   assert.ok(js.includes("field.addEventListener('input', markPaperSettingsDirty)"));
   assert.ok(js.includes('Save and verify the updated amounts before opening a paper position.'));
+});
+
+test('recommendation diagnostics explain the validation gate and show a research-only liquidity watchlist', () => {
+  const html = read('templates/trading/index.html');
+  const js = read('static/js/trading.js');
+  const css = read('static/css/trading.css');
+  assert.ok(html.includes('id="recommendationDiagnosticsTitle"'));
+  assert.ok(html.includes('id="diagnosticContracts"'));
+  assert.ok(html.includes('id="diagnosticQuotes"'));
+  assert.ok(html.includes('id="diagnosticRankable"'));
+  assert.ok(html.includes('id="diagnosticAffordable"'));
+  assert.ok(html.includes('id="recommendationWatchlistRows"'));
+  assert.ok(html.includes('Research only · No orders'));
+  assert.ok(js.includes('function renderRecommendationDiagnostics()'));
+  assert.ok(js.includes('independent out-of-time validation for live option contracts'));
+  assert.ok(js.includes('Liquidity-ranked research candidate · probability not validated'));
+  assert.ok(js.includes('renderRecommendationDiagnostics();'));
+  assert.ok(js.includes('No verified quote candidates for the selected filters.'));
+  assert.ok(css.includes('.recommendation-diagnostics'));
+  assert.ok(css.includes('.recommendation-watchlist-table'));
 });

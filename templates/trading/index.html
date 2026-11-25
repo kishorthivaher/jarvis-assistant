@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/jarvis.css') }}?v=20261114-briefing-csp1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261124-possibility1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/trading.css') }}?v=20261125-recommendation-diagnostics1">
 </head>
 <body class="trading-body">
   <div class="trading-shell">
@@ -192,6 +192,26 @@
           </table>
         </div>
         <p id="aiProbabilityStatus" class="scanner-summary" role="status" aria-live="polite">Waiting for a validated current AI recommendation. No probability is assumed or fabricated.</p>
+        <div class="recommendation-diagnostics" aria-labelledby="recommendationDiagnosticsTitle">
+          <div class="recommendation-diagnostics-head">
+            <div><div class="eyebrow">SCANNER DIAGNOSTICS</div><h3 id="recommendationDiagnosticsTitle">Why no recommendation?</h3>
+              <p id="recommendationDiagnosticsReason" role="status" aria-live="polite">Waiting for verified option-chain data.</p></div>
+            <span class="neutral-chip">Research only · No orders</span>
+          </div>
+          <div class="recommendation-metrics" aria-label="Recommendation screening counts">
+            <div><small>Contracts checked</small><strong id="diagnosticContracts">—</strong></div>
+            <div><small>Verified quotes</small><strong id="diagnosticQuotes">—</strong></div>
+            <div><small>Liquidity rankable</small><strong id="diagnosticRankable">—</strong></div>
+            <div><small>Affordable estimate</small><strong id="diagnosticAffordable">—</strong></div>
+          </div>
+          <ul id="recommendationBlockers" class="recommendation-blockers"><li>Validated probability status will be checked after market data loads.</li></ul>
+          <h3>Liquidity research watchlist</h3>
+          <p class="section-footnote">These are the strongest available liquidity candidates, not near-confirmed trades or buy/sell signals. A candidate remains research-only until all strategy, risk and independent probability-validation gates pass.</p>
+          <div class="scanner-table-wrap"><table class="recommendation-watchlist-table">
+            <thead><tr><th>Contract</th><th>Expiry</th><th>LTP</th><th>Liquidity</th><th>Screening note</th></tr></thead>
+            <tbody id="recommendationWatchlistRows"><tr><td colspan="5">Waiting for scanner data…</td></tr></tbody>
+          </table></div>
+        </div>
       </section>
 
       <section class="trading-section possibility-section" id="possibility">
@@ -395,6 +415,6 @@
   </div>
   <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261124-possibility1" defer></script>
   <script src="{{ url_for('static', filename='js/trading-risk-reward.js') }}?v=20261124-possibility1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-pending-status1" defer></script>
+  <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-recommendation-diagnostics1" defer></script>
 </body>
 </html>
