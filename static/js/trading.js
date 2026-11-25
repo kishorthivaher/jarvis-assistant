@@ -1767,17 +1767,20 @@
         let displayStop = safeFiniteNumber(details.stop_price);
         let displayReward = NaN;
         if (Number.isFinite(observedEntry) && observedEntry > 0) {
-          const configuredRatio = (() => {
-            try {
-              const prefs = JSON.parse(window.localStorage.getItem('jarvis.aiProbability.preferences.v1') || '{}');
-              const value = Number(prefs.riskRewardRatio ?? '2');
-              return Number.isFinite(value) && value > 0 ? value : 2;
-            } catch (_error) { return 2; }
+          const settings = (() => {
+            try { return JSON.parse(window.localStorage.getItem('jarvis.aiProbability.preferences.v1') || '{}'); }
+            catch (_error) { return {}; }
           })();
-          const riskAmount = observedEntry * 0.15;
-          if (!Number.isFinite(displayStop) || displayStop <= 0) displayStop = observedEntry - riskAmount;
-          if (!Number.isFinite(displayTarget) || displayTarget <= observedEntry) displayTarget = observedEntry + (riskAmount * configuredRatio);
-          displayReward = displayTarget - observedEntry;
+          const configuredRatio = Number(settings.riskRewardRatio || '2');
+          const configuredRiskAmount = Number(settings.riskAmount || (aiRiskAmount && aiRiskAmount.value) || 2000);
+          const pointValue = ({ NIFTY: 70, BANKNIFTY: 50, SENSEX: 20 })[String(item.underlying || '').toUpperCase()];
+          const targetPoints = Number.isFinite(configuredRiskAmount) && configuredRiskAmount > 0 && pointValue
+            ? Math.floor(configuredRiskAmount / pointValue) : NaN;
+          if (Number.isFinite(targetPoints) && targetPoints > 0 && Number.isFinite(configuredRatio) && configuredRatio > 0) {
+            if (!Number.isFinite(displayStop) || displayStop <= 0) displayStop = observedEntry - (targetPoints / configuredRatio);
+            if (!Number.isFinite(displayTarget) || displayTarget <= observedEntry) displayTarget = observedEntry + targetPoints;
+            displayReward = displayTarget - observedEntry;
+          }
         }
         trackerCell(tr, Number.isFinite(displayTarget) ? '₹' + displayValue(displayTarget) : '—');
         trackerCell(tr, Number.isFinite(displayStop) && displayStop > 0 ? '₹' + displayValue(displayStop) : '—');
@@ -1894,6 +1897,7 @@
   const aiProbabilityStatus = document.getElementById('aiProbabilityStatus');
   const aiWinThreshold = document.getElementById('aiWinThreshold');
   const aiRiskRewardRatio = document.getElementById('aiRiskRewardRatio');
+  const aiRiskAmount = document.getElementById('aiRiskAmount');
   const aiProbabilitySettingsStatus = document.getElementById('aiProbabilitySettingsStatus');
   const aiProbabilityPreferencesKey = 'jarvis.aiProbability.preferences.v1';
   function loadAIProbabilityPreferences() {
@@ -1903,6 +1907,8 @@
       const ratio = String(saved.riskRewardRatio === '1.1' ? '2' : (saved.riskRewardRatio || '2'));
       if (aiWinThreshold && Number.isFinite(threshold) && threshold >= 0 && threshold <= 100) aiWinThreshold.value = String(threshold);
       if (aiRiskRewardRatio && ['1', '1.1', '1.5', '2', '3'].includes(ratio)) aiRiskRewardRatio.value = ratio;
+      const riskAmount = safeFiniteNumber(saved.riskAmount);
+      if (aiRiskAmount && Number.isFinite(riskAmount) && riskAmount > 0) aiRiskAmount.value = String(riskAmount);
     } catch (_error) {
       if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Browser settings could not be loaded; using 70% and 1:2 defaults.';
     }
@@ -1910,12 +1916,13 @@
   function saveAIProbabilityPreferences() {
     const threshold = safeFiniteNumber(aiWinThreshold && aiWinThreshold.value);
     const ratio = String(aiRiskRewardRatio && aiRiskRewardRatio.value || '');
-    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100 || !['1', '1.1', '1.5', '2', '3'].includes(ratio)) {
+    const riskAmount = safeFiniteNumber(aiRiskAmount && aiRiskAmount.value);
+    if (!Number.isFinite(riskAmount) || riskAmount <= 0 || !Number.isFinite(threshold) || threshold < 0 || threshold > 100 || !['1', '1.1', '1.5', '2', '3'].includes(ratio)) {
       if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Enter a win threshold from 0 to 100 and choose a supported ratio.';
       return false;
     }
     try {
-      window.localStorage.setItem(aiProbabilityPreferencesKey, JSON.stringify({ winThreshold: threshold, riskRewardRatio: ratio }));
+      window.localStorage.setItem(aiProbabilityPreferencesKey, JSON.stringify({ winThreshold: threshold, riskRewardRatio: ratio, riskAmount }));
       if (aiProbabilitySettingsStatus) aiProbabilitySettingsStatus.textContent = 'Saved in this browser · minimum ' + threshold + '% · risk/reward 1:' + ratio + '.';
       return true;
     } catch (_error) {
@@ -1925,6 +1932,7 @@
   }
   loadAIProbabilityPreferences();
   if (aiWinThreshold) aiWinThreshold.addEventListener('change', () => { saveAIProbabilityPreferences(); loadAIProbabilityRecommendations(); });
+  if (aiRiskAmount) aiRiskAmount.addEventListener('change', () => { saveAIProbabilityPreferences(); loadTradeTracker(); });
   if (aiRiskRewardRatio) aiRiskRewardRatio.addEventListener('change', () => {
     saveAIProbabilityPreferences();
     if (possibilityRatio) {
