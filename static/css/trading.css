@@ -374,3 +374,7 @@
 #runResearchBatch {
   border-color: rgba(47, 199, 230, 0.42);
 }
+
+/* Clear visual separation between individual option recommendations. */
+.trade-tracker-table tbody tr { border-bottom: 2px solid color-mix(in srgb,var(--trade-border) 75%,transparent); }
+.trade-tracker-table tbody tr + tr td { padding-top: 12px; padding-bottom: 12px; }
