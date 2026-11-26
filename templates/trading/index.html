@@ -241,40 +241,7 @@
         </div>
       </section>
 
-      <section class="trading-section possibility-section" id="possibility">
-        <div class="trading-section-head">
-          <div><div class="eyebrow">OPTION PREMIUM PLANNER</div><h2>Plan a trade (advanced)</h2>
-            <p class="section-footnote">Set your own entry, stop-loss and risk–reward ratio. JARVIS calculates the target premium from those values.</p></div>
-          <span class="neutral-chip">User-controlled · Paper only</span>
-        </div>
-        <div class="possibility-controls scanner-controls">
-          <label>Contract symbol<input id="possibilitySymbol" type="text" maxlength="120" placeholder="Select from scanner or enter symbol"></label>
-          <label>Option side<select id="possibilitySide"><option value="CE">CE</option><option value="PE">PE</option></select></label>
-          <label>Lot size<input id="possibilityLotSize" type="number" min="1" step="1" placeholder="Enter lot size"></label>
-          <label>Entry premium (₹)<input id="possibilityEntry" type="number" min="0.01" step="0.01" placeholder="Enter / select LTP"></label>
-          <label>Stop-loss premium (₹)<input id="possibilityStop" type="number" min="0" step="0.01" placeholder="Set your stop loss"></label>
-          <label>Loss ratio : Profit ratio<select id="possibilityRatio">
-            <option value="">Choose ratio</option><option value="1">1 : 1</option><option value="1.1">1 : 1.1</option><option value="1.5">1 : 1.5</option>
-            <option value="2">1 : 2</option><option value="3">1 : 3</option><option value="custom">Custom</option>
-          </select></label>
-          <label id="possibilityCustomRatioWrap" hidden>Custom reward multiple<input id="possibilityCustomRatio" type="number" min="0.1" max="10" step="0.1" placeholder="0.1 to 10"></label>
-        </div>
-        <div class="possibility-flow" role="group" aria-label="Entry, risk, target, reward ratio and probability diagram">
-          <div class="possibility-node"><small>ENTRY PREMIUM</small><strong id="possibilityEntryValue">—</strong></div>
-          <span class="possibility-arrow" aria-hidden="true">→</span>
-          <div class="possibility-node risk-node"><small>STOP LOSS · RISK / UNIT</small><strong id="possibilityStopValue">—</strong><span id="possibilityRiskValue">Risk: —</span></div>
-          <span class="possibility-arrow" aria-hidden="true">→</span>
-          <div class="possibility-node target-node"><small>TARGET PREMIUM · REWARD / UNIT</small><strong id="possibilityTargetValue">—</strong><span id="possibilityRewardValue">Reward: —</span></div>
-          <span class="possibility-arrow" aria-hidden="true">→</span>
-          <div class="possibility-node"><small>LOSS RATIO : PROFIT RATIO</small><strong id="possibilityRatioValue">—</strong></div>
-          <span class="possibility-arrow" aria-hidden="true">→</span>
-          <div class="possibility-node probability-node"><small>HISTORICAL TARGET-BEFORE-STOP RATE</small><strong id="possibilityProbability">Not evaluated</strong><span id="possibilityProbabilityNote">Descriptive only · not a current probability</span></div>
-        </div>
-        <p id="possibilityStatus" class="scanner-summary" role="status" aria-live="polite">Choose a contract, entry, stop-loss and ratio to calculate your target. No probability is assumed.</p>
-        <div class="scanner-controls"><button id="applyPossibilityToPaper" type="button" disabled>Use levels in Paper Trading</button>
-          <span class="section-footnote">This only fills the paper-trade form. It does not submit or place an order.</span></div>
-        <p class="section-footnote">Scanner entry uses its returned LTP snapshot. The provider does not supply a quote timestamp, so price freshness cannot be verified; confirm the premium before using it. Target excludes fees and slippage.</p>
-      </section>
+
 
       <section class="trading-grid-two" id="analysis">
         <article class="trading-section">
@@ -442,7 +409,6 @@
     </main>
   </div>
   <script src="{{ url_for('static', filename='js/trading-ranking.js') }}?v=20261124-possibility1" defer></script>
-  <script src="{{ url_for('static', filename='js/trading-risk-reward.js') }}?v=20261124-possibility1" defer></script>
   <script src="{{ url_for('static', filename='js/trading.js') }}?v=20261125-recommendation-diagnostics1" defer></script>
 </body>
 </html>
