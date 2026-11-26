@@ -1088,168 +1088,6 @@
     reserve.addEventListener('input', () => { updateCapital(); renderScannerRows(); });
     updateCapital();
   }
-  const paperTradeForm = document.getElementById('paperTradeForm');
-  const paperTradeStatus = document.getElementById('paperTradeStatus');
-  const paperOpenButton = document.getElementById('paperOpenButton');
-  let paperSettingsReady = false;
-  if (paperOpenButton) paperOpenButton.disabled = true;
-  const paperCsrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
-  function paperMutationHeaders() {
-    if (!paperCsrfToken) throw new Error('Security token missing. Reload the Trading page.');
-    return {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-Jarvis-CSRF-Token': paperCsrfToken
-    };
-  }
-  const paperPositionRows = document.getElementById('paperPositionRows');
-  const paperRefreshButton = document.getElementById('refreshPaperLedger');
-
-  function formatPaperMoney(value) {
-    if (value === null || value === undefined || value === '') return '—';
-    const number = Number(value);
-    return Number.isFinite(number) ? formatINR(number) : '—';
-  }
-
-  async function refreshPaperLedger() {
-    if (!paperTradeStatus) return;
-    if (paperRefreshButton) paperRefreshButton.disabled = true;
-    try {
-      const response = await fetch('/api/trading/paper/snapshot', {
-        method: 'GET', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'Accept': 'application/json' }
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) throw new Error(payload.error || 'Paper ledger is unavailable.');
-      const ledger = payload.ledger;
-      const metrics = {
-        paperEquity: ledger.current_equity,
-        paperDeployed: ledger.deployed_capital,
-        paperAvailable: ledger.available_capital,
-        paperOpenRisk: ledger.open_risk_exposure,
-        paperRealizedPnl: ledger.realized_pnl
-      };
-      for (const [id, value] of Object.entries(metrics)) {
-        const node = document.getElementById(id);
-        if (node) node.textContent = formatPaperMoney(value);
-      }
-      const reserveNode = document.getElementById('paperReserveStatus');
-      if (reserveNode) reserveNode.textContent = ledger.reserve_protected ? 'Protected' : 'Reserve breached';
-      paperPositionRows.replaceChildren();
-      const positions = Array.isArray(ledger.positions) ? ledger.positions : [];
-      if (!positions.length) {
-        const row = document.createElement('tr');
-        const cell = document.createElement('td');
-        cell.colSpan = 10;
-        cell.textContent = 'No paper positions yet.';
-        row.appendChild(cell);
-        paperPositionRows.appendChild(row);
-      }
-      for (const position of positions.slice().reverse()) {
-        const row = document.createElement('tr');
-        const values = [
-          position.symbol, position.side, position.quantity,
-          formatPaperMoney(position.entry_price), formatPaperMoney(position.stop_price),
-          formatPaperMoney(position.target_price), position.status,
-          formatPaperMoney(position.net_pnl), formatPaperMoney(position.exit_price)
-        ];
-        for (const value of values) {
-          const cell = document.createElement('td');
-          cell.textContent = String(value ?? '—');
-          row.appendChild(cell);
-        }
-        const actionCell = document.createElement('td');
-        if (position.status === 'OPEN') {
-          const exitInput = document.createElement('input');
-          exitInput.type = 'number';
-          exitInput.min = '0';
-          exitInput.step = '0.01';
-          exitInput.placeholder = 'Exit ₹';
-          exitInput.setAttribute('aria-label', 'Exit premium for ' + position.symbol);
-          const closeButton = document.createElement('button');
-          closeButton.type = 'button';
-          closeButton.textContent = 'Close paper';
-          closeButton.dataset.tradeId = position.trade_id;
-          closeButton.addEventListener('click', () => closePaperTrade(position.trade_id, exitInput.value));
-          actionCell.append(exitInput, closeButton);
-        } else {
-          actionCell.textContent = 'Closed';
-        }
-        row.appendChild(actionCell);
-        paperPositionRows.appendChild(row);
-      }
-      paperTradeStatus.textContent = 'Paper ledger loaded. All positions are simulated; no broker order was sent.';
-    } catch (error) {
-      paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper ledger could not be loaded.';
-    } finally {
-      if (paperRefreshButton) paperRefreshButton.disabled = false;
-    }
-  }
-
-  async function closePaperTrade(tradeId, exitPrice) {
-    if (!exitPrice || !Number.isFinite(Number(exitPrice)) || Number(exitPrice) < 0) {
-      paperTradeStatus.textContent = 'Enter a valid exit premium before closing.';
-      return;
-    }
-    paperTradeStatus.textContent = 'Closing simulated paper position…';
-    try {
-      const response = await fetch('/api/trading/paper/trades/' + encodeURIComponent(tradeId) + '/close', {
-        method: 'POST', credentials: 'same-origin',
-        headers: paperMutationHeaders(),
-        body: JSON.stringify({ exit_price: exitPrice })
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) throw new Error(payload.error || 'Paper position could not be closed.');
-      paperTradeStatus.textContent = 'Paper position closed and P&L saved.';
-      await refreshPaperLedger();
-    } catch (error) {
-      paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper position could not be closed.';
-    }
-  }
-
-  if (paperTradeForm) {
-    paperTradeForm.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const values = {
-        symbol: document.getElementById('paperSymbol').value.trim(),
-        side: document.getElementById('paperSide').value,
-        entry_price: document.getElementById('paperEntry').value,
-        stop_price: document.getElementById('paperStop').value,
-        target_price: document.getElementById('paperTarget').value,
-        lot_size: Number(document.getElementById('paperLotSize').value),
-        lots: Number(document.getElementById('paperLots').value),
-        entry_charges: document.getElementById('paperEntryCharges').value,
-        exit_charges_estimate: document.getElementById('paperExitCharges').value,
-        slippage_per_unit: document.getElementById('paperSlippage').value
-      };
-      if (!paperSettingsReady) {
-        paperTradeStatus.textContent = 'Save and verify your capital and risk limits before opening a paper position.';
-        return;
-      }
-      if (!paperTradeForm.reportValidity()) return;
-      const openButton = paperOpenButton;
-      openButton.disabled = true;
-      paperTradeStatus.textContent = 'Checking owner risk limits and saving simulated position…';
-      try {
-        const response = await fetch('/api/trading/paper/trades', {
-          method: 'POST', credentials: 'same-origin',
-          headers: paperMutationHeaders(),
-          body: JSON.stringify(values)
-        });
-        const payload = await response.json();
-        if (!response.ok || !payload.success) throw new Error(payload.error || 'Paper position was rejected.');
-        paperTradeForm.reset();
-        paperTradeStatus.textContent = 'Paper position opened and saved. No broker order was sent.';
-        await refreshPaperLedger();
-      } catch (error) {
-        paperTradeStatus.textContent = error instanceof Error ? error.message : 'Paper position could not be opened.';
-      } finally {
-        openButton.disabled = !paperSettingsReady;
-      }
-    });
-  }
-  if (paperRefreshButton) paperRefreshButton.addEventListener('click', refreshPaperLedger);
-
   async function loadPaperSettings() {
     if (!paperSettingsStatus) return;
     paperSettingsStatus.textContent = 'Loading your saved capital and risk settings…';
@@ -1277,8 +1115,6 @@
           savedReserve >= 0 && savedReserve <= savedCapital &&
           savedTradeLoss > 0 && savedDailyLoss > 0;
         if (!savedSettingsValid) {
-          paperSettingsReady = false;
-          if (paperOpenButton) paperOpenButton.disabled = true;
           paperSettingsStatus.textContent =
             'Saved risk settings are invalid or incomplete. Correct all four amounts and save again before paper trading.';
           return false;
@@ -1290,8 +1126,6 @@
         updateCapital();
         renderScannerRows();
         paperSettingsStatus.textContent = 'Your saved capital and risk settings are loaded and verified.';
-        paperSettingsReady = true;
-        if (paperOpenButton) paperOpenButton.disabled = false;
         return true;
       }
       paperSettingsStatus.textContent = 'No saved settings yet. Enter all four amounts and save.';
@@ -1341,11 +1175,8 @@
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'Settings could not be saved.');
       paperSettingsStatus.textContent = 'Capital and risk settings saved securely to your JARVIS account.';
-      paperSettingsReady = true;
-      if (paperOpenButton) paperOpenButton.disabled = false;
       updateCapital();
       renderScannerRows();
-      await refreshPaperLedger();
     } catch (error) {
       paperSettingsStatus.textContent = error instanceof Error ? error.message : 'Settings could not be saved.';
     } finally {
@@ -1354,11 +1185,9 @@
   }
 
   function markPaperSettingsDirty() {
-    paperSettingsReady = false;
-    if (paperOpenButton) paperOpenButton.disabled = true;
     if (paperSettingsStatus) {
       paperSettingsStatus.textContent =
-        'Risk settings changed. Save and verify the updated amounts before opening a paper position.';
+        'Risk settings changed. Save the updated amounts to use them in analysis.';
     }
   }
 
@@ -1516,43 +1345,6 @@
         if (isHistoryRow) {
           actions.textContent = 'Saved in history';
         }
-        const apply = document.createElement('button');
-        apply.type = 'button';
-        apply.textContent = 'Apply';
-        const entry = Number(details.entry_price);
-        const target = Number(details.target_price);
-        const step = ({ NIFTY: 5, BANKNIFTY: 10, SENSEX: 20 })[String(item.underlying || '').toUpperCase()];
-        const costs = ['entry_charges', 'exit_charges_estimate', 'slippage_per_unit']
-          .every(key => details[key] !== null && details[key] !== undefined &&
-            details[key] !== '' && Number.isFinite(Number(details[key])) && Number(details[key]) >= 0);
-        const complete = Number.isFinite(entry) && Number.isFinite(target) &&
-          target >= entry && Number.isFinite(step) && target <= entry + step &&
-          Number(details.stop_price) > 0 &&
-          Number.isInteger(Number(details.lot_size)) && Number(details.lot_size) > 0 &&
-          Number.isInteger(Number(details.lots)) && Number(details.lots) > 0 &&
-          ['CE', 'PE'].includes(details.side) && costs && validatedProbability;
-        apply.disabled = item.status !== 'PENDING' || !complete;
-        apply.title = complete
-          ? 'Run server-side Paper Trading capital, charges and risk checks. No broker order will be sent.'
-          : 'A verified current probability plus complete entry, stop, target, option side, lot size, lots and cost estimates are required before applying.';
-        apply.addEventListener('click', async () => {
-          apply.disabled = true;
-          try {
-            const applied = await fetch(
-              '/api/trading/paper/recommendations/' + encodeURIComponent(item.recommendation_id) + '/apply',
-              { method: 'POST', credentials: 'same-origin',
-                headers: paperMutationHeaders(), body: JSON.stringify({}) }
-            );
-            const result = await applied.json();
-            if (!applied.ok || !result.success) throw new Error(result.error || 'Paper risk validation rejected this recommendation.');
-            tradeTrackerStatus.textContent = 'Paper position opened successfully. No broker order was sent.';
-            await Promise.all([loadTradeTracker(), refreshPaperLedger()]);
-          } catch (error) {
-            tradeTrackerStatus.textContent = error instanceof Error ? error.message : 'Recommendation could not be applied.';
-            apply.disabled = false;
-          }
-        });
-        if (!isHistoryRow) actions.appendChild(apply);
         if (!isHistoryRow && item.status === 'PENDING') {
           const cancel = document.createElement('button');
           cancel.type = 'button';
@@ -1723,44 +1515,6 @@
         resultCell.textContent = 'Pending';
         row.appendChild(resultCell);
         const actionCell = document.createElement('td');
-        const apply = document.createElement('button');
-        apply.type = 'button';
-        apply.textContent = 'Apply';
-        const entry = Number(details.entry_price);
-        const target = Number(details.target_price);
-        const stop = Number(details.stop_price);
-        const step = ({ NIFTY: 5, BANKNIFTY: 10, SENSEX: 20 })[String(item.underlying || '').toUpperCase()];
-        const costsValid = ['entry_charges', 'exit_charges_estimate', 'slippage_per_unit'].every(key =>
-          details[key] !== null && details[key] !== undefined && details[key] !== '' &&
-          Number.isFinite(Number(details[key])) && Number(details[key]) >= 0);
-        const complete = Number.isFinite(entry) && entry > 0 && Number.isFinite(target) &&
-          target >= entry && Number.isFinite(step) && target <= entry + step &&
-          Number.isFinite(stop) && stop > 0 && stop < entry &&
-          Number.isInteger(Number(details.lot_size)) && Number(details.lot_size) > 0 &&
-          Number.isInteger(Number(details.lots)) && Number(details.lots) > 0 &&
-          ['CE', 'PE'].includes(details.side) && costsValid;
-        apply.disabled = !complete;
-        apply.title = complete
-          ? 'Apply only after server-side paper capital, charges and risk checks. No broker order will be sent.'
-          : 'Complete entry, target, stop-loss, lot size and cost estimates are required.';
-        apply.addEventListener('click', async () => {
-          apply.disabled = true;
-          try {
-            const applied = await fetch('/api/trading/paper/recommendations/' +
-              encodeURIComponent(item.recommendation_id) + '/apply', {
-              method: 'POST', credentials: 'same-origin',
-              headers: paperMutationHeaders(), body: JSON.stringify({})
-            });
-            const result = await applied.json();
-            if (!applied.ok || !result.success) throw new Error(result.error || 'Paper risk validation rejected this recommendation.');
-            aiProbabilityStatus.textContent = 'Paper position opened after server-side validation. No broker order was sent.';
-            await Promise.all([loadAIProbabilityRecommendations(), loadTradeTracker(), refreshPaperLedger()]);
-          } catch (error) {
-            aiProbabilityStatus.textContent = error instanceof Error ? error.message : 'Apply failed; no live order was sent.';
-            apply.disabled = false;
-          }
-        });
-        actionCell.appendChild(apply);
         const close = document.createElement('button');
         close.type = 'button';
         close.textContent = '×';
@@ -1839,28 +1593,11 @@
       }
       if (payload.closed_count > 0 || Number(payload.watchlist_closed_count || 0) > 0) {
         const watchlistClosedCount = Number(payload.watchlist_closed_count || 0);
-        if (paperTradeStatus) {
-          paperTradeStatus.textContent = [
-            payload.closed_count > 0
-              ? payload.closed_count + ' paper position(s) auto-closed at verified Target / Stop-loss.'
-              : '',
-            watchlistClosedCount > 0
-              ? watchlistClosedCount + ' WATCHLIST row(s) moved to WIN / LOSS history.'
-              : '',
-            'History updated. Paper mode only; no broker order was sent.'
-          ].filter(Boolean).join(' ');
-        }
-        await Promise.all([refreshPaperLedger(), loadTradeTracker(), loadAIProbabilityRecommendations()]);
+        await Promise.all([loadTradeTracker(), loadAIProbabilityRecommendations()]);
       } else {
         if (currentValues.length > 0) await loadTradeTracker();
         const watchlistSkipped = Array.isArray(payload.watchlist_skipped)
           ? payload.watchlist_skipped : [];
-        if (watchlistSkipped.length > 0 && paperTradeStatus) {
-          const firstReason = String(watchlistSkipped[0].reason || 'market_data_unavailable')
-            .replaceAll('_', ' ');
-          paperTradeStatus.textContent = 'Current quotes checked. ' +
-            watchlistSkipped.length + ' WATCHLIST row(s) not auto-closed: ' + firstReason + '.';
-        }
       }
     } catch (_error) {
       // A temporary quote failure must never close a paper position.
@@ -1888,21 +1625,8 @@
   });
   loadAIProbabilityRecommendations();
 
-  // Load owner settings before requesting a paper-ledger snapshot. A first-time
-  // user has no ledger until all four risk settings have been saved.
-  loadPaperSettings().then((hasSettings) => {
-    if (hasSettings) {
-      refreshPaperLedger();
-    } else if (hasSettings === false && paperTradeStatus) {
-      paperTradeStatus.textContent =
-        'Set your capital and risk limits above, then save to activate the paper ledger. No paper positions can be opened until settings are saved.';
-    } else if (paperTradeStatus) {
-      paperTradeStatus.textContent =
-        'Saved capital and risk settings could not be verified. Retry loading settings before opening a paper position.';
-    }
-    // Quote display for pending WATCHLIST recommendations does not require a
-    // configured paper ledger. The endpoint remains read-only for these rows.
-    monitorPaperPositions();
-    window.setInterval(monitorPaperPositions, 30000);
-  });
+  // Load saved capital and risk settings for analysis; no paper positions are opened.
+  loadPaperSettings();
+  monitorPaperPositions();
+  window.setInterval(monitorPaperPositions, 30000);
 })();
