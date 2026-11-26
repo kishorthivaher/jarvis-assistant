@@ -1688,7 +1688,7 @@
         cell.textContent = 'No independently validated current recommendation meets the selected ' + displayValue(minimumProbability * 100, 0) + '% minimum filter.';
         row.appendChild(cell);
         aiProbabilityRows.appendChild(row);
-        aiProbabilityStatus.textContent = 'No current probability is published. Historical walk-forward results are research only and cannot unlock Apply.';
+        aiProbabilityStatus.textContent = 'No current probability is published. Research-only results cannot unlock Apply.';
         return;
       }
       records.forEach(item => {
