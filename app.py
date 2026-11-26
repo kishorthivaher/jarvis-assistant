@@ -64,6 +64,10 @@ from trading.backtesting.contract_batch import (
     evaluate_option_contract_batch,
     ContractBatchInputError,
 )
+from trading.backtesting.wave_patterns import (
+    research_combined_wave_patterns,
+    WaveResearchInputError,
+)
 from trading.brokers.indstocks import (
     INDstocksAPIError,
     INDstocksReadOnlyClient,
@@ -5757,6 +5761,116 @@ def trading_indstocks_indicators(underlying):
         else:
             status = 429 if exc.status_code == 429 else 502
         return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/wave-research/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_wave_research(underlying):
+    """Compare the latest combined 5-minute wave with completed prior sessions."""
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False,
+            "error": "INDstocks token is not configured.",
+            "live_orders_enabled": False,
+        }), 503
+    try:
+        interval = request.args.get("interval", default="5minute", type=str)
+        if interval != "5minute":
+            raise ValueError("Historical wave research supports 5-minute candles only.")
+        raw_end_time = request.args.get("end_time")
+        raw_start_time = request.args.get("start_time")
+        try:
+            end_time = int(raw_end_time) if raw_end_time is not None else None
+            start_time = int(raw_start_time) if raw_start_time is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("start_time and end_time must be Unix milliseconds.") from exc
+        now_ms = int(current_time().timestamp() * 1000)
+        end_time = now_ms if end_time is None else end_time
+        start_time = end_time - (30 * 24 * 60 * 60 * 1000) if start_time is None else start_time
+        max_window_ms = 60 * 24 * 60 * 60 * 1000
+        if (
+            isinstance(start_time, bool) or isinstance(end_time, bool)
+            or start_time <= 0 or end_time <= start_time
+            or end_time - start_time > max_window_ms
+        ):
+            raise ValueError("Wave research date range must be valid and no wider than 60 days.")
+
+        client = _indstocks_client()
+        index = client.get_index_security_id(underlying)
+        scrip_code = f'{index["exchange"]}_{index["security_id"]}'
+        candles = []
+        cursor = start_time
+        chunk_ms = 7 * 24 * 60 * 60 * 1000
+        # INDstocks limits each 5-minute history request to seven days.
+        # Fetch sequentially to respect its shared request throttle.
+        while cursor < end_time:
+            chunk_end = min(cursor + chunk_ms, end_time)
+            history = client.get_historical_candles(
+                interval="5minute",
+                scrip_codes=[scrip_code],
+                start_time=cursor,
+                end_time=chunk_end,
+            )
+            candles.extend(history["candles"].get(scrip_code, []))
+            cursor = chunk_end
+
+        by_timestamp = {
+            int(row["timestamp"]): row for row in candles
+            if isinstance(row, dict) and isinstance(row.get("timestamp"), (int, float))
+        }
+        ordered_candles = [
+            by_timestamp[key] for key in sorted(by_timestamp)
+        ][-10000:]
+        if not ordered_candles:
+            return jsonify({
+                "success": True,
+                "underlying": index["underlying"],
+                "timeframe_minutes": 5,
+                "candle_count": 0,
+                "status": "insufficient_data",
+                "message": "No historical 5-minute candles were returned for this period.",
+                "mode": "read_only",
+                "live_orders_enabled": False,
+            })
+
+        research = research_combined_wave_patterns(
+            ordered_candles,
+            market=index["underlying"],
+            window_bars=request.args.get("window_bars", default=12, type=int),
+            horizon_bars=request.args.get("horizon_bars", default=6, type=int),
+            max_matches=request.args.get("max_matches", default=20, type=int),
+            minimum_similarity=request.args.get("minimum_similarity", default=0.60, type=float),
+            threshold_pct=request.args.get("threshold_pct", default=0.001, type=float),
+        )
+        return jsonify({
+            "success": True,
+            "underlying": index["underlying"],
+            "exchange": index["exchange"],
+            "timeframe_minutes": 5,
+            "candle_count": len(ordered_candles),
+            "history_start_time": start_time,
+            "history_end_time": end_time,
+            "research": research,
+            "chart_candles": ordered_candles[-60:],
+            "mode": "read_only",
+            "live_orders_enabled": False,
+        })
+    except (ValueError, WaveResearchInputError) as exc:
+        return jsonify({
+            "success": False, "error": str(exc), "live_orders_enabled": False,
+        }), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. Verify the connection before retrying historical wave research."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({
+            "success": False, "error": str(exc), "live_orders_enabled": False,
+        }), status
 
 
 @app.route("/api/trading/indstocks/expired-expiries/<underlying>", methods=["GET"])
