@@ -1088,6 +1088,16 @@
     reserve.addEventListener('input', () => { updateCapital(); renderScannerRows(); });
     updateCapital();
   }
+  const paperCsrfToken = document.querySelector('meta[name="jarvis-csrf-token"]')?.content || '';
+  function paperMutationHeaders() {
+    if (!paperCsrfToken) throw new Error('Security token missing. Reload the Trading page.');
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-Jarvis-CSRF-Token': paperCsrfToken
+    };
+  }
+
   async function loadPaperSettings() {
     if (!paperSettingsStatus) return;
     paperSettingsStatus.textContent = 'Loading your saved capital and risk settings…';
@@ -1116,7 +1126,7 @@
           savedTradeLoss > 0 && savedDailyLoss > 0;
         if (!savedSettingsValid) {
           paperSettingsStatus.textContent =
-            'Saved risk settings are invalid or incomplete. Correct all four amounts and save again before paper trading.';
+            'Saved risk settings are invalid or incomplete. Correct all four amounts and save again.';
           return false;
         }
         capital.value = String(savedCapital);
@@ -1543,7 +1553,7 @@
         row.appendChild(actionCell);
         aiProbabilityRows.appendChild(row);
       });
-      aiProbabilityStatus.textContent = 'Showing ' + records.length + ' pending recommendation(s) with validated current probability. Apply remains subject to server-side risk checks.';
+      aiProbabilityStatus.textContent = 'Showing ' + records.length + ' pending recommendation(s) with independently validated current probability. No trade execution is available.';
     } catch (error) {
       aiProbabilityRows.replaceChildren();
       const row = document.createElement('tr');
@@ -1574,7 +1584,6 @@
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
-        if (payload.error && paperTradeStatus) paperTradeStatus.textContent = payload.error;
         return;
       }
       const currentValues = Array.isArray(payload.current_values) ? payload.current_values : [];
@@ -1592,8 +1601,7 @@
         }
       }
       if (payload.closed_count > 0 || Number(payload.watchlist_closed_count || 0) > 0) {
-        const watchlistClosedCount = Number(payload.watchlist_closed_count || 0);
-        await Promise.all([loadTradeTracker(), loadAIProbabilityRecommendations()]);
+          await Promise.all([loadTradeTracker(), loadAIProbabilityRecommendations()]);
       } else {
         if (currentValues.length > 0) await loadTradeTracker();
         const watchlistSkipped = Array.isArray(payload.watchlist_skipped)
