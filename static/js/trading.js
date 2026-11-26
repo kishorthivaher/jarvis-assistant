@@ -1345,7 +1345,7 @@
           : String(details.outcome_status || '').toUpperCase() === 'STOP_LOSS_HIT' ? 'LOSS · STOPLOSS HIT'
           : item.status === 'CANCELLED' ? 'Cancelled'
           : item.status === 'NOT_TAKEN' ? 'Not taken'
-          : item.status === 'APPLIED' ? 'Applied · open'
+          : item.status === 'APPLIED' ? 'Previously applied · not monitored'
           : details.record_type === 'WATCHLIST'
             ? 'Pending · ' + String(details.direction || '—') + ' · ' +
               displayValue(details.indicator_votes, 0) + '/5'
@@ -1567,53 +1567,6 @@
     }
   }
 
-  let paperMonitorInFlight = false;
-  async function monitorPaperPositions() {
-    if (paperMonitorInFlight) return;
-    paperMonitorInFlight = true;
-    try {
-      const monitorRiskAmount = safeFiniteNumber(aiRiskAmount && aiRiskAmount.value);
-      const monitorRiskRewardRatio = safeFiniteNumber(aiRiskRewardRatio && aiRiskRewardRatio.value);
-      const response = await fetch('/api/trading/paper/monitor', {
-        method: 'POST', credentials: 'same-origin',
-        headers: paperMutationHeaders(),
-        body: JSON.stringify({
-          watchlist_risk_amount: monitorRiskAmount,
-          watchlist_risk_reward_ratio: monitorRiskRewardRatio
-        })
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        return;
-      }
-      const currentValues = Array.isArray(payload.current_values) ? payload.current_values : [];
-      for (const quote of currentValues) {
-        const tradeId = quote && String(quote.trade_id || '');
-        const price = safeFiniteNumber(quote && quote.current_value);
-        const observedAt = safeFiniteNumber(quote && quote.observed_at);
-        if (tradeId && Number.isFinite(price) && price > 0 && Number.isFinite(observedAt) && observedAt > 0) {
-          latestPaperQuoteByTradeId.set(tradeId, { price, observedAt });
-        }
-        const recommendationId = quote && String(quote.recommendation_id || '');
-        if (recommendationId && Number.isFinite(price) && price > 0 &&
-            Number.isFinite(observedAt) && observedAt > 0) {
-          latestPaperQuoteByRecommendationId.set(recommendationId, { price, observedAt });
-        }
-      }
-      if (payload.closed_count > 0 || Number(payload.watchlist_closed_count || 0) > 0) {
-          await Promise.all([loadTradeTracker(), loadAIProbabilityRecommendations()]);
-      } else {
-        if (currentValues.length > 0) await loadTradeTracker();
-        const watchlistSkipped = Array.isArray(payload.watchlist_skipped)
-          ? payload.watchlist_skipped : [];
-      }
-    } catch (_error) {
-      // A temporary quote failure must never alter saved recommendation history.
-    } finally {
-      paperMonitorInFlight = false;
-    }
-  }
-
   loadTradeTracker();
   // Refresh only Trade Tracker data every three seconds; never reload the page.
   // Read-only recommendation outcome checks remain on a separate broker polling interval.
@@ -1635,6 +1588,4 @@
 
   // Load saved capital and risk settings for analysis; no paper positions are opened.
   loadPaperSettings();
-  monitorPaperPositions();
-  window.setInterval(monitorPaperPositions, 30000);
 })();
