@@ -517,6 +517,16 @@ def init_db():
             raise
 
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_market_index_last_prices (
+            owner_id TEXT NOT NULL,
+            underlying TEXT NOT NULL,
+            live_price REAL NOT NULL,
+            observed_at INTEGER NOT NULL,
+            PRIMARY KEY (owner_id, underlying)
+        )
+    """)
+
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_finance_entries (
             entry_id TEXT PRIMARY KEY,
             owner_id TEXT NOT NULL,
@@ -6418,30 +6428,95 @@ def _is_regular_indian_market_session(now):
 @app.route("/api/trading/indstocks/market-snapshot",methods=["GET"])
 @login_required
 def trading_indstocks_market_snapshot():
-    """Read-only current index values for the JARVIS market overview."""
-    if not _indstocks_configured():return jsonify({"success":False,"error":"INDstocks token is not configured."}),503
+    """Return live prices during market hours and persisted last prices after close."""
     try:
-        client=_indstocks_client()
-        indices=_cached_market_index_ids(client)
-        quotes=client.get_index_ltp_quotes(indices).get("quotes",{})
-        results=[]
-        for item in indices:
-            quote=quotes.get(item["underlying"])
-            if not isinstance(quote,dict):continue
-            row={"underlying":item["underlying"],"live_price":quote.get("live_price")}
-            if "day_change" in quote:row["day_change"]=quote["day_change"]
-            if "day_change_percentage" in quote:row["day_change_percentage"]=quote["day_change_percentage"]
-            results.append(row)
         now=datetime.now(ZoneInfo("Asia/Kolkata"))
-        market_status="DATA_UNAVAILABLE" if len(results)!=len(indices) else ("LIVE" if _is_regular_indian_market_session(now) else "CLOSED")
-        return jsonify({"success":True,"indices":results,"market_status":market_status,"checked_at":int(now.timestamp()),"mode":"read_only"})
+        market_open=_is_regular_indian_market_session(now)
+
+        if market_open:
+            if not _indstocks_configured():
+                return jsonify({"success":False,"error":"INDstocks token is not configured."}),503
+            owner_id=_device_owner_id()
+            indices=_cached_market_index_ids(_indstocks_client())
+            quotes=_indstocks_client().get_index_ltp_quotes(indices).get("quotes",{})
+            live_results=[]
+            for item in indices:
+                quote=quotes.get(item["underlying"])
+                if not isinstance(quote,dict):
+                    continue
+                raw_price=quote.get("live_price")
+                if isinstance(raw_price,bool) or raw_price is None:
+                    continue
+                try:
+                    price=float(raw_price)
+                except (TypeError,ValueError,OverflowError):
+                    continue
+                if not math.isfinite(price) or price<=0:
+                    continue
+                live_results.append({
+                    "underlying":item["underlying"],
+                    "live_price":price,
+                    "price_source":"live",
+                    "price_timestamp":int(now.timestamp()),
+                })
+            if len(live_results)==len(indices):
+                for row in live_results:
+                    get_db().execute(
+                        """
+                        INSERT INTO jarvis_market_index_last_prices
+                            (owner_id,underlying,live_price,observed_at)
+                        VALUES (?,?,?,?)
+                        ON CONFLICT(owner_id,underlying) DO UPDATE SET
+                            live_price=excluded.live_price,
+                            observed_at=excluded.observed_at
+                        """,
+                        (owner_id,row["underlying"],row["live_price"],row["price_timestamp"]),
+                    )
+                return jsonify({
+                    "success":True,"indices":live_results,"market_status":"LIVE",
+                    "checked_at":int(now.timestamp()),"mode":"read_only",
+                })
+            return jsonify({
+                "success":True,"indices":[],"market_status":"DATA_UNAVAILABLE",
+                "checked_at":int(now.timestamp()),"mode":"read_only",
+            })
+
+        owner_id=_device_owner_id()
+        indices=[{"underlying":symbol} for symbol in _MARKET_INDEX_ALIASES]
+        saved_rows=get_db().execute(
+            """
+            SELECT underlying,live_price,observed_at
+            FROM jarvis_market_index_last_prices
+            WHERE owner_id=?
+            """,
+            (owner_id,),
+        ).fetchall()
+        saved={row["underlying"]:row for row in saved_rows}
+        closed_results=[]
+        for item in indices:
+            row=saved.get(item["underlying"])
+            if row is None:
+                continue
+            closed_results.append({
+                "underlying":item["underlying"],
+                "live_price":row["live_price"],
+                "price_source":"last_known",
+                "price_timestamp":row["observed_at"],
+            })
+        return jsonify({
+            "success":True,"indices":closed_results,"market_status":"CLOSED",
+            "checked_at":int(now.timestamp()),"mode":"read_only",
+        })
     except INDstocksAPIError as exc:
         if exc.status_code in (401,403):
             _record_indstocks_owner_alert("indstocks_token_attention","warning","Broker authentication rejected","The broker rejected the current access token. Verify authentication settings.")
             status=503
-        else:status=429 if exc.status_code==429 else 502
+        else:
+            status=429 if exc.status_code==429 else 502
         return jsonify({"success":False,"error":str(exc)}),status
-    except ValueError as exc:return jsonify({"success":False,"error":str(exc)}),400
+    except ValueError as exc:
+        return jsonify({"success":False,"error":str(exc)}),400
+
 
 @app.route("/api/trading/indstocks/option-chain/<underlying>/<expiry>", methods=["GET"])
 @login_required
