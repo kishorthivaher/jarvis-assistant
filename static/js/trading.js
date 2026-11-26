@@ -2354,6 +2354,201 @@
     }
   }
 
+  const waveResearchButton = document.getElementById('runWaveResearch');
+  const waveMarketSelect = document.getElementById('waveMarket');
+  const waveHistoryDays = document.getElementById('waveHistoryDays');
+  const waveResearchStatus = document.getElementById('waveResearchStatus');
+  const waveResearchChart = document.getElementById('waveResearchChart');
+  const waveMatchRows = document.getElementById('waveMatchRows');
+
+  function setWaveMetric(id, value) {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value;
+  }
+
+  function drawWaveResearchChart(candles, levels) {
+    if (!waveResearchChart) return;
+    while (waveResearchChart.firstChild) waveResearchChart.removeChild(waveResearchChart.firstChild);
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const rows = Array.isArray(candles) ? candles.slice(-60) : [];
+    if (!rows.length) {
+      const empty = document.createElementNS(svgNs, 'text');
+      empty.setAttribute('x', '500');
+      empty.setAttribute('y', '160');
+      empty.setAttribute('text-anchor', 'middle');
+      empty.setAttribute('class', 'wave-chart-placeholder');
+      empty.textContent = 'No five-minute candles available';
+      waveResearchChart.appendChild(empty);
+      return;
+    }
+    const values = rows.flatMap((row) => [Number(row.high), Number(row.low)]);
+    Object.values(levels || {}).forEach((value) => {
+      if (Number.isFinite(Number(value))) values.push(Number(value));
+    });
+    const minValue = Math.min(...values);
+    const maxValue = Math.max(...values);
+    const padding = Math.max((maxValue - minValue) * 0.08, maxValue * 0.0002);
+    const chartMin = minValue - padding;
+    const chartMax = maxValue + padding;
+    const yFor = (value) => 24 + ((chartMax - value) / (chartMax - chartMin || 1)) * 260;
+    const xFor = (index) => rows.length === 1 ? 500 : 28 + index * (944 / (rows.length - 1));
+
+    for (let line = 0; line < 5; line += 1) {
+      const y = 24 + line * 65;
+      const grid = document.createElementNS(svgNs, 'line');
+      grid.setAttribute('x1', '20');
+      grid.setAttribute('x2', '980');
+      grid.setAttribute('y1', String(y));
+      grid.setAttribute('y2', String(y));
+      grid.setAttribute('class', 'wave-chart-grid');
+      waveResearchChart.appendChild(grid);
+    }
+
+    const levelDefinitions = [
+      ['yesterday_high', 'YH', 'wave-level-yh'],
+      ['yesterday_low', 'YL', 'wave-level-yl'],
+      ['today_high', 'TH', 'wave-level-th'],
+      ['today_low', 'TL', 'wave-level-tl']
+    ];
+    levelDefinitions.forEach(([key, label, className]) => {
+      const value = Number(levels && levels[key]);
+      if (!Number.isFinite(value)) return;
+      const y = yFor(value);
+      const line = document.createElementNS(svgNs, 'line');
+      line.setAttribute('x1', '20');
+      line.setAttribute('x2', '980');
+      line.setAttribute('y1', String(y));
+      line.setAttribute('y2', String(y));
+      line.setAttribute('class', className);
+      waveResearchChart.appendChild(line);
+      const text = document.createElementNS(svgNs, 'text');
+      text.setAttribute('x', '24');
+      text.setAttribute('y', String(Math.max(12, y - 4)));
+      text.setAttribute('class', 'wave-chart-level-label');
+      text.textContent = label + ' ' + value.toFixed(2);
+      waveResearchChart.appendChild(text);
+    });
+
+    const closePoints = [];
+    rows.forEach((candle, index) => {
+      const x = xFor(index);
+      const open = Number(candle.open);
+      const high = Number(candle.high);
+      const low = Number(candle.low);
+      const close = Number(candle.close);
+      if (![open, high, low, close].every(Number.isFinite)) return;
+      const up = close >= open;
+      const wick = document.createElementNS(svgNs, 'line');
+      wick.setAttribute('x1', String(x));
+      wick.setAttribute('x2', String(x));
+      wick.setAttribute('y1', String(yFor(high)));
+      wick.setAttribute('y2', String(yFor(low)));
+      wick.setAttribute('class', up ? 'wave-candle-wick-up' : 'wave-candle-wick-down');
+      waveResearchChart.appendChild(wick);
+      const body = document.createElementNS(svgNs, 'rect');
+      body.setAttribute('x', String(x - 4));
+      body.setAttribute('y', String(Math.min(yFor(open), yFor(close))));
+      body.setAttribute('width', '8');
+      body.setAttribute('height', String(Math.max(2, Math.abs(yFor(open) - yFor(close)))));
+      body.setAttribute('class', up ? 'wave-candle-up' : 'wave-candle-down');
+      waveResearchChart.appendChild(body);
+      closePoints.push(x + ',' + yFor(close));
+    });
+    if (closePoints.length > 1) {
+      const path = document.createElementNS(svgNs, 'polyline');
+      path.setAttribute('points', closePoints.join(' '));
+      path.setAttribute('class', 'wave-close-path');
+      waveResearchChart.appendChild(path);
+    }
+  }
+
+  function renderWaveMatches(matches) {
+    if (!waveMatchRows) return;
+    waveMatchRows.replaceChildren();
+    const items = Array.isArray(matches) ? matches : [];
+    if (!items.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 3;
+      cell.textContent = 'No sufficiently similar completed historical sessions found.';
+      row.appendChild(cell);
+      waveMatchRows.appendChild(row);
+      return;
+    }
+    items.forEach((match) => {
+      const row = document.createElement('tr');
+      [String(match.session_date || '—'),
+        Number.isFinite(Number(match.similarity)) ? (Number(match.similarity) * 100).toFixed(1) + '%' : '—',
+        String(match.outcome || '—').toUpperCase()].forEach((value) => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      waveMatchRows.appendChild(row);
+    });
+  }
+
+  function renderWaveResearch(payload) {
+    const research = payload && payload.research ? payload.research : {};
+    const frequency = research.historical_frequency || {};
+    setWaveMetric('waveMatchCount', String(research.match_count || 0));
+    setWaveMetric('waveUpFrequency', Number.isFinite(Number(frequency.up)) ? (Number(frequency.up) * 100).toFixed(1) + '%' : '—');
+    setWaveMetric('waveDownFrequency', Number.isFinite(Number(frequency.down)) ? (Number(frequency.down) * 100).toFixed(1) + '%' : '—');
+    setWaveMetric('waveSidewaysFrequency', Number.isFinite(Number(frequency.sideways)) ? (Number(frequency.sideways) * 100).toFixed(1) + '%' : '—');
+    setWaveMetric('waveSampleCount', String(research.sample_count || 0));
+    drawWaveResearchChart(payload.chart_candles || [], research.levels || {});
+    renderWaveMatches(research.matches || []);
+    if (waveResearchStatus) {
+      waveResearchStatus.textContent = research.status === 'ready'
+        ? 'Research complete. Frequencies use ' + String(research.sample_count || 0) + ' resolved best-per-session matches. These are historical observations, not predictions.'
+        : (research.message || 'Insufficient historical matches. JARVIS will not invent a probability.');
+    }
+  }
+
+  async function runHistoricalWaveResearch() {
+    if (!waveResearchButton || !waveMarketSelect || !waveHistoryDays) return;
+    waveResearchButton.disabled = true;
+    if (waveResearchStatus) waveResearchStatus.textContent = 'Fetching historical five-minute candles securely…';
+    const endTime = Date.now();
+    const startTime = endTime - Number(waveHistoryDays.value || 30) * 24 * 60 * 60 * 1000;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 90000);
+    try {
+      const market = waveMarketSelect.value;
+      const url = '/api/trading/indstocks/wave-research/' + encodeURIComponent(market) +
+        '?start_time=' + startTime + '&end_time=' + endTime;
+      const response = await fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' },
+        signal: controller.signal
+      });
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (_parseError) {
+        throw new Error('Historical market data service returned an unreadable response.');
+      }
+      if (!response.ok || !payload || !payload.success) {
+        throw new Error(payload && payload.error ? payload.error : 'Historical wave research is unavailable.');
+      }
+      renderWaveResearch(payload);
+    } catch (error) {
+      if (waveResearchStatus) {
+        waveResearchStatus.textContent = error && error.name === 'AbortError'
+          ? 'The history request timed out. Try a shorter history window.'
+          : (error && error.message ? error.message : 'Historical wave research could not be completed.');
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      waveResearchButton.disabled = false;
+    }
+  }
+
+  if (waveResearchButton) {
+    waveResearchButton.addEventListener('click', runHistoricalWaveResearch);
+  }
+
   loadTradeTracker();
   // Refresh only Trade Tracker data every three seconds; never reload the page.
   // Quote checks remain on their safer broker polling interval to avoid rate limits.
