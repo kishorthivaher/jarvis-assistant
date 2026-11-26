@@ -670,17 +670,6 @@
         tr.appendChild(td);
       }
       const actionCell = document.createElement('td');
-      const useButton = document.createElement('button');
-      useButton.type = 'button';
-      useButton.className = 'scanner-use-option';
-      useButton.textContent = 'Use';
-      useButton.setAttribute('data-use-option', 'true');
-      useButton.dataset.symbol = String(contract.trading_symbol || '');
-      useButton.dataset.side = String(contract.option_type || '');
-      useButton.dataset.entry = String(quote.last_price);
-      useButton.dataset.lotSize = String(contract.lot_size);
-      useButton.setAttribute('aria-label', 'Use ' + String(contract.trading_symbol || 'selected option') + ' in Possibility Diagram');
-      actionCell.appendChild(useButton);
       const premiumButton = document.createElement('button');
       premiumButton.type = 'button';
       premiumButton.className = 'scanner-use-option';
@@ -786,79 +775,6 @@
   // Populate the live scanner on page entry; the button remains available for manual refresh.
   loadScanner().finally(() => loadIndicators());
 
-
-  const possibilitySymbol = document.getElementById('possibilitySymbol');
-  const possibilitySide = document.getElementById('possibilitySide');
-  const possibilityLotSize = document.getElementById('possibilityLotSize');
-  const possibilityEntry = document.getElementById('possibilityEntry');
-  const possibilityStop = document.getElementById('possibilityStop');
-  const possibilityRatio = document.getElementById('possibilityRatio');
-  const possibilityCustomRatio = document.getElementById('possibilityCustomRatio');
-  const possibilityCustomRatioWrap = document.getElementById('possibilityCustomRatioWrap');
-  const possibilityStatus = document.getElementById('possibilityStatus');
-  const applyPossibilityToPaper = document.getElementById('applyPossibilityToPaper');
-  let possibilityLevels = null;
-
-  function possibilityCurrentRatio() {
-    if (!possibilityRatio || !possibilityRatio.value) return NaN;
-    return possibilityRatio.value === 'custom'
-      ? safeFiniteNumber(possibilityCustomRatio && possibilityCustomRatio.value)
-      : safeFiniteNumber(possibilityRatio.value);
-  }
-
-  function updatePossibilityDiagram() {
-    const entryValue = document.getElementById('possibilityEntryValue');
-    const stopValue = document.getElementById('possibilityStopValue');
-    const targetValue = document.getElementById('possibilityTargetValue');
-    const riskValue = document.getElementById('possibilityRiskValue');
-    const rewardValue = document.getElementById('possibilityRewardValue');
-    const ratioValue = document.getElementById('possibilityRatioValue');
-    if (possibilityCustomRatioWrap && possibilityRatio) {
-      const custom = possibilityRatio.value === 'custom';
-      possibilityCustomRatioWrap.hidden = !custom;
-      if (possibilityCustomRatio) possibilityCustomRatio.required = custom;
-    }
-    possibilityLevels = null;
-    if (applyPossibilityToPaper) applyPossibilityToPaper.disabled = true;
-    if (!window.JarvisRiskReward || typeof window.JarvisRiskReward.calculateLongOptionLevels !== 'function') {
-      if (possibilityStatus) possibilityStatus.textContent = 'Risk/reward calculator is unavailable. Refresh the page and retry.';
-      return;
-    }
-    try {
-      const levels = window.JarvisRiskReward.calculateLongOptionLevels({
-        entryPrice: possibilityEntry && possibilityEntry.value,
-        stopPrice: possibilityStop && possibilityStop.value,
-        riskRewardRatio: possibilityCurrentRatio()
-      });
-      const symbol = String(possibilitySymbol && possibilitySymbol.value || '').trim();
-      const lotSize = safeFiniteNumber(possibilityLotSize && possibilityLotSize.value);
-      if (!symbol || symbol.length > 120) throw new RangeError('Enter or select a valid contract symbol.');
-      if (!Number.isInteger(lotSize) || lotSize <= 0) throw new RangeError('Enter the contract lot size as a positive whole number.');
-      possibilityLevels = levels;
-      if (entryValue) entryValue.textContent = '₹' + displayValue(levels.entryPrice);
-      if (stopValue) stopValue.textContent = '₹' + displayValue(levels.stopPrice);
-      if (targetValue) targetValue.textContent = '₹' + displayValue(levels.targetPrice);
-      if (riskValue) riskValue.textContent = 'Risk: ₹' + displayValue(levels.riskPerUnit) + ' / unit';
-      if (rewardValue) rewardValue.textContent = 'Reward: ₹' + displayValue(levels.rewardPerUnit) + ' / unit';
-      if (ratioValue) ratioValue.textContent = '1 : ' + displayValue(levels.riskRewardRatio, 2);
-      if (possibilityStatus) possibilityStatus.textContent = 'Target calculated from your entry, stop-loss and selected ratio. This is a planning level, not a trade recommendation.';
-      if (applyPossibilityToPaper) applyPossibilityToPaper.disabled = false;
-    } catch (error) {
-      if (entryValue) entryValue.textContent = '—';
-      if (stopValue) stopValue.textContent = '—';
-      if (targetValue) targetValue.textContent = '—';
-      if (riskValue) riskValue.textContent = 'Risk: —';
-      if (rewardValue) rewardValue.textContent = 'Reward: —';
-      if (ratioValue) ratioValue.textContent = '—';
-      if (possibilityStatus) possibilityStatus.textContent = error instanceof Error ? error.message : 'Enter valid premium and risk/reward values.';
-    }
-  }
-
-  for (const field of [possibilitySymbol, possibilityLotSize, possibilityEntry, possibilityStop, possibilityCustomRatio]) {
-    if (field) field.addEventListener('input', updatePossibilityDiagram);
-  }
-  if (possibilitySide) possibilitySide.addEventListener('change', updatePossibilityDiagram);
-  if (possibilityRatio) possibilityRatio.addEventListener('change', updatePossibilityDiagram);
 
   async function loadCurrentOptionPremium(button) {
     const status = document.getElementById('livePremiumStatus');
@@ -986,25 +902,7 @@
       loadCurrentOptionPremium(premiumButton);
       return;
     }
-    const button = event.target && event.target.closest ? event.target.closest('[data-use-option="true"]') : null;
-    if (!button) return;
-    const entry = safeFiniteNumber(button.dataset.entry);
-    const lotSize = safeFiniteNumber(button.dataset.lotSize);
-    const symbol = String(button.dataset.symbol || '').trim();
-    const side = String(button.dataset.side || '').toUpperCase();
-    if (!symbol || !Number.isFinite(entry) || entry <= 0 || !Number.isInteger(lotSize) || lotSize <= 0 || !['CE', 'PE'].includes(side)) {
-      if (possibilityStatus) possibilityStatus.textContent = 'This scanner row does not contain a verified premium, lot size and option side.';
-      return;
-    }
-    possibilitySymbol.value = symbol;
-    possibilitySide.value = side;
-    possibilityLotSize.value = String(lotSize);
-    possibilityEntry.value = String(entry);
-    possibilityStop.value = '';
-    updatePossibilityDiagram();
-    if (possibilityStatus) possibilityStatus.textContent = 'Scanner contract selected. Entry uses the returned LTP snapshot; set your own stop-loss and ratio. Quote freshness is not verified.';
-    const section = document.getElementById('possibility');
-    if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   });
 
   if (applyPossibilityToPaper) applyPossibilityToPaper.addEventListener('click', () => {
@@ -2134,17 +2032,7 @@
   loadAIProbabilityPreferences();
   if (aiWinThreshold) aiWinThreshold.addEventListener('change', () => { saveAIProbabilityPreferences(); loadAIProbabilityRecommendations(); });
   if (aiRiskAmount) aiRiskAmount.addEventListener('change', () => { saveAIProbabilityPreferences(); loadTradeTracker(); });
-  if (aiRiskRewardRatio) aiRiskRewardRatio.addEventListener('change', () => {
-    saveAIProbabilityPreferences();
-    if (possibilityRatio) {
-      possibilityRatio.value = aiRiskRewardRatio.value;
-      updatePossibilityDiagram();
-    }
-  });
-  if (possibilityRatio && aiRiskRewardRatio) {
-    possibilityRatio.value = aiRiskRewardRatio.value;
-    updatePossibilityDiagram();
-  }
+  if (aiRiskRewardRatio) aiRiskRewardRatio.addEventListener('change', saveAIProbabilityPreferences);
 
   async function loadAIProbabilityRecommendations() {
     if (!aiProbabilityRows || !aiProbabilityStatus) return;
