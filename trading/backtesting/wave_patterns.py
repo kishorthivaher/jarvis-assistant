@@ -253,7 +253,7 @@ def research_combined_wave_patterns(
     # Scan bounded history; only completed prior-session windows with a fully
     # observed outcome horizon are eligible. No current-session look-ahead.
     earliest = max(window_bars - 1, len(rows) - 10000)
-    for end_index in range(earliest, query_start - horizon_bars):
+    for end_index in range(earliest, query_start - horizon_bars + 1):
         start_index = end_index - window_bars + 1
         if start_index < 0 or rows[end_index]["session_date"] >= query_day:
             continue
