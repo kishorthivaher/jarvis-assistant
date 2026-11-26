@@ -327,38 +327,7 @@
         </article>
       </section>
 
-      <section class="trading-section historical-research" id="backtest">
-        <div class="eyebrow">HISTORICAL RESEARCH · READ ONLY</div>
-        <h2>Test an old option contract (advanced)</h2>
-        <p>Choose one expired CE/PE contract. Evaluation uses its actual historical premium candles, not index candles. No orders are placed.</p>
-        <div class="scanner-controls">
-          <label>Underlying
-            <select id="researchUnderlying"><option value="NIFTY">NIFTY 50</option><option value="BANKNIFTY">BANK NIFTY</option><option value="SENSEX">SENSEX</option></select>
-          </label>
-          <label>Expiry search from <input id="researchExpiryFrom" type="date"></label>
-          <label>Expiry search to <input id="researchExpiryTo" type="date"></label>
-          <button id="loadResearchExpiries" type="button">Load expired expiries</button>
-        </div>
-        <div class="scanner-controls">
-          <label>Expired expiries (select up to 10) <select id="researchExpiry" multiple size="4" aria-label="Select expired expiries"></select></label>
-          <button id="loadResearchContracts" type="button">Load CE / PE contracts</button>
-          <label>Contracts (select up to 50) <select id="researchContract" multiple size="6" aria-label="Select expired option contracts"></select></label>
-        </div>
-        <div class="scanner-controls">
-          <label>Candle interval <select id="researchInterval"><option value="1minute">1 minute · more samples</option><option value="5minute">5 minute</option><option value="15minute">15 minute</option><option value="1day">1 day</option></select></label>
-          <label>History from <input id="researchStart" type="date" required></label>
-          <label>History to <input id="researchEnd" type="date" required></label>
-        </div>
-        <div class="scanner-controls">
-          <label>Round-trip costs (₹ per full lot trade) <input id="researchCosts" type="number" min="0" step="0.01" placeholder="Enter total entry + exit costs for one full lot" required></label>
-          <label>Slippage (bps each side) <input id="researchSlippage" type="number" min="0" max="9999" step="0.1" placeholder="Enter estimate" required></label>
-          <button id="runWalkForward" type="button">Run single-contract evaluation</button>
-          <button id="runResearchBatch" type="button">Run multi-contract research</button>
-        </div>
-        <p class="section-footnote">Multi-contract research evaluates each verified expiry and CE/PE contract independently. The selected history window must fit the provider interval limit and cover the selected contracts. Research never publishes a current probability or places an order.</p>
-        <p id="researchStatus" role="status" aria-live="polite">Broker token and expired option history are required. No historical data has been fetched yet.</p>
-        <div id="researchResults" class="scanner-summary">No backtest result yet. Probability remains unavailable until separate calibration validation.</div>
-      </section>
+
 
       <section class="trading-section paper-ledger-section" id="paper">
         <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
