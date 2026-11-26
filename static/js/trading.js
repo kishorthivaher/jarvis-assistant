@@ -1490,7 +1490,7 @@
         cell.textContent = 'No independently validated current recommendation meets the selected ' + displayValue(minimumProbability * 100, 0) + '% minimum filter.';
         row.appendChild(cell);
         aiProbabilityRows.appendChild(row);
-        aiProbabilityStatus.textContent = 'No current probability is published. Research-only results cannot unlock Apply.';
+        aiProbabilityStatus.textContent = 'No independently validated current probability is available. No trade execution is available.';
         return;
       }
       records.forEach(item => {
@@ -1608,7 +1608,7 @@
           ? payload.watchlist_skipped : [];
       }
     } catch (_error) {
-      // A temporary quote failure must never close a paper position.
+      // A temporary quote failure must never alter saved recommendation history.
     } finally {
       paperMonitorInFlight = false;
     }
@@ -1616,7 +1616,7 @@
 
   loadTradeTracker();
   // Refresh only Trade Tracker data every three seconds; never reload the page.
-  // Quote checks remain on their safer broker polling interval to avoid rate limits.
+  // Read-only recommendation outcome checks remain on a separate broker polling interval.
   // Pause while this browser tab is hidden and avoid overlapping requests.
   const scheduleTradeTrackerRefresh = () => {
     window.setTimeout(async () => {
