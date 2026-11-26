@@ -10,6 +10,8 @@ import hashlib
 import hmac
 import json
 import math
+import threading
+import time
 from urllib.parse import urlsplit
 
 from functools import wraps
@@ -513,6 +515,16 @@ def init_db():
     except Exception as error:
         if "duplicate column" not in str(error).lower():
             raise
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS jarvis_market_index_last_prices (
+            owner_id TEXT NOT NULL,
+            underlying TEXT NOT NULL,
+            live_price REAL NOT NULL,
+            observed_at INTEGER NOT NULL,
+            PRIMARY KEY (owner_id, underlying)
+        )
+    """)
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS jarvis_finance_entries (
@@ -6380,6 +6392,130 @@ def trading_indstocks_indices():
         else:
             status = 429 if exc.status_code == 429 else 502
         return jsonify({"success": False, "error": str(exc)}), status
+
+
+
+# Index IDs are cached so the 3-second price refresh does not redownload the
+# exchange instrument master on every request.
+_MARKET_INDEX_CACHE = {"expires_at": 0.0, "indices": None}
+_MARKET_INDEX_CACHE_LOCK = threading.Lock()
+_MARKET_INDEX_ALIASES = {"NIFTY": ("NSE", {"NIFTY 50"}), "BANKNIFTY": ("NSE", {"NIFTY BANK", "BANK NIFTY"}), "SENSEX": ("BSE", {"SENSEX"})}
+_MARKET_HOLIDAYS_2026 = {"2026-01-15","2026-01-26","2026-03-03","2026-03-26","2026-03-31","2026-04-03","2026-04-14","2026-05-01","2026-05-28","2026-06-26","2026-09-14","2026-10-02","2026-10-20","2026-11-10","2026-11-24","2026-12-25"}
+
+def _cached_market_index_ids(client):
+    now=time.monotonic()
+    with _MARKET_INDEX_CACHE_LOCK:
+        cached=_MARKET_INDEX_CACHE.get("indices")
+        if cached and now<_MARKET_INDEX_CACHE.get("expires_at",0):
+            return [dict(item) for item in cached]
+        rows=client.list_index_instruments()
+        resolved=[]
+        for underlying,(expected_exchange,expected_names) in _MARKET_INDEX_ALIASES.items():
+            matches=[row for row in rows if str(row.get("exchange","")).upper()==expected_exchange and str(row.get("index_name","")).strip().upper() in expected_names]
+            unique={(str(row["exchange"]).upper(),str(row["security_id"]).strip()) for row in matches}
+            if len(unique)!=1: raise INDstocksAPIError("Index security ID could not be resolved uniquely from the instrument master.")
+            exchange,security_id=next(iter(unique))
+            resolved.append({"underlying":underlying,"exchange":exchange,"security_id":security_id})
+        _MARKET_INDEX_CACHE["indices"]=[dict(item) for item in resolved]
+        _MARKET_INDEX_CACHE["expires_at"]=now+21600
+        return resolved
+
+def _is_regular_indian_market_session(now):
+    if now.weekday()>=5 or now.date().isoformat() in _MARKET_HOLIDAYS_2026:return False
+    minutes=now.hour*60+now.minute
+    return 555<=minutes<930
+
+@app.route("/api/trading/indstocks/market-snapshot",methods=["GET"])
+@login_required
+def trading_indstocks_market_snapshot():
+    """Return live prices during market hours and persisted last prices after close."""
+    try:
+        now=datetime.now(ZoneInfo("Asia/Kolkata"))
+        market_open=_is_regular_indian_market_session(now)
+
+        if market_open:
+            if not _indstocks_configured():
+                return jsonify({"success":False,"error":"INDstocks token is not configured."}),503
+            owner_id=_device_owner_id()
+            indices=_cached_market_index_ids(_indstocks_client())
+            quotes=_indstocks_client().get_index_ltp_quotes(indices).get("quotes",{})
+            live_results=[]
+            for item in indices:
+                quote=quotes.get(item["underlying"])
+                if not isinstance(quote,dict):
+                    continue
+                raw_price=quote.get("live_price")
+                if isinstance(raw_price,bool) or raw_price is None:
+                    continue
+                try:
+                    price=float(raw_price)
+                except (TypeError,ValueError,OverflowError):
+                    continue
+                if not math.isfinite(price) or price<=0:
+                    continue
+                live_results.append({
+                    "underlying":item["underlying"],
+                    "live_price":price,
+                    "price_source":"live",
+                    "price_timestamp":int(now.timestamp()),
+                })
+            if len(live_results)==len(indices):
+                for row in live_results:
+                    get_db().execute(
+                        """
+                        INSERT INTO jarvis_market_index_last_prices
+                            (owner_id,underlying,live_price,observed_at)
+                        VALUES (?,?,?,?)
+                        ON CONFLICT(owner_id,underlying) DO UPDATE SET
+                            live_price=excluded.live_price,
+                            observed_at=excluded.observed_at
+                        """,
+                        (owner_id,row["underlying"],row["live_price"],row["price_timestamp"]),
+                    )
+                return jsonify({
+                    "success":True,"indices":live_results,"market_status":"LIVE",
+                    "checked_at":int(now.timestamp()),"mode":"read_only",
+                })
+            return jsonify({
+                "success":True,"indices":[],"market_status":"DATA_UNAVAILABLE",
+                "checked_at":int(now.timestamp()),"mode":"read_only",
+            })
+
+        owner_id=_device_owner_id()
+        indices=[{"underlying":symbol} for symbol in _MARKET_INDEX_ALIASES]
+        saved_rows=get_db().execute(
+            """
+            SELECT underlying,live_price,observed_at
+            FROM jarvis_market_index_last_prices
+            WHERE owner_id=?
+            """,
+            (owner_id,),
+        ).fetchall()
+        saved={row["underlying"]:row for row in saved_rows}
+        closed_results=[]
+        for item in indices:
+            row=saved.get(item["underlying"])
+            if row is None:
+                continue
+            closed_results.append({
+                "underlying":item["underlying"],
+                "live_price":row["live_price"],
+                "price_source":"last_known",
+                "price_timestamp":row["observed_at"],
+            })
+        return jsonify({
+            "success":True,"indices":closed_results,"market_status":"CLOSED",
+            "checked_at":int(now.timestamp()),"mode":"read_only",
+        })
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401,403):
+            _record_indstocks_owner_alert("indstocks_token_attention","warning","Broker authentication rejected","The broker rejected the current access token. Verify authentication settings.")
+            status=503
+        else:
+            status=429 if exc.status_code==429 else 502
+        return jsonify({"success":False,"error":str(exc)}),status
+    except ValueError as exc:
+        return jsonify({"success":False,"error":str(exc)}),400
 
 
 @app.route("/api/trading/indstocks/option-chain/<underlying>/<expiry>", methods=["GET"])

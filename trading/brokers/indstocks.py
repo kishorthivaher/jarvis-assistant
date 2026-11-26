@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import os
 import re
@@ -17,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping
 
 import requests
+import websocket
 
 
 DEFAULT_BASE_URL = "https://api.indstocks.com"
@@ -723,6 +725,38 @@ class INDstocksReadOnlyClient:
             "mode": "read_only",
         }
 
+
+    def get_full_quotes(self, scrip_codes: list[str]) -> dict:
+        """Fetch validated full read-only quote snapshots for up to 1000 instruments."""
+        if not isinstance(scrip_codes,list) or not 1<=len(scrip_codes)<=1000:raise ValueError("One to 1000 scrip codes are required.")
+        codes=[]
+        for raw in scrip_codes:
+            value=str(raw).strip().upper();prefix,separator,token=value.partition("_")
+            if not separator or prefix not in {"NSE","BSE","NFO","BFO","MCX"} or not token.isdigit():raise ValueError("Invalid scrip code format.")
+            if value not in codes:codes.append(value)
+        payload=self._get("/market/quotes/full",{"scrip-codes":",".join(codes)})
+        data=payload.get("data")
+        if not isinstance(data,dict):raise INDstocksAPIError("Unexpected full market quote response.")
+        quotes={}
+        for code in codes:
+            item=data.get(code)
+            if item is None:continue
+            if not isinstance(item,dict):raise INDstocksAPIError("Unexpected full market quote row.")
+            raw_price=item.get("live_price")
+            if isinstance(raw_price,bool) or raw_price is None:continue
+            try:price=float(raw_price)
+            except (TypeError,ValueError,OverflowError) as exc:raise INDstocksAPIError("Invalid full market quote value.") from exc
+            if not math.isfinite(price) or price<=0:raise INDstocksAPIError("Invalid full market quote value.")
+            quote={"live_price":price}
+            for field in ("day_change","day_change_percentage"):
+                raw_value=item.get(field)
+                if isinstance(raw_value,bool) or raw_value is None:continue
+                try:numeric=float(raw_value)
+                except (TypeError,ValueError,OverflowError):continue
+                if math.isfinite(numeric):quote[field]=numeric
+            quotes[code]=quote
+        return {"quotes":quotes}
+
     def get_ltp_quotes(self, scrip_codes: list[str]) -> dict:
         """Fetch provider live-price snapshots for up to 1000 verified instruments."""
         if not isinstance(scrip_codes, list) or not 1 <= len(scrip_codes) <= 1000:
@@ -760,6 +794,80 @@ class INDstocksReadOnlyClient:
             quotes[code] = {"live_price": price}
         return {"quotes": quotes, "mode": "read_only"}
 
+    def get_index_ltp_quotes(self, indices: list[dict]) -> dict:
+        """Fetch read-only index LTPs from the documented INDstocks price WebSocket."""
+        if not isinstance(indices, list) or not 1 <= len(indices) <= 10:
+            raise ValueError("One to ten verified index instruments are required.")
+        token = self._token_provider() if self._token_provider else self._token
+        if not isinstance(token, str) or not token.strip():
+            raise INDstocksAPIError("INDstocks token provider did not return a valid token.")
+        instrument_to_underlying = {}
+        instruments = []
+        for item in indices:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid index instrument.")
+            exchange = str(item.get("exchange", "")).strip().upper()
+            security_id = str(item.get("security_id", "")).strip()
+            underlying = str(item.get("underlying", "")).strip().upper()
+            if exchange not in {"NSE", "BSE"} or not re.fullmatch(r"\d+", security_id):
+                raise ValueError("Invalid verified index instrument.")
+            if not underlying:
+                raise ValueError("Index underlying is required.")
+            segment = "NIDX" if exchange == "NSE" else "BIDX"
+            instruments.append(segment + ":" + security_id)
+            instrument_to_underlying[security_id] = underlying
+        connection = None
+        quotes = {}
+        try:
+            connection = websocket.create_connection(
+                "wss://ws-prices.indstocks.com/api/v1/ws/prices",
+                timeout=2.5,
+                header=["Authorization: " + token.strip()],
+                enable_multithread=False,
+            )
+            connection.send(json.dumps({"action": "subscribe", "mode": "ltp", "instruments": instruments}))
+            deadline = time.monotonic() + 2.2
+            while time.monotonic() < deadline and len(quotes) < len(instrument_to_underlying):
+                connection.settimeout(max(0.1, deadline - time.monotonic()))
+                try:
+                    frame = connection.recv()
+                except websocket.WebSocketTimeoutException:
+                    break
+                if not frame:
+                    break
+                try:
+                    message = json.loads(frame)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(message, dict) or message.get("mode") != "ltp":
+                    continue
+                instrument = str(message.get("instrument", "")).strip()
+                if ":" in instrument:
+                    instrument = instrument.rsplit(":", 1)[-1]
+                underlying = instrument_to_underlying.get(instrument)
+                data = message.get("data")
+                if not underlying or not isinstance(data, dict):
+                    continue
+                raw_price = data.get("ltp")
+                if isinstance(raw_price, bool) or raw_price is None:
+                    continue
+                try:
+                    price = float(raw_price)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if math.isfinite(price) and price > 0:
+                    quotes[underlying] = {"live_price": price}
+        except websocket.WebSocketException as exc:
+            raise INDstocksAPIError("INDstocks live index feed is unavailable.") from exc
+        except OSError as exc:
+            raise INDstocksAPIError("INDstocks live index feed connection failed.") from exc
+        finally:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+        return {"quotes": quotes, "mode": "read_only"}
     def get_option_chain(
         self,
         *,
