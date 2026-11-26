@@ -905,28 +905,6 @@
 
   });
 
-  if (applyPossibilityToPaper) applyPossibilityToPaper.addEventListener('click', () => {
-    if (!possibilityLevels || !possibilitySymbol || !possibilitySide || !possibilityLotSize) return;
-    const paperSymbol = document.getElementById('paperSymbol');
-    const paperSide = document.getElementById('paperSide');
-    const paperEntry = document.getElementById('paperEntry');
-    const paperStop = document.getElementById('paperStop');
-    const paperTarget = document.getElementById('paperTarget');
-    const paperLotSize = document.getElementById('paperLotSize');
-    if (!paperSymbol || !paperSide || !paperEntry || !paperStop || !paperTarget || !paperLotSize) return;
-    paperSymbol.value = possibilitySymbol.value.trim();
-    paperSide.value = possibilitySide.value;
-    paperEntry.value = String(possibilityLevels.entryPrice);
-    paperStop.value = String(possibilityLevels.stopPrice);
-    paperTarget.value = String(possibilityLevels.targetPrice);
-    paperLotSize.value = possibilityLotSize.value;
-    const status = document.getElementById('paperTradeStatus');
-    if (status) status.textContent = 'Your Possibility Diagram levels were copied into the paper form. Review all values and enter costs/slippage before opening a paper position.';
-    const form = document.getElementById('paperTradeForm');
-    if (form && typeof form.scrollIntoView === 'function') form.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-  updatePossibilityDiagram();
-
   const researchUnderlying = document.getElementById('researchUnderlying');
   const researchExpiryFrom = document.getElementById('researchExpiryFrom');
   const researchExpiryTo = document.getElementById('researchExpiryTo');
