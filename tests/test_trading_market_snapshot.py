@@ -46,7 +46,9 @@ class MarketOverviewTests(unittest.TestCase):
         jarvis_app._MARKET_INDEX_CACHE.update({"expires_at": 0.0, "indices": None})
         with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
             with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
-                response = self.client.get("/api/trading/indstocks/market-snapshot")
+                with patch.object(jarvis_app, "_device_owner_id", return_value="owner-test"):
+                    with patch.object(jarvis_app, "_is_regular_indian_market_session", return_value=True):
+                        response = self.client.get("/api/trading/indstocks/market-snapshot")
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
         self.assertTrue(payload["success"])
@@ -59,10 +61,57 @@ class MarketOverviewTests(unittest.TestCase):
             {"underlying": "SENSEX", "exchange": "BSE", "security_id": "40000003"},
         ])
 
-    def test_snapshot_requires_configured_read_only_token(self):
-        with patch.object(jarvis_app, "_indstocks_configured", return_value=False):
+    def test_closed_market_returns_persisted_last_known_prices(self):
+        db = MagicMock()
+        db.execute.return_value.fetchall.return_value = [
+            {"underlying": "NIFTY", "live_price": 26000.5, "observed_at": 1795660000},
+            {"underlying": "BANKNIFTY", "live_price": 59000.0, "observed_at": 1795660000},
+            {"underlying": "SENSEX", "live_price": 85000.0, "observed_at": 1795660000},
+        ]
+        with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
             with patch.object(jarvis_app, "_indstocks_client") as provider:
-                response = self.client.get("/api/trading/indstocks/market-snapshot")
+                with patch.object(jarvis_app, "_cached_market_index_ids", return_value=[
+                    {"underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"},
+                    {"underlying": "BANKNIFTY", "exchange": "NSE", "security_id": "40000002"},
+                    {"underlying": "SENSEX", "exchange": "BSE", "security_id": "40000003"},
+                ]):
+                    with patch.object(jarvis_app, "_device_owner_id", return_value="owner-test"):
+                        with patch.object(jarvis_app, "_is_regular_indian_market_session", return_value=False):
+                            with patch.object(jarvis_app, "get_db", return_value=db):
+                                response = self.client.get("/api/trading/indstocks/market-snapshot")
+        payload = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload["market_status"], "CLOSED")
+        self.assertEqual(len(payload["indices"]), 3)
+        self.assertEqual(payload["indices"][0]["price_source"], "last_known")
+        self.assertEqual(payload["indices"][0]["live_price"], 26000.5)
+        provider.get_index_ltp_quotes.assert_not_called()
+
+    def test_open_market_feed_failure_does_not_show_stale_prices(self):
+        provider = MagicMock()
+        provider.get_index_ltp_quotes.return_value = {"quotes": {}}
+        db = MagicMock()
+        with patch.object(jarvis_app, "_indstocks_configured", return_value=True):
+            with patch.object(jarvis_app, "_indstocks_client", return_value=provider):
+                with patch.object(jarvis_app, "_cached_market_index_ids", return_value=[
+                    {"underlying": "NIFTY", "exchange": "NSE", "security_id": "40000001"},
+                    {"underlying": "BANKNIFTY", "exchange": "NSE", "security_id": "40000002"},
+                    {"underlying": "SENSEX", "exchange": "BSE", "security_id": "40000003"},
+                ]):
+                    with patch.object(jarvis_app, "_device_owner_id", return_value="owner-test"):
+                        with patch.object(jarvis_app, "_is_regular_indian_market_session", return_value=True):
+                            with patch.object(jarvis_app, "get_db", return_value=db):
+                                response = self.client.get("/api/trading/indstocks/market-snapshot")
+        payload = response.get_json()
+        self.assertEqual(payload["market_status"], "DATA_UNAVAILABLE")
+        self.assertEqual(payload["indices"], [])
+        db.execute.assert_not_called()
+
+    def test_snapshot_requires_configured_read_only_token(self):
+        with patch.object(jarvis_app, "_is_regular_indian_market_session", return_value=True):
+            with patch.object(jarvis_app, "_indstocks_configured", return_value=False):
+                with patch.object(jarvis_app, "_indstocks_client") as provider:
+                    response = self.client.get("/api/trading/indstocks/market-snapshot")
         self.assertEqual(response.status_code, 503)
         provider.assert_not_called()
 
@@ -93,3 +142,7 @@ class MarketOverviewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Isolated CI validation copy of the production Market Overview endpoint tests.
+
+# Re-run CI after fixed three-second browser polling update.
