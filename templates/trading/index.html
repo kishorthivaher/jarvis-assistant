@@ -36,16 +36,16 @@
         <div>
           <div class="eyebrow">PERSONAL MARKET INTELLIGENCE</div>
           <h1>AI Trading</h1>
-          <p>Your market tools, analysis and paper trades — organized in one place.</p>
+          <p>Your market tools and analysis — organized in one place.</p>
         </div>
         <div class="mode-stack">
-          <span class="mode-pill">PAPER MODE</span>
+          <span class="mode-pill">READ ONLY</span>
           <small>Live orders disabled</small>
         </div>
       </header>
 
       <nav class="trading-quick-nav" aria-label="AI Trading sections">
-        <a href="#overview">Home</a><a href="#aiProbability">AI Ideas</a><a href="#scanner">Market Scanner</a><a href="#tradeTracker">My Trades</a><a href="#paper">Paper Trade</a>
+        <a href="#overview">Home</a><a href="#aiProbability">AI Ideas</a><a href="#scanner">Market Scanner</a><a href="#tradeTracker">My Trades</a>
         <details class="trading-more-nav">
           <summary>More tools</summary>
           <div class="trading-more-links">
@@ -58,12 +58,11 @@
         <div class="trading-start-heading">
           <div><div class="eyebrow">YOUR TRADING WORKSPACE</div><h2 id="tradingStartTitle">Start here</h2>
             <p>Follow these steps. JARVIS will guide you; you do not need to understand every market term.</p></div>
-          <span class="mode-pill">PAPER MODE ONLY</span>
+          <span class="mode-pill">READ ONLY · NO ORDERS</span>
         </div>
         <div class="trading-start-steps">
           <a class="trading-start-step" href="#analysis"><span class="step-number">1</span><span><strong>Check your connection</strong><small>Make sure read-only market data is available.</small></span><span class="step-arrow">→</span></a>
           <a class="trading-start-step" href="#aiProbability"><span class="step-number">2</span><span><strong>Review AI ideas</strong><small>Only verified recommendations appear here. No signal is also a valid result.</small></span><span class="step-arrow">→</span></a>
-          <a class="trading-start-step" href="#paper"><span class="step-number">3</span><span><strong>Practise with Paper Trading</strong><small>Simulate a trade without sending an order to your broker.</small></span><span class="step-arrow">→</span></a>
         </div>
         <p class="trading-start-safety"><strong>Safety:</strong> This workspace is simulation-only. Live broker orders are disabled.</p>
       </section>
@@ -72,7 +71,7 @@
         <article class="trading-stat"><small>MARKETS IN SCOPE</small><strong>03</strong><span>NIFTY · BANK NIFTY · SENSEX</span></article>
         <article class="trading-stat"><small>OPTIONS SIDES</small><strong>CE + PE</strong><span>All listed strikes and expiries</span></article>
         <article class="trading-stat"><small>DATA CONNECTION</small><strong id="brokerConnectionSummary" class="status-pending">Checking…</strong><span id="brokerConnectionDetail">Checking secure broker status</span></article>
-        <article class="trading-stat"><small>EXECUTION</small><strong>Paper only</strong><span>Live trading locked</span></article>
+        <article class="trading-stat"><small>EXECUTION</small><strong>No orders</strong><span>Broker orders disabled</span></article>
       </section>
 
       <section class="trading-section" id="markets">
@@ -90,7 +89,7 @@
       <section class="trading-section trade-tracker-section" id="tradeTracker">
         <div class="eyebrow">TRADE TRACKER</div>
         <h2>My trades</h2>
-        <p>See every JARVIS idea and its outcome. Open ideas are listed first; completed, stopped or cancelled ideas are kept in history. An idea is recorded even if you do not take the paper trade.</p>
+        <p>See every JARVIS idea and its outcome. Open ideas are listed first; completed, stopped or cancelled ideas are kept in history. Every recommendation is recorded in the history, whether taken or not.</p>
         <p class="section-footnote">Entry = planned buy price · Target = planned exit with profit · Stop-loss = planned exit to limit loss · Probability = model estimate, not a guarantee.</p>
 
         <div class="scanner-controls ai-probability-controls" aria-label="Probability and risk reward settings">
@@ -207,7 +206,7 @@
             <h2>AI recommendations</h2>
             <p class="section-footnote">A recommendation appears only after market data and validation checks pass. Entry is the planned buy price; Target is the planned profit exit; Stop-loss is the planned loss limit. Probability is an estimate, not a promise. No valid idea? JARVIS will explain why.</p>
           </div>
-          <span class="neutral-chip">Paper only · Live orders disabled</span>
+          <span class="neutral-chip">Read only · Live orders disabled</span>
         </div>
         <div class="ai-probability-table-wrap" role="region" aria-label="AI probability recommendations. Swipe horizontally to view all fields." tabindex="0">
           <table class="ai-probability-table">
@@ -329,45 +328,7 @@
 
 
 
-      <section class="trading-section paper-ledger-section" id="paper">
-        <div class="eyebrow">SIMULATION ONLY · NO BROKER ORDERS</div>
-        <h2>Paper Trading practice</h2>
-        <p>Practise with a simulated option trade. Enter your buy price, stop-loss, target and lot size. JARVIS checks your saved budget and risk limits. Nothing is sent to your broker.</p>
-        <p class="section-footnote">Paper Trading uses virtual records only. It does not place an order or move money in your broker account.</p>
-        <form id="paperTradeForm">
-          <div class="scanner-controls">
-            <label>Option symbol <input id="paperSymbol" type="text" maxlength="120" placeholder="Example: NIFTY26DEC25000CE" required><small>Enter the exact option contract name.</small></label>
-            <label>Option side <select id="paperSide"><option value="CE">CE</option><option value="PE">PE</option></select></label>
-            <label>Buy price (₹) <input id="paperEntry" type="number" min="0.01" step="0.01" required><small>Price per option unit.</small></label>
-            <label>Stop-loss price (₹) <input id="paperStop" type="number" min="0" step="0.01" required><small>Exit price to limit a loss.</small></label>
-            <label>Target price (₹) <input id="paperTarget" type="number" min="0.01" step="0.01" required><small>Planned profit exit price.</small></label>
-          </div>
-          <div class="scanner-controls">
-            <label>Units in one lot <input id="paperLotSize" type="number" min="1" step="1" required><small>Use the exchange lot size.</small></label>
-            <label>Number of lots <input id="paperLots" type="number" min="1" step="1" value="1" required><small>How many lots to simulate.</small></label>
-            <label>Entry charges (₹) <input id="paperEntryCharges" type="number" min="0" step="0.01" required></label>
-            <label>Estimated exit charges (₹) <input id="paperExitCharges" type="number" min="0" step="0.01" required></label>
-            <label>Slippage per unit (₹) <input id="paperSlippage" type="number" min="0" step="0.01" required></label>
-            <button id="paperOpenButton" type="submit">Open paper position</button>
-          </div>
-        </form>
-        <p id="paperTradeStatus" class="scanner-summary" role="status" aria-live="polite">Save your capital and risk settings first. Paper trading is not connected to broker execution.</p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Contract</th><th>Side</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>Net P&amp;L</th><th>Exit premium</th><th>Action</th></tr></thead>
-            <tbody id="paperPositionRows"><tr><td colspan="10">No paper positions loaded.</td></tr></tbody>
-          </table>
-        </div>
-        <div class="analysis-list">
-          <div><span>Current equity</span><b id="paperEquity">—</b></div>
-          <div><span>Deployed capital</span><b id="paperDeployed">—</b></div>
-          <div><span>Available capital</span><b id="paperAvailable">—</b></div>
-          <div><span>Open risk exposure</span><b id="paperOpenRisk">—</b></div>
-          <div><span>Realized P&amp;L</span><b id="paperRealizedPnl">—</b></div>
-          <div><span>Reserve protection</span><b id="paperReserveStatus">—</b></div>
-        </div>
-        <button id="refreshPaperLedger" type="button">Refresh paper ledger</button>
-      </section>
+
 
       <section class="safety-banner">
         <strong>Live trading is locked.</strong>
