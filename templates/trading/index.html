@@ -438,6 +438,65 @@
         <button id="refreshPaperLedger" type="button">Refresh paper ledger</button>
       </section>
 
+      <section class="trading-section wave-research-panel" id="waveResearch" aria-labelledby="waveResearchTitle">
+        <div class="trading-section-head">
+          <div>
+            <div class="eyebrow">PRICE BEHAVIOUR RESEARCH</div>
+            <h2 id="waveResearchTitle">Historical Wave Research</h2>
+            <p>Compare today's 5-minute combined wave with completed historical sessions.</p>
+          </div>
+          <span class="mode-pill">READ ONLY · PAPER SAFE</span>
+        </div>
+        <div class="wave-research-controls">
+          <label for="waveMarket">Market
+            <select id="waveMarket">
+              <option value="NIFTY">NIFTY 50</option>
+              <option value="BANKNIFTY">BANK NIFTY</option>
+              <option value="SENSEX">SENSEX</option>
+            </select>
+          </label>
+          <label for="waveHistoryDays">History
+            <select id="waveHistoryDays">
+              <option value="15">15 days</option>
+              <option value="30" selected>30 days</option>
+              <option value="60">60 days</option>
+            </select>
+          </label>
+          <button id="runWaveResearch" type="button">Find similar waves</button>
+        </div>
+        <p id="waveResearchStatus" class="wave-research-status" role="status" aria-live="polite">Choose a market and select Find similar waves to begin.</p>
+        <div class="wave-research-metrics" aria-live="polite">
+          <div><span>Historical matches</span><b id="waveMatchCount">—</b></div>
+          <div><span>Up frequency</span><b id="waveUpFrequency">—</b></div>
+          <div><span>Down frequency</span><b id="waveDownFrequency">—</b></div>
+          <div><span>Sideways frequency</span><b id="waveSidewaysFrequency">—</b></div>
+          <div><span>Resolved samples</span><b id="waveSampleCount">—</b></div>
+        </div>
+        <div class="wave-chart-wrap">
+          <div class="wave-chart-heading"><strong>Latest 5-minute candles</strong><small>Previous-day levels and today's running range</small></div>
+          <svg id="waveResearchChart" viewBox="0 0 1000 320" role="img" aria-label="Five-minute candlestick chart with previous-day and current-day high and low levels">
+            <text x="500" y="160" text-anchor="middle" class="wave-chart-placeholder">Run research to load the chart</text>
+          </svg>
+          <div class="wave-chart-legend">
+            <span><i class="wave-legend-yh"></i>Yesterday High</span>
+            <span><i class="wave-legend-yl"></i>Yesterday Low</span>
+            <span><i class="wave-legend-th"></i>Today High</span>
+            <span><i class="wave-legend-tl"></i>Today Low</span>
+            <span><i class="wave-legend-path"></i>Close path</span>
+          </div>
+        </div>
+        <div class="wave-match-table-wrap">
+          <h3>Closest historical waves</h3>
+          <div class="wave-match-table-scroll">
+            <table class="wave-match-table">
+              <thead><tr><th>Session</th><th>Similarity</th><th>Next movement</th></tr></thead>
+              <tbody id="waveMatchRows"><tr><td colspan="3">No research run yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <p class="wave-research-disclaimer">Historical frequency is not a calibrated prediction. JARVIS will show “Insufficient data” when there are not enough resolved matches. No broker orders are sent.</p>
+      </section>
+
       <section class="safety-banner">
         <strong>Live trading is locked.</strong>
         <p>Before any real order is enabled, broker permissions, static-IP requirements, applicable retail-algo rules, compliant execution hosting, risk limits and emergency-stop tests must all be verified. This website page will not send live orders.</p>
