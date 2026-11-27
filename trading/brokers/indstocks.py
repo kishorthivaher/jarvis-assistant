@@ -861,7 +861,13 @@ class INDstocksReadOnlyClient:
                 except (TypeError, ValueError, OverflowError):
                     continue
                 if math.isfinite(price) and price > 0:
-                    quotes[underlying] = {"live_price": price}
+                    quote = {"live_price": price}
+                    for timestamp_field in ("provider_timestamp", "timestamp", "exchange_time", "last_trade_time"):
+                        timestamp_value = data.get(timestamp_field, message.get(timestamp_field))
+                        if timestamp_value is not None:
+                            quote["provider_timestamp"] = timestamp_value
+                            break
+                    quotes[underlying] = quote
         except websocket.WebSocketException as exc:
             raise INDstocksAPIError("INDstocks live index feed is unavailable.") from exc
         except OSError as exc:
