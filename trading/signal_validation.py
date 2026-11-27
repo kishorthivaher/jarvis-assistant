@@ -245,7 +245,12 @@ def validate_complete_setup(*, feed, option_chain, candles, vwap,
     )
     if not price["valid"]:
         reasons.append(price["reason"])
-    option = validate_option_conditions(**(option_conditions or {}))
+    option = validate_option_conditions(**(
+        option_conditions or {
+            "iv": None, "iv_percentile": None, "theta": None,
+            "premium": None, "expiry_minutes": None, "spread_pct": None,
+        }
+    ))
     reasons.extend(option["reasons"])
     losses = consecutive_side_stoplosses(recent_trades, side)
     if losses >= max_consecutive_stoplosses:
