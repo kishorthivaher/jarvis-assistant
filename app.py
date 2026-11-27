@@ -4959,6 +4959,7 @@ def trading_paper_watchlist_candidate():
         # Fetch option-chain context server-side; never trust browser-supplied OI.
         raw_chain = {}
         feed = None
+        spot_price = None
         try:
             if _indstocks_configured():
                 client = _indstocks_client()
@@ -4969,6 +4970,9 @@ def trading_paper_watchlist_candidate():
                     expiry=str(data.get("expiry") or ""),
                     strike_count=100,
                 )
+                index_quotes = client.get_index_ltp_quotes([index]).get("quotes", {})
+                index_quote = index_quotes.get(underlying) or {}
+                spot_price = index_quote.get("live_price")
                 provider_timestamp = (
                     raw_chain.get("provider_timestamp")
                     or raw_chain.get("timestamp")
@@ -5002,6 +5006,7 @@ def trading_paper_watchlist_candidate():
             direction=direction,
             option_conditions=None,
             side=side,
+            spot_price=spot_price,
             recent_trades=recent_trade_rows,
             max_consecutive_stoplosses=max(
                 1, int(os.environ.get("JARVIS_TRADING_MAX_SIDE_STOPLOSSES", "2"))
