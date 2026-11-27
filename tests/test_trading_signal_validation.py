@@ -37,6 +37,14 @@ class SignalValidationTests(unittest.TestCase):
         self.assertEqual(validate_feed({"complete": True, "provider_timestamp": 100}, now=200)[1],
                          "STALE_MARKET_DATA")
 
+    def test_spot_feed_timestamp_is_required_when_requested(self):
+        ok, reason = validate_feed({
+            "complete": True, "provider_timestamp": 100,
+            "require_spot_timestamp": True,
+        }, now=100)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "SPOT_PROVIDER_TIMESTAMP_MISSING")
+
     def test_iv_crush_blocks_long_option_setup(self):
         result = validate_option_conditions(
             iv=18, iv_percentile=50, iv_change_pct=-7,
