@@ -1,0 +1,205 @@
+"""Conservative multi-layer validation for long-option paper candidates.
+
+Missing provider data is a hard validation failure. This module deliberately
+never manufactures a probability and never authorizes broker orders.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any, Mapping
+
+
+def _finite(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def option_chain_context(strikes: Mapping[str, Any]) -> dict:
+    """Aggregate CE/PE OI and locate top OI walls from normalized chain rows."""
+    if not isinstance(strikes, Mapping) or not strikes:
+        return {"complete": False, "reason": "OPTION_CHAIN_MISSING"}
+    ce_oi = pe_oi = ce_change = pe_change = 0.0
+    ce_count = pe_count = 0
+    calls, puts = [], []
+    for raw_strike, legs in strikes.items():
+        strike = _finite(raw_strike)
+        if strike is None or strike <= 0 or not isinstance(legs, Mapping):
+            continue
+        ce = legs.get("ce") or legs.get("call")
+        pe = legs.get("pe") or legs.get("put")
+        if isinstance(ce, Mapping):
+            oi = _finite(ce.get("oi"))
+            change = _finite(ce.get("oi_change", ce.get("change_oi")))
+            if oi is not None and oi >= 0:
+                ce_oi += oi
+                ce_count += 1
+                calls.append({"strike": strike, "oi": oi, "oi_change": change})
+            if change is not None:
+                ce_change += change
+        if isinstance(pe, Mapping):
+            oi = _finite(pe.get("oi"))
+            change = _finite(pe.get("oi_change", pe.get("change_oi")))
+            if oi is not None and oi >= 0:
+                pe_oi += oi
+                pe_count += 1
+                puts.append({"strike": strike, "oi": oi, "oi_change": change})
+            if change is not None:
+                pe_change += change
+    if not ce_count or not pe_count or ce_oi <= 0:
+        return {"complete": False, "reason": "OI_DATA_INCOMPLETE"}
+    return {
+        "complete": True, "total_ce_oi": ce_oi, "total_pe_oi": pe_oi,
+        "ce_oi_change": ce_change, "pe_oi_change": pe_change,
+        "pcr": pe_oi / ce_oi,
+        "resistance_walls": sorted(calls, key=lambda x: x["oi"], reverse=True)[:3],
+        "support_walls": sorted(puts, key=lambda x: x["oi"], reverse=True)[:3],
+    }
+
+
+def validate_feed(feed: Mapping[str, Any] | None, *, now: float | None = None,
+                  max_age_seconds: int = 15) -> tuple[bool, str | None]:
+    """Require provider timestamp and complete data; receive time is not enough."""
+    if not isinstance(feed, Mapping):
+        return False, "FEED_UNAVAILABLE"
+    if feed.get("complete") is not True:
+        return False, "FEED_INCOMPLETE"
+    timestamp = _finite(feed.get("provider_timestamp"))
+    if timestamp is None:
+        return False, "PROVIDER_TIMESTAMP_MISSING"
+    current = datetime.now(timezone.utc).timestamp() if now is None else float(now)
+    age = current - timestamp
+    if age < -5:
+        return False, "PROVIDER_TIMESTAMP_IN_FUTURE"
+    if age > max_age_seconds:
+        return False, "STALE_MARKET_DATA"
+    return True, None
+
+
+def validate_price_action(*, candles, vwap, previous_day_high,
+                           previous_day_low, direction) -> dict:
+    """Validate last completed candle against VWAP and prior-day levels."""
+    if not isinstance(candles, list) or len(candles) < 2:
+        return {"valid": False, "reason": "PRICE_ACTION_CANDLES_MISSING"}
+    candle = candles[-2]  # Last completed candle; final row may still be forming.
+    if not isinstance(candle, Mapping):
+        return {"valid": False, "reason": "INVALID_PRICE_ACTION_CANDLE"}
+    values = {key: _finite(candle.get(key)) for key in ("open", "high", "low", "close")}
+    vw, pdh, pdl = map(_finite, (vwap, previous_day_high, previous_day_low))
+    if any(value is None for value in values.values()) or any(
+        value is None for value in (vw, pdh, pdl)
+    ):
+        return {"valid": False, "reason": "PRICE_ACTION_LEVELS_INCOMPLETE"}
+    o, h, l, c = values["open"], values["high"], values["low"], values["close"]
+    if h < max(o, c, l) or l > min(o, c, h) or h <= l:
+        return {"valid": False, "reason": "INVALID_PRICE_ACTION_CANDLE"}
+    body = abs(c - o)
+    upper = h - max(o, c)
+    lower = min(o, c) - l
+    direction = str(direction).upper()
+    if direction == "BULLISH":
+        confirmed = c > vw and c > o and lower >= body and c > pdl
+    elif direction == "BEARISH":
+        confirmed = c < vw and c < o and upper >= body and c < pdh
+    else:
+        return {"valid": False, "reason": "INVALID_SIGNAL_DIRECTION"}
+    return {"valid": bool(confirmed), "reason": None if confirmed else "PRICE_ACTION_NOT_CONFIRMED",
+            "close": c, "vwap": vw, "previous_day_high": pdh, "previous_day_low": pdl}
+
+
+def validate_option_conditions(*, iv, iv_percentile, theta, premium,
+                               expiry_minutes, spread_pct, max_iv_percentile=85.0,
+                               max_theta_premium_ratio=0.04,
+                               minimum_expiry_minutes=90,
+                               maximum_spread_pct=3.0) -> dict:
+    values = [_finite(v) for v in (iv, iv_percentile, theta, premium,
+                                    expiry_minutes, spread_pct)]
+    if any(v is None for v in values):
+        return {"valid": False, "reasons": ["OPTIONS_DATA_INCOMPLETE"]}
+    iv, iv_rank, theta, premium, expiry_minutes, spread_pct = values
+    reasons = []
+    if not 0 <= iv_rank <= 100 or iv < 0 or premium <= 0 or expiry_minutes < 0:
+        return {"valid": False, "reasons": ["INVALID_OPTIONS_DATA"]}
+    if iv_rank >= max_iv_percentile:
+        reasons.append("IV_TOO_HIGH")
+    if abs(theta) / premium >= max_theta_premium_ratio:
+        reasons.append("THETA_DECAY_TOO_HIGH")
+    if expiry_minutes <= minimum_expiry_minutes:
+        reasons.append("TOO_CLOSE_TO_EXPIRY")
+    if spread_pct < 0 or spread_pct >= maximum_spread_pct:
+        reasons.append("SPREAD_TOO_WIDE")
+    return {"valid": not reasons, "reasons": reasons}
+
+
+def calculate_dynamic_option_stop(*, entry_premium, premium_atr,
+                                  atr_multiplier=1.5, bid=None, ask=None) -> float:
+    entry, atr, multiplier = map(_finite, (entry_premium, premium_atr, atr_multiplier))
+    if entry is None or atr is None or multiplier is None or entry <= 0 or atr <= 0 or multiplier <= 0:
+        raise ValueError("DYNAMIC_STOP_INPUT_INVALID")
+    bid_value, ask_value = _finite(bid), _finite(ask)
+    spread_floor = 0.0
+    if bid_value is not None and ask_value is not None:
+        if bid_value <= 0 or ask_value < bid_value:
+            raise ValueError("OPTION_BID_ASK_INVALID")
+        spread_floor = (ask_value - bid_value) * 2
+    distance = max(atr * multiplier, spread_floor)
+    stop = round(entry - distance, 2)
+    if stop <= 0 or stop >= entry:
+        raise ValueError("DYNAMIC_STOP_OUT_OF_RANGE")
+    return stop
+
+
+def consecutive_side_stoplosses(trades, side: str) -> int:
+    """Count latest consecutive STOP_LOSS exits for CE or PE only."""
+    side = str(side or "").upper()
+    if side not in {"CE", "PE"}:
+        raise ValueError("INVALID_OPTION_SIDE")
+    rows = sorted(
+        (row for row in trades if isinstance(row, Mapping)
+         and str(row.get("side", "")).upper() == side),
+        key=lambda row: float(row.get("closed_at", row.get("updated_at", 0)) or 0),
+        reverse=True,
+    )
+    count = 0
+    for row in rows:
+        if str(row.get("exit_reason", "")).upper() != "STOP_LOSS":
+            break
+        count += 1
+    return count
+
+
+def validate_complete_setup(*, feed, option_chain, candles, vwap,
+                            previous_day_high, previous_day_low, direction,
+                            option_conditions, side, recent_trades=(),
+                            max_consecutive_stoplosses=2, now=None):
+    """Fail-closed validation; a setup is never a calibrated probability."""
+    reasons = []
+    fresh, feed_reason = validate_feed(feed, now=now)
+    if not fresh:
+        reasons.append(feed_reason)
+    chain = option_chain_context((option_chain or {}).get("strikes", {}))
+    if not chain.get("complete"):
+        reasons.append(chain.get("reason", "OPTION_CHAIN_INCOMPLETE"))
+    price = validate_price_action(
+        candles=candles, vwap=vwap, previous_day_high=previous_day_high,
+        previous_day_low=previous_day_low, direction=direction,
+    )
+    if not price["valid"]:
+        reasons.append(price["reason"])
+    option = validate_option_conditions(**(option_conditions or {}))
+    reasons.extend(option["reasons"])
+    losses = consecutive_side_stoplosses(recent_trades, side)
+    if losses >= max_consecutive_stoplosses:
+        reasons.append(f"{str(side).upper()}_STOPLOSS_COOLDOWN")
+    return {
+        "valid": not reasons, "reasons": list(dict.fromkeys(reasons)),
+        "market_context": chain, "price_action": price,
+        "option_conditions": option, "consecutive_side_stoplosses": losses,
+        "probability": None, "probability_status": "unvalidated",
+        "live_orders_enabled": False,
+    }
