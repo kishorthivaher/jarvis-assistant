@@ -48,6 +48,7 @@ from tools.chat_actions import (
 )
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
 from trading.indicators import calculate_indicators, IndicatorInputError
+from trading.signal_validation import validate_complete_setup, consecutive_side_stoplosses
 from trading.backtesting.walk_forward import (
     evaluate_long_momentum_walk_forward,
     WalkForwardInputError,
@@ -4955,6 +4956,58 @@ def trading_paper_watchlist_candidate():
                     and details.get("direction") == direction):
                 return jsonify({"success": True, "duplicate": True,
                                 "recommendation": item}), 200
+        # Fetch option-chain context server-side; never trust browser-supplied OI.
+        raw_chain = {}
+        feed = None
+        try:
+            if _indstocks_configured():
+                client = _indstocks_client()
+                index = client.get_index_security_id(underlying)
+                raw_chain = client.get_option_chain(
+                    exchange=index["exchange"],
+                    underlying_scrip=index["security_id"],
+                    expiry=str(data.get("expiry") or ""),
+                    strike_count=100,
+                )
+                provider_timestamp = (
+                    raw_chain.get("provider_timestamp")
+                    or raw_chain.get("timestamp")
+                    or raw_chain.get("last_updated")
+                    or raw_chain.get("updated_at")
+                )
+                feed = {
+                    "complete": bool(raw_chain.get("strikes")),
+                    "provider_timestamp": provider_timestamp,
+                }
+        except (ValueError, INDstocksAPIError):
+            raw_chain = {}
+            feed = None
+
+        recent_trade_rows = []
+        for trade_row in store.list_trades(owner_id, status="CLOSED", limit=500, offset=0):
+            trade_payload = trade_row.get("trade") or {}
+            open_args = trade_payload.get("open_args") or {}
+            recent_trade_rows.append({
+                "side": open_args.get("side"),
+                "exit_reason": trade_payload.get("exit_reason"),
+                "closed_at": trade_row.get("updated_at", 0),
+            })
+        validation = validate_complete_setup(
+            feed=feed,
+            option_chain=raw_chain,
+            candles=None,
+            vwap=None,
+            previous_day_high=None,
+            previous_day_low=None,
+            direction=direction,
+            option_conditions=None,
+            side=side,
+            recent_trades=recent_trade_rows,
+            max_consecutive_stoplosses=max(
+                1, int(os.environ.get("JARVIS_TRADING_MAX_SIDE_STOPLOSSES", "2"))
+            ),
+        )
+
         recommendation = {
             "record_type": "WATCHLIST",
             "side": side,
@@ -4966,9 +5019,19 @@ def trading_paper_watchlist_candidate():
             "security_id": str(data.get("security_id") or "")[:32],
             "expiry": str(data.get("expiry") or "")[:32],
             "probability": None,
-            "probability_status": "unavailable_not_live_validated",
-            "source": "four_of_five_indicator_consensus",
-            "note": "Watchlist candidate only. Entry, target, stop-loss and probability are not validated; Apply is locked."
+            "probability_status": "unvalidated",
+            "validation_status": "VALIDATED_SETUP" if validation["valid"] else "BLOCKED",
+            "validation_reasons": validation["reasons"],
+            "market_context": validation["market_context"],
+            "price_action": validation["price_action"],
+            "option_conditions": validation["option_conditions"],
+            "consecutive_side_stoplosses": validation["consecutive_side_stoplosses"],
+            "source": "multi_layer_validation_engine",
+            "note": (
+                "Validation passed; probability remains unvalidated and Apply stays locked."
+                if validation["valid"] else
+                "Blocked: " + ", ".join(validation["reasons"])
+            )
         }
         recommendation_id = "rec_" + secrets.token_urlsafe(18)
         saved = store.create_recommendation(
@@ -5001,6 +5064,31 @@ def trading_paper_recommendation_apply(recommendation_id):
         if item["status"] != "PENDING":
             return jsonify({"success": False, "error": "This recommendation is no longer pending."}), 409
         rec = item["recommendation"]
+        if rec.get("validation_status") != "VALIDATED_SETUP":
+            return jsonify({
+                "success": False,
+                "error": "Apply is locked: multi-layer market, price-action, volatility and freshness validation has not passed.",
+                "validation_reasons": rec.get("validation_reasons", ["VALIDATION_NOT_PASSED"]),
+            }), 409
+        # Re-check side-specific consecutive stop-losses from persisted paper history.
+        side = str(rec.get("side") or "").upper()
+        recent_rows = []
+        for trade_row in store.list_trades(owner_id, status="CLOSED", limit=500, offset=0):
+            trade_payload = trade_row.get("trade") or {}
+            open_args = trade_payload.get("open_args") or {}
+            recent_rows.append({
+                "side": open_args.get("side"),
+                "exit_reason": trade_payload.get("exit_reason"),
+                "closed_at": trade_row.get("updated_at", 0),
+            })
+        cooldown_count = consecutive_side_stoplosses(recent_rows, side)
+        max_side_losses = max(1, int(os.environ.get("JARVIS_TRADING_MAX_SIDE_STOPLOSSES", "2")))
+        if cooldown_count >= max_side_losses:
+            return jsonify({
+                "success": False,
+                "error": f"{side} side is paused after {cooldown_count} consecutive stop-losses.",
+                "validation_reasons": [f"{side}_STOPLOSS_COOLDOWN"],
+            }), 409
         probability = rec.get("probability")
         probability_value = None
         if not isinstance(probability, bool) and isinstance(probability, (int, float)):
