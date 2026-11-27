@@ -75,6 +75,7 @@ from trading.brokers.indstocks_token_manager import (
 )
 from trading.paper.store import PaperTradingStore
 from trading.paper.service import PaperTradingService
+from trading.decision_engine import evaluate_paper_trade_approval
 from release.versioning import version_code
 
 
@@ -5001,6 +5002,16 @@ def trading_paper_recommendation_apply(recommendation_id):
         if item["status"] != "PENDING":
             return jsonify({"success": False, "error": "This recommendation is no longer pending."}), 409
         rec = item["recommendation"]
+        approval = evaluate_paper_trade_approval(rec.get("approval_evidence"))
+        if not approval["approved"]:
+            return jsonify({
+                "success": False,
+                "decision": "NO_TRADE",
+                "blockers": approval["blockers"],
+                "error": "Automatic NO TRADE: complete server-verified market, strategy, probability and risk checks are required before Paper Apply.",
+                "mode": "PAPER",
+                "live_orders_enabled": False,
+            }), 409
         probability = rec.get("probability")
         probability_value = None
         if not isinstance(probability, bool) and isinstance(probability, (int, float)):
