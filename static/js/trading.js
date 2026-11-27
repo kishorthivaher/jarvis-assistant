@@ -1347,8 +1347,12 @@
           : item.status === 'NOT_TAKEN' ? 'Not taken'
           : item.status === 'APPLIED' ? 'Previously applied · not monitored'
           : details.record_type === 'WATCHLIST'
-            ? 'Pending · ' + String(details.direction || '—') + ' · ' +
-              displayValue(details.indicator_votes, 0) + '/5'
+            ? (details.validation_status === 'BLOCKED' ? 'BLOCKED · ' : 'Pending · ') +
+              String(details.direction || '—') + ' · ' +
+              displayValue(details.indicator_votes, 0) + '/5' +
+              (Array.isArray(details.validation_reasons) && details.validation_reasons.length
+                ? ' · ' + details.validation_reasons.join(', ')
+                : '')
             : 'Pending');
         const isHistoryRow = item.status === 'CANCELLED' || item.status === 'NOT_TAKEN' || Boolean(isClosed);
         const actions = document.createElement('td');
