@@ -66,6 +66,10 @@ def evaluate_paper_trade_approval(evidence: Mapping[str, Any] | None) -> dict:
         blockers.append("MARKET_DATA_NOT_VERIFIED")
     if evidence.get("option_chain_status") != "verified_complete":
         blockers.append("OPTION_CHAIN_INCOMPLETE")
+    if evidence.get("oi_context_status") != "verified":
+        blockers.append("OPTION_CHAIN_OI_UNVERIFIED")
+    if evidence.get("oi_direction_aligned") is not True:
+        blockers.append("OPTION_CHAIN_OI_NOT_ALIGNED")
     if evidence.get("probability_status") != "validated_current":
         blockers.append("PROBABILITY_NOT_VALIDATED")
 

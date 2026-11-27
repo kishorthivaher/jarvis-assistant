@@ -17,6 +17,8 @@ def valid_evidence():
         "live_orders_enabled": False,
         "market_data_status": "verified",
         "option_chain_status": "verified_complete",
+        "oi_context_status": "verified",
+        "oi_direction_aligned": True,
         "probability_status": "validated_current",
         "market_regime": "STRONG_BULLISH",
         "strategy": "TREND_PULLBACK",
@@ -69,6 +71,13 @@ class PaperTradeApprovalTests(unittest.TestCase):
         evidence = valid_evidence()
         evidence["option_chain_status"] = "partial"
         self.assertEqual(evaluate_paper_trade_approval(evidence)["decision"], "NO_TRADE")
+
+    def test_missing_or_conflicting_oi_context_is_rejected(self):
+        for field, value in (("oi_context_status", "unverified"), ("oi_direction_aligned", False)):
+            with self.subTest(field=field):
+                evidence = valid_evidence()
+                evidence[field] = value
+                self.assertEqual(evaluate_paper_trade_approval(evidence)["decision"], "NO_TRADE")
 
     def test_unvalidated_probability_is_rejected(self):
         evidence = valid_evidence()
