@@ -791,7 +791,12 @@ class INDstocksReadOnlyClient:
                 raise INDstocksAPIError("Invalid live LTP quote value.")
             if not math.isfinite(price) or price <= 0:
                 raise INDstocksAPIError("Invalid live LTP quote value.")
-            quotes[code] = {"live_price": price}
+            quote = {"live_price": price}
+            for timestamp_field in ("provider_timestamp", "timestamp", "exchange_time", "last_trade_time", "last_updated"):
+                if item.get(timestamp_field) is not None:
+                    quote["provider_timestamp"] = item[timestamp_field]
+                    break
+            quotes[code] = quote
         return {"quotes": quotes, "mode": "read_only"}
 
     def get_index_ltp_quotes(self, indices: list[dict]) -> dict:
@@ -897,4 +902,11 @@ class INDstocksReadOnlyClient:
         data = payload.get("data")
         if not isinstance(data, dict) or not isinstance(data.get("strikes"), dict):
             raise INDstocksAPIError("Unexpected option-chain response.")
+        provider_timestamp = next((
+            payload.get(key) for key in ("provider_timestamp", "timestamp", "server_time", "last_updated")
+            if payload.get(key) is not None
+        ), None)
+        if provider_timestamp is not None:
+            data = dict(data)
+            data["_provider_timestamp"] = provider_timestamp
         return data
