@@ -5057,6 +5057,9 @@ def trading_paper_watchlist_candidate():
                     "theta": theta,
                     "premium": server_entry_price, "expiry_minutes": expiry_minutes,
                     "spread_pct": spread_pct,
+                    "premium_candle_timestamp": (
+                        option_candles[-2].get("timestamp") if len(option_candles) >= 2 else None
+                    ),
                 }
                 provider_timestamp = (
                     raw_chain.get("_provider_timestamp")
