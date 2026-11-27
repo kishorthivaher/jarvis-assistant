@@ -62,6 +62,42 @@ def option_chain_context(strikes: Mapping[str, Any]) -> dict:
     }
 
 
+def validate_oi_alignment(chain: Mapping[str, Any], *, spot_price, side: str,
+                         max_wall_distance_pct: float = 0.35) -> dict:
+    """Reject a long CE/PE setup facing a nearby, building opposing OI wall."""
+    spot = _finite(spot_price)
+    side = str(side or "").upper()
+    if spot is None or spot <= 0 or side not in {"CE", "PE"}:
+        return {"valid": False, "reason": "OI_SPOT_OR_SIDE_MISSING"}
+    if not isinstance(chain, Mapping) or not chain.get("complete"):
+        return {"valid": False, "reason": "OI_CONTEXT_INCOMPLETE"}
+    walls = chain.get("resistance_walls" if side == "CE" else "support_walls") or []
+    eligible = [
+        wall for wall in walls if isinstance(wall, Mapping)
+        and _finite(wall.get("strike")) is not None
+        and _finite(wall.get("oi")) is not None
+        and _finite(wall.get("oi_change")) is not None
+    ]
+    if not eligible:
+        return {"valid": False, "reason": "OI_WALL_DATA_INCOMPLETE"}
+    if side == "CE":
+        opposing = [w for w in eligible if float(w["strike"]) >= spot and float(w["oi_change"]) > 0]
+        nearest = min(opposing, key=lambda w: float(w["strike"]), default=None)
+        distance = None if nearest is None else (float(nearest["strike"]) - spot) / spot * 100
+    else:
+        opposing = [w for w in eligible if float(w["strike"]) <= spot and float(w["oi_change"]) > 0]
+        nearest = max(opposing, key=lambda w: float(w["strike"]), default=None)
+        distance = None if nearest is None else (spot - float(nearest["strike"])) / spot * 100
+    blocked = nearest is not None and distance <= max_wall_distance_pct
+    return {
+        "valid": not blocked,
+        "reason": ("CE_OPPOSING_RESISTANCE_WALL" if side == "CE" else "PE_OPPOSING_SUPPORT_WALL")
+                  if blocked else None,
+        "nearest_opposing_wall": nearest,
+        "distance_pct": distance,
+    }
+
+
 def validate_feed(feed: Mapping[str, Any] | None, *, now: float | None = None,
                   max_age_seconds: int = 15) -> tuple[bool, str | None]:
     """Require provider timestamp and complete data; receive time is not enough."""
@@ -175,7 +211,7 @@ def consecutive_side_stoplosses(trades, side: str) -> int:
 
 def validate_complete_setup(*, feed, option_chain, candles, vwap,
                             previous_day_high, previous_day_low, direction,
-                            option_conditions, side, recent_trades=(),
+                            option_conditions, side, spot_price=None, recent_trades=(),
                             max_consecutive_stoplosses=2, now=None):
     """Fail-closed validation; a setup is never a calibrated probability."""
     reasons = []
@@ -185,6 +221,9 @@ def validate_complete_setup(*, feed, option_chain, candles, vwap,
     chain = option_chain_context((option_chain or {}).get("strikes", {}))
     if not chain.get("complete"):
         reasons.append(chain.get("reason", "OPTION_CHAIN_INCOMPLETE"))
+    oi_alignment = validate_oi_alignment(chain, spot_price=spot_price, side=side)
+    if not oi_alignment["valid"]:
+        reasons.append(oi_alignment["reason"])
     price = validate_price_action(
         candles=candles, vwap=vwap, previous_day_high=previous_day_high,
         previous_day_low=previous_day_low, direction=direction,
@@ -198,8 +237,9 @@ def validate_complete_setup(*, feed, option_chain, candles, vwap,
         reasons.append(f"{str(side).upper()}_STOPLOSS_COOLDOWN")
     return {
         "valid": not reasons, "reasons": list(dict.fromkeys(reasons)),
-        "market_context": chain, "price_action": price,
-        "option_conditions": option, "consecutive_side_stoplosses": losses,
+        "market_context": chain, "oi_alignment": oi_alignment,
+        "price_action": price, "option_conditions": option,
+        "consecutive_side_stoplosses": losses,
         "probability": None, "probability_status": "unvalidated",
         "live_orders_enabled": False,
     }
