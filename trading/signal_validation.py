@@ -98,14 +98,29 @@ def validate_oi_alignment(chain: Mapping[str, Any], *, spot_price, side: str,
     }
 
 
+def _epoch_timestamp(value: Any) -> float | None:
+    numeric = _finite(value)
+    if numeric is not None:
+        return numeric / 1000.0 if numeric > 10_000_000_000 else numeric
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                return None
+            return parsed.timestamp()
+        except ValueError:
+            return None
+    return None
+
+
 def validate_feed(feed: Mapping[str, Any] | None, *, now: float | None = None,
-                  max_age_seconds: int = 15) -> tuple[bool, str | None]:
+                  max_age_seconds: int = 90) -> tuple[bool, str | None]:
     """Require provider timestamp and complete data; receive time is not enough."""
     if not isinstance(feed, Mapping):
         return False, "FEED_UNAVAILABLE"
     if feed.get("complete") is not True:
         return False, "FEED_INCOMPLETE"
-    timestamp = _finite(feed.get("provider_timestamp"))
+    timestamp = _epoch_timestamp(feed.get("provider_timestamp"))
     if timestamp is None:
         return False, "PROVIDER_TIMESTAMP_MISSING"
     current = datetime.now(timezone.utc).timestamp() if now is None else float(now)
