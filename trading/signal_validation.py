@@ -88,13 +88,23 @@ def validate_oi_alignment(chain: Mapping[str, Any], *, spot_price, side: str,
         opposing = [w for w in eligible if float(w["strike"]) <= spot and float(w["oi_change"]) > 0]
         nearest = max(opposing, key=lambda w: float(w["strike"]), default=None)
         distance = None if nearest is None else (spot - float(nearest["strike"])) / spot * 100
-    blocked = nearest is not None and distance <= max_wall_distance_pct
+    reasons = []
+    if nearest is not None and distance <= max_wall_distance_pct:
+        reasons.append("CE_OPPOSING_RESISTANCE_WALL" if side == "CE" else "PE_OPPOSING_SUPPORT_WALL")
+    pcr = _finite(chain.get("pcr"))
+    ce_change = _finite(chain.get("ce_oi_change"))
+    pe_change = _finite(chain.get("pe_oi_change"))
+    if pcr is None or ce_change is None or pe_change is None:
+        reasons.append("PCR_OR_OI_CHANGE_INCOMPLETE")
+    elif side == "CE" and pcr < 0.65 and ce_change > 0:
+        reasons.append("PCR_CALL_HEAVY_OPPOSING_CE")
+    elif side == "PE" and pcr > 1.45 and pe_change > 0:
+        reasons.append("PCR_PUT_HEAVY_OPPOSING_PE")
     return {
-        "valid": not blocked,
-        "reason": ("CE_OPPOSING_RESISTANCE_WALL" if side == "CE" else "PE_OPPOSING_SUPPORT_WALL")
-                  if blocked else None,
-        "nearest_opposing_wall": nearest,
-        "distance_pct": distance,
+        "valid": not reasons, "reasons": reasons,
+        "reason": reasons[0] if reasons else None,
+        "nearest_opposing_wall": nearest, "distance_pct": distance,
+        "pcr": pcr,
     }
 
 
@@ -163,21 +173,23 @@ def validate_price_action(*, candles, vwap, previous_day_high,
             "close": c, "vwap": vw, "previous_day_high": pdh, "previous_day_low": pdl}
 
 
-def validate_option_conditions(*, iv, iv_percentile, theta, premium,
+def validate_option_conditions(*, iv, iv_percentile, iv_change_pct, theta, premium,
                                expiry_minutes, spread_pct, max_iv_percentile=85.0,
                                max_theta_premium_ratio=0.04,
                                minimum_expiry_minutes=90,
                                maximum_spread_pct=3.0) -> dict:
-    values = [_finite(v) for v in (iv, iv_percentile, theta, premium,
+    values = [_finite(v) for v in (iv, iv_percentile, iv_change_pct, theta, premium,
                                     expiry_minutes, spread_pct)]
     if any(v is None for v in values):
         return {"valid": False, "reasons": ["OPTIONS_DATA_INCOMPLETE"]}
-    iv, iv_rank, theta, premium, expiry_minutes, spread_pct = values
+    iv, iv_rank, iv_change_pct, theta, premium, expiry_minutes, spread_pct = values
     reasons = []
     if not 0 <= iv_rank <= 100 or iv < 0 or premium <= 0 or expiry_minutes < 0:
         return {"valid": False, "reasons": ["INVALID_OPTIONS_DATA"]}
     if iv_rank >= max_iv_percentile:
         reasons.append("IV_TOO_HIGH")
+    if iv_change_pct <= -5.0:
+        reasons.append("IV_CRUSH_RISK")
     if abs(theta) / premium >= max_theta_premium_ratio:
         reasons.append("THETA_DECAY_TOO_HIGH")
     if expiry_minutes <= minimum_expiry_minutes:
@@ -247,7 +259,7 @@ def validate_complete_setup(*, feed, option_chain, candles, vwap,
         reasons.append(price["reason"])
     option = validate_option_conditions(**(
         option_conditions or {
-            "iv": None, "iv_percentile": None, "theta": None,
+            "iv": None, "iv_percentile": None, "iv_change_pct": None, "theta": None,
             "premium": None, "expiry_minutes": None, "spread_pct": None,
         }
     ))
