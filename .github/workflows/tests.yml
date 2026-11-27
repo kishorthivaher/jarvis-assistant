@@ -89,6 +89,12 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_*.py' -v
 
+      - name: Optional live Gemini API smoke test
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: python scripts/gemini_live_smoke_test.py
+
       - name: Run isolated Turso integration tests
         env:
           TURSO_TEST_DATABASE_URL: ${{ secrets.TURSO_TEST_DATABASE_URL }}
