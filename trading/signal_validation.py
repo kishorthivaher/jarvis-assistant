@@ -34,8 +34,8 @@ def option_chain_context(strikes: Mapping[str, Any]) -> dict:
         ce = legs.get("ce") or legs.get("call")
         pe = legs.get("pe") or legs.get("put")
         if isinstance(ce, Mapping):
-            oi = _finite(ce.get("oi"))
-            change = _finite(ce.get("oi_change", ce.get("change_oi")))
+            oi = _finite(ce.get("oi", ce.get("open_interest")))
+            change = _finite(ce.get("oi_change", ce.get("change_oi", ce.get("change_in_oi"))))
             if oi is not None and oi >= 0:
                 ce_oi += oi
                 ce_count += 1
@@ -43,8 +43,8 @@ def option_chain_context(strikes: Mapping[str, Any]) -> dict:
             if change is not None:
                 ce_change += change
         if isinstance(pe, Mapping):
-            oi = _finite(pe.get("oi"))
-            change = _finite(pe.get("oi_change", pe.get("change_oi")))
+            oi = _finite(pe.get("oi", pe.get("open_interest")))
+            change = _finite(pe.get("oi_change", pe.get("change_oi", pe.get("change_in_oi"))))
             if oi is not None and oi >= 0:
                 pe_oi += oi
                 pe_count += 1
