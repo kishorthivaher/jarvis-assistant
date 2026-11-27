@@ -41,6 +41,7 @@ class SignalValidationTests(unittest.TestCase):
         result = validate_option_conditions(
             iv=18, iv_percentile=50, iv_change_pct=-7,
             theta=-1, premium=100, expiry_minutes=240, spread_pct=1,
+            premium_candle_timestamp=100, now=100,
         )
         self.assertFalse(result["valid"])
         self.assertIn("IV_CRUSH_RISK", result["reasons"])
