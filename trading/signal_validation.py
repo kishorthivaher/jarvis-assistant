@@ -250,7 +250,7 @@ def validate_complete_setup(*, feed, option_chain, candles, vwap,
         reasons.append(chain.get("reason", "OPTION_CHAIN_INCOMPLETE"))
     oi_alignment = validate_oi_alignment(chain, spot_price=spot_price, side=side)
     if not oi_alignment["valid"]:
-        reasons.append(oi_alignment["reason"])
+        reasons.extend(oi_alignment.get("reasons") or [oi_alignment.get("reason")])
     price = validate_price_action(
         candles=candles, vwap=vwap, previous_day_high=previous_day_high,
         previous_day_low=previous_day_low, direction=direction,
