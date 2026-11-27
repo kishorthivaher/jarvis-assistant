@@ -48,7 +48,7 @@ from tools.chat_actions import (
 )
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
 from trading.indicators import calculate_indicators, IndicatorInputError
-from trading.signal_validation import (validate_complete_setup, consecutive_side_stoplosses, calculate_dynamic_option_stop)
+from trading.signal_validation import (validate_complete_setup, consecutive_side_stoplosses, calculate_dynamic_option_stop, validate_feed)
 from trading.backtesting.walk_forward import (
     evaluate_long_momentum_walk_forward,
     WalkForwardInputError,
@@ -5057,7 +5057,8 @@ def trading_paper_watchlist_candidate():
                     "spread_pct": spread_pct,
                 }
                 provider_timestamp = (
-                    raw_chain.get("provider_timestamp")
+                    raw_chain.get("_provider_timestamp")
+                    or raw_chain.get("provider_timestamp")
                     or raw_chain.get("timestamp")
                     or raw_chain.get("last_updated")
                     or raw_chain.get("updated_at")
@@ -5440,6 +5441,19 @@ def trading_paper_monitor_positions():
                     raw_price = quote.get("live_price") if isinstance(quote, dict) else None
                 if isinstance(raw_price, bool) or raw_price is None:
                     skipped.append({"trade_id": trade_id, "reason": "live_quote_unavailable"})
+                    continue
+                quote_timestamp = quote.get("provider_timestamp") if isinstance(quote, dict) else None
+                if underlying == "SENSEX" and quote_timestamp is None:
+                    quote_timestamp = chain_cache.get((underlying, matched["expiry"]), {}).get("_provider_timestamp")
+                feed_ok, feed_reason = validate_feed(
+                    {"complete": True, "provider_timestamp": quote_timestamp},
+                    max_age_seconds=15,
+                )
+                if not feed_ok:
+                    skipped.append({
+                        "trade_id": trade_id,
+                        "reason": "quote_" + str(feed_reason or "stale"),
+                    })
                     continue
                 market_price = float(raw_price)
                 if not math.isfinite(market_price) or market_price <= 0:
