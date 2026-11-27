@@ -5108,6 +5108,21 @@ def trading_paper_watchlist_candidate():
             ),
         )
 
+        dynamic_stop_price = None
+        try:
+            dynamic_stop_price = calculate_dynamic_option_stop(
+                entry_premium=server_entry_price,
+                premium_atr=premium_atr,
+                atr_multiplier=1.5,
+                bid=bid,
+                ask=ask,
+            )
+        except ValueError:
+            validation["valid"] = False
+            validation["reasons"] = list(dict.fromkeys(
+                validation["reasons"] + ["DYNAMIC_STOP_UNAVAILABLE"]
+            ))
+
         recommendation = {
             "record_type": "WATCHLIST",
             "side": side,
@@ -5116,6 +5131,8 @@ def trading_paper_watchlist_candidate():
             "indicator_total": 5,
             "indicators": indicators,
             "observed_premium": format(server_entry_price, ".4f"),
+            "entry_price": format(server_entry_price, ".4f"),
+            "stop_price": dynamic_stop_price,
             "premium_atr": premium_atr,
             "bid": bid,
             "ask": ask,
