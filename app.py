@@ -48,7 +48,7 @@ from tools.chat_actions import (
 )
 from voice.text_to_speech import JarvisTextToSpeech, MAX_SPEECH_CHARACTERS
 from trading.indicators import calculate_indicators, IndicatorInputError
-from trading.signal_validation import validate_complete_setup, consecutive_side_stoplosses
+from trading.signal_validation import (validate_complete_setup, consecutive_side_stoplosses, calculate_dynamic_option_stop)
 from trading.backtesting.walk_forward import (
     evaluate_long_momentum_walk_forward,
     WalkForwardInputError,
@@ -5023,6 +5023,7 @@ def trading_paper_watchlist_candidate():
             "validation_status": "VALIDATED_SETUP" if validation["valid"] else "BLOCKED",
             "validation_reasons": validation["reasons"],
             "market_context": validation["market_context"],
+            "oi_alignment": validation["oi_alignment"],
             "price_action": validation["price_action"],
             "option_conditions": validation["option_conditions"],
             "consecutive_side_stoplosses": validation["consecutive_side_stoplosses"],
@@ -5111,6 +5112,16 @@ def trading_paper_recommendation_apply(recommendation_id):
         claimed = True
         from trading.paper.recommendations import validate_target_range
         validate_target_range(item["underlying"], rec["entry_price"], rec["target_price"])
+        # Recalculate the stop on the server from the selected option's own premium ATR.
+        # A browser-supplied/fixed point stop is never accepted for validated recommendations.
+        rec = dict(rec)
+        rec["stop_price"] = calculate_dynamic_option_stop(
+            entry_premium=rec.get("entry_price"),
+            premium_atr=rec.get("premium_atr"),
+            atr_multiplier=rec.get("stop_atr_multiplier", 1.5),
+            bid=rec.get("bid"),
+            ask=rec.get("ask"),
+        )
         trade_id = "paper_" + secrets.token_urlsafe(18)
         result = _paper_service_for_owner().open_trade(
             trade_id=trade_id,
