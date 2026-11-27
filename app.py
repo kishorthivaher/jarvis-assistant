@@ -5052,7 +5052,9 @@ def trading_paper_watchlist_candidate():
                     and bid_number > 0 and ask_number >= bid_number else None
                 )
                 option_conditions = {
-                    "iv": iv, "iv_percentile": iv_percentile, "theta": theta,
+                    "iv": iv, "iv_percentile": iv_percentile,
+                    "iv_change_pct": chain_leg.get("iv_change_pct", chain_leg.get("iv_change_percent")),
+                    "theta": theta,
                     "premium": server_entry_price, "expiry_minutes": expiry_minutes,
                     "spread_pct": spread_pct,
                 }
