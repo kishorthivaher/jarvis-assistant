@@ -5,6 +5,7 @@ from trading.signal_validation import (
     consecutive_side_stoplosses,
     option_chain_context,
     validate_oi_alignment,
+    validate_option_conditions,
     validate_complete_setup,
     validate_feed,
 )
@@ -35,6 +36,14 @@ class SignalValidationTests(unittest.TestCase):
         self.assertEqual(validate_feed({"complete": True})[1], "PROVIDER_TIMESTAMP_MISSING")
         self.assertEqual(validate_feed({"complete": True, "provider_timestamp": 100}, now=200)[1],
                          "STALE_MARKET_DATA")
+
+    def test_iv_crush_blocks_long_option_setup(self):
+        result = validate_option_conditions(
+            iv=18, iv_percentile=50, iv_change_pct=-7,
+            theta=-1, premium=100, expiry_minutes=240, spread_pct=1,
+        )
+        self.assertFalse(result["valid"])
+        self.assertIn("IV_CRUSH_RISK", result["reasons"])
 
     def test_dynamic_stop_uses_premium_atr_and_spread(self):
         self.assertEqual(calculate_dynamic_option_stop(
