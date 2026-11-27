@@ -4,6 +4,7 @@ from trading.signal_validation import (
     calculate_dynamic_option_stop,
     consecutive_side_stoplosses,
     option_chain_context,
+    validate_oi_alignment,
     validate_complete_setup,
     validate_feed,
 )
@@ -19,6 +20,16 @@ class SignalValidationTests(unittest.TestCase):
         self.assertEqual(result["pcr"], 0.625)
         self.assertEqual(result["resistance_walls"][0]["strike"], 25100)
         self.assertEqual(result["support_walls"][0]["strike"], 25000)
+
+    def test_ce_is_blocked_by_nearby_building_resistance_wall(self):
+        chain = {
+            "complete": True,
+            "resistance_walls": [{"strike": 25050, "oi": 1000, "oi_change": 100}],
+            "support_walls": [],
+        }
+        result = validate_oi_alignment(chain, spot_price=25000, side="CE")
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["reason"], "CE_OPPOSING_RESISTANCE_WALL")
 
     def test_feed_requires_provider_timestamp(self):
         self.assertEqual(validate_feed({"complete": True})[1], "PROVIDER_TIMESTAMP_MISSING")
