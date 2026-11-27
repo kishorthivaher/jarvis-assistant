@@ -143,13 +143,20 @@ def validate_feed(feed: Mapping[str, Any] | None, *, now: float | None = None,
 
 
 def validate_price_action(*, candles, vwap, previous_day_high,
-                           previous_day_low, direction) -> dict:
+                           previous_day_low, direction, now=None,
+                           max_age_seconds=90) -> dict:
     """Validate last completed candle against VWAP and prior-day levels."""
     if not isinstance(candles, list) or len(candles) < 2:
         return {"valid": False, "reason": "PRICE_ACTION_CANDLES_MISSING"}
     candle = candles[-2]  # Last completed candle; final row may still be forming.
     if not isinstance(candle, Mapping):
         return {"valid": False, "reason": "INVALID_PRICE_ACTION_CANDLE"}
+    candle_timestamp = _epoch_timestamp(candle.get("timestamp"))
+    current = datetime.now(timezone.utc).timestamp() if now is None else float(now)
+    if candle_timestamp is None:
+        return {"valid": False, "reason": "CANDLE_TIMESTAMP_MISSING"}
+    if current - candle_timestamp > max_age_seconds:
+        return {"valid": False, "reason": "STALE_PRICE_ACTION_CANDLES"}
     values = {key: _finite(candle.get(key)) for key in ("open", "high", "low", "close")}
     vw, pdh, pdl = map(_finite, (vwap, previous_day_high, previous_day_low))
     if any(value is None for value in values.values()) or any(
@@ -174,15 +181,19 @@ def validate_price_action(*, candles, vwap, previous_day_high,
 
 
 def validate_option_conditions(*, iv, iv_percentile, iv_change_pct, theta, premium,
-                               expiry_minutes, spread_pct, max_iv_percentile=85.0,
+                               expiry_minutes, spread_pct, premium_candle_timestamp,
+                               now=None, max_iv_percentile=85.0,
                                max_theta_premium_ratio=0.04,
                                minimum_expiry_minutes=90,
                                maximum_spread_pct=3.0) -> dict:
     values = [_finite(v) for v in (iv, iv_percentile, iv_change_pct, theta, premium,
                                     expiry_minutes, spread_pct)]
-    if any(v is None for v in values):
+    if any(v is None for v in values) or _epoch_timestamp(premium_candle_timestamp) is None:
         return {"valid": False, "reasons": ["OPTIONS_DATA_INCOMPLETE"]}
     iv, iv_rank, iv_change_pct, theta, premium, expiry_minutes, spread_pct = values
+    current = datetime.now(timezone.utc).timestamp() if now is None else float(now)
+    if current - _epoch_timestamp(premium_candle_timestamp) > 90:
+        return {"valid": False, "reasons": ["STALE_OPTION_PREMIUM_CANDLES"]}
     reasons = []
     if not 0 <= iv_rank <= 100 or iv < 0 or premium <= 0 or expiry_minutes < 0:
         return {"valid": False, "reasons": ["INVALID_OPTIONS_DATA"]}
@@ -253,14 +264,15 @@ def validate_complete_setup(*, feed, option_chain, candles, vwap,
         reasons.extend(oi_alignment.get("reasons") or [oi_alignment.get("reason")])
     price = validate_price_action(
         candles=candles, vwap=vwap, previous_day_high=previous_day_high,
-        previous_day_low=previous_day_low, direction=direction,
+        previous_day_low=previous_day_low, direction=direction, now=now,
     )
     if not price["valid"]:
         reasons.append(price["reason"])
     option = validate_option_conditions(**(
-        option_conditions or {
+        {**option_conditions, "now": now} if option_conditions else {
             "iv": None, "iv_percentile": None, "iv_change_pct": None, "theta": None,
             "premium": None, "expiry_minutes": None, "spread_pct": None,
+            "premium_candle_timestamp": None, "now": now,
         }
     ))
     reasons.extend(option["reasons"])
