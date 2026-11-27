@@ -1,5 +1,5 @@
 import unittest
-from trading.regime import classify_market_regime
+from trading.regime import build_verified_regime_context, classify_market_regime
 
 def snap(direction="BULLISH", adx=28, atr_ratio=1.0):
     if direction == "BULLISH":
@@ -13,6 +13,16 @@ def snap(direction="BULLISH", adx=28, atr_ratio=1.0):
             "max_age_seconds":60,"close":close,"ema_9":ema9,"ema_20":ema20,
             "adx_14":adx,"rsi_14":rsi,"vwap":vwap,"supertrend_direction":st,
             "atr_pct":0.01*atr_ratio,"atr_pct_baseline":0.01}
+
+def candles(now, step, count=90, trend=1):
+    rows=[]
+    base=now-count*step
+    for i in range(count):
+        close=100+i*0.12*trend
+        rows.append({"timestamp":base+i*step,"open":close-0.03*trend,
+                     "high":close+0.15,"low":close-0.15,"close":close,
+                     "volume":1000,"session":"2026-11-27"})
+    return rows
 
 class MarketRegimeTests(unittest.TestCase):
     def test_bullish_requires_both_timeframes(self):
@@ -48,6 +58,19 @@ class MarketRegimeTests(unittest.TestCase):
         for key,val in (("rsi_14",101),("adx_14",-1),("atr_pct",0)):
             frames={"15m":snap(),"5m":snap()}; frames["5m"][key]=val
             self.assertEqual(classify_market_regime(frames)["decision"],"NO_TRADE")
+    def test_candle_builder_rejects_missing_and_stale_history(self):
+        now=1790000000
+        r=build_verified_regime_context([],[],now_epoch=now)
+        self.assertEqual(r["decision"],"NO_TRADE")
+        old=candles(now-5000,300)
+        r=build_verified_regime_context(old,old,now_epoch=now)
+        self.assertEqual(r["decision"],"NO_TRADE")
+    def test_candle_builder_never_accepts_incomplete_latest_bar(self):
+        now=1790000000
+        recent=candles(now-100,300)
+        r=build_verified_regime_context(recent,recent,now_epoch=now)
+        self.assertEqual(r["decision"],"NO_TRADE")
+        self.assertIn("CANDLE_EVIDENCE_INVALID",r["blockers"][0])
 
 if __name__=="__main__":
     unittest.main()

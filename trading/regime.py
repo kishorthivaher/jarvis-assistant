@@ -1,8 +1,11 @@
-"""Fail-closed multi-timeframe market regime classification."""
+"""Fail-closed multi-timeframe market regime classification and candle evidence builder."""
 from __future__ import annotations
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from statistics import median
 from typing import Any
+
+from trading.indicators import IndicatorInputError, calculate_indicators, normalize_candles
 
 REQUIRED = ("close", "ema_9", "ema_20", "adx_14", "rsi_14", "vwap",
             "supertrend_direction", "atr_pct", "atr_pct_baseline")
@@ -99,3 +102,62 @@ def classify_market_regime(timeframes: Mapping[str, Any] | None) -> dict:
             "directions":{"15m":directions[0],"5m":directions[1]},
             "blockers":[] if tradable else [f"{regime}_AUTOMATIC_NO_TRADE"],
             "mode":"READ_ONLY"}
+
+def build_verified_regime_context(
+    candles_15m: Sequence[Mapping[str, Any]] | None,
+    candles_5m: Sequence[Mapping[str, Any]] | None,
+    *,
+    now_epoch: float,
+) -> dict:
+    """Derive server-side regime evidence from provider candles; never trust browser indicators."""
+    now = _number(now_epoch)
+    if now is None or now <= 0:
+        return {"decision":"NO_TRADE","regime":"UNKNOWN","status":"unverified",
+                "timeframe_alignment":False,"blockers":["SERVER_CLOCK_INVALID"],"mode":"READ_ONLY"}
+    specs = (("15m", candles_15m, 900, 1800), ("5m", candles_5m, 300, 600))
+    snapshots, blockers = {}, []
+    for name, raw, duration, max_age in specs:
+        try:
+            rows = normalize_candles(raw or [], max_candles=2000)
+            if len(rows) < 60:
+                raise IndicatorInputError("Insufficient completed candle history.")
+            indicators = calculate_indicators(rows)
+            latest = indicators["latest"]
+            atr_values = indicators["series"]["atr_14"]
+            close = rows[-1]["close"]
+            atr = latest.get("atr_14")
+            prior_pct = [
+                value / rows[index]["close"] * 100
+                for index, value in enumerate(atr_values[:-1])
+                if value is not None and rows[index]["close"] > 0
+            ][-20:]
+            timestamp = _number(rows[-1].get("timestamp"))
+            if timestamp is None:
+                raise IndicatorInputError("Candle timestamp is missing or invalid.")
+            age = now - timestamp - duration
+            if age < 0:
+                raise IndicatorInputError("Latest candle is not confirmed complete.")
+            if age > max_age:
+                raise IndicatorInputError("Latest completed candle is stale.")
+            baseline = median(prior_pct) if len(prior_pct) >= 10 else None
+            if atr is None or baseline is None or baseline <= 0:
+                raise IndicatorInputError("ATR volatility baseline is not ready.")
+            snapshots[name] = {
+                "status":"verified","completed_candles":True,
+                "age_seconds":age,"max_age_seconds":max_age,
+                "close":close,"ema_9":latest.get("ema_9"),
+                "ema_20":latest.get("ema_20"),"adx_14":latest.get("adx_14"),
+                "rsi_14":latest.get("rsi_14"),"vwap":latest.get("vwap"),
+                "supertrend_direction":latest.get("supertrend_direction"),
+                "atr_pct":atr / close * 100,"atr_pct_baseline":baseline,
+                "last_candle_timestamp":timestamp,"candle_count":len(rows),
+            }
+        except (IndicatorInputError, TypeError, ValueError) as exc:
+            blockers.append(f"{name.upper()}_CANDLE_EVIDENCE_INVALID:{str(exc)}")
+    if blockers:
+        return {"decision":"NO_TRADE","regime":"UNKNOWN","status":"unverified",
+                "timeframe_alignment":False,"blockers":blockers,"mode":"READ_ONLY"}
+    result = classify_market_regime(snapshots)
+    result["timeframes"] = snapshots
+    result["evidence_source"] = "server_verified_provider_candles"
+    return result
