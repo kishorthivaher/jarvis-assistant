@@ -5074,6 +5074,8 @@ def trading_paper_watchlist_candidate():
                     and len(option_candles) >= 22
                     and len(daily_rows) >= 2,
                     "provider_timestamp": provider_timestamp,
+                    "require_spot_timestamp": True,
+                    "spot_provider_timestamp": index_quote.get("provider_timestamp"),
                 }
         except (ValueError, TypeError, KeyError, OverflowError, INDstocksAPIError):
             raw_chain = {}
