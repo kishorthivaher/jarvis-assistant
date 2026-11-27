@@ -4956,23 +4956,106 @@ def trading_paper_watchlist_candidate():
                     and details.get("direction") == direction):
                 return jsonify({"success": True, "duplicate": True,
                                 "recommendation": item}), 200
-        # Fetch option-chain context server-side; never trust browser-supplied OI.
+        # Fetch all market context from the authenticated broker adapter.
+        # Browser-supplied candles/OI/Greeks are intentionally not trusted.
         raw_chain = {}
         feed = None
         spot_price = None
+        underlying_candles = []
+        option_candles = []
+        option_conditions = None
+        premium_atr = None
+        bid = ask = None
+        server_entry_price = price_number
+        previous_day_high = previous_day_low = vwap = None
         try:
             if _indstocks_configured():
                 client = _indstocks_client()
+                expiry_value = str(data.get("expiry") or "")
+                security_id = str(data.get("security_id") or "").strip()
                 index = client.get_index_security_id(underlying)
+                contracts = client.search_option_contracts(
+                    underlying, option_type=side, expiry=expiry_value,
+                    page_size=100, max_pages=100,
+                )
+                matched = next((
+                    row for row in contracts
+                    if str(row.get("security_id") or "").strip() == security_id
+                    and str(row.get("trading_symbol") or "").strip().upper() == option_symbol
+                ), None)
+                if not matched:
+                    raise ValueError("OPTION_CONTRACT_NOT_VERIFIED")
                 raw_chain = client.get_option_chain(
                     exchange=index["exchange"],
                     underlying_scrip=index["security_id"],
-                    expiry=str(data.get("expiry") or ""),
+                    expiry=expiry_value,
                     strike_count=100,
                 )
                 index_quotes = client.get_index_ltp_quotes([index]).get("quotes", {})
-                index_quote = index_quotes.get(underlying) or {}
-                spot_price = index_quote.get("live_price")
+                spot_price = (index_quotes.get(underlying) or {}).get("live_price")
+
+                market_now = datetime.now(ZoneInfo("Asia/Kolkata"))
+                session_start = market_now.replace(hour=9, minute=15, second=0, microsecond=0)
+                start_ms = int(session_start.timestamp() * 1000)
+                end_ms = int(market_now.timestamp() * 1000)
+                index_code = f'{index["exchange"]}_{index["security_id"]}'
+                option_segment = "BFO" if underlying == "SENSEX" else "NFO"
+                option_code = f"{option_segment}_{security_id}"
+                intraday = client.get_historical_candles(
+                    interval="1minute", scrip_codes=[index_code, option_code],
+                    start_time=start_ms, end_time=end_ms,
+                ).get("candles", {})
+                underlying_candles = intraday.get(index_code) or []
+                option_candles = intraday.get(option_code) or []
+                daily_start = int((market_now - timedelta(days=10)).timestamp() * 1000)
+                daily_rows = client.get_historical_candles(
+                    interval="1day", scrip_codes=[index_code],
+                    start_time=daily_start, end_time=end_ms,
+                ).get("candles", {}).get(index_code, [])
+                if len(underlying_candles) >= 22 and len(option_candles) >= 22 and len(daily_rows) >= 2:
+                    underlying_indicators = calculate_indicators(underlying_candles)
+                    option_indicators = calculate_indicators(option_candles)
+                    vwap_series = underlying_indicators.get("series", {}).get("vwap", [])
+                    atr_series = option_indicators.get("series", {}).get("atr_14", [])
+                    vwap = vwap_series[-2] if len(vwap_series) >= 2 else None
+                    premium_atr = atr_series[-2] if len(atr_series) >= 2 else None
+                    server_entry_price = option_candles[-2].get("close", price_number)
+                    previous_day_high = daily_rows[-2].get("high")
+                    previous_day_low = daily_rows[-2].get("low")
+
+                strike = float(matched.get("strike_price"))
+                chain_leg = None
+                for raw_strike, legs in (raw_chain.get("strikes") or {}).items():
+                    try:
+                        if math.isclose(float(raw_strike), strike, rel_tol=0, abs_tol=0.000001):
+                            chain_leg = (legs or {}).get(side.lower())
+                            break
+                    except (TypeError, ValueError):
+                        continue
+                chain_leg = chain_leg if isinstance(chain_leg, dict) else {}
+                greeks = chain_leg.get("greeks") if isinstance(chain_leg.get("greeks"), dict) else {}
+                bid = chain_leg.get("bid_price", chain_leg.get("best_bid_price"))
+                ask = chain_leg.get("ask_price", chain_leg.get("best_ask_price"))
+                iv = chain_leg.get("implied_volatility", chain_leg.get("iv"))
+                theta = greeks.get("theta", chain_leg.get("theta"))
+                iv_percentile = chain_leg.get("iv_percentile", chain_leg.get("iv_rank"))
+                expiry_dt = datetime.fromisoformat(expiry_value).replace(
+                    hour=15, minute=30, second=0, microsecond=0,
+                    tzinfo=ZoneInfo("Asia/Kolkata"),
+                )
+                expiry_minutes = max(0, (expiry_dt - market_now).total_seconds() / 60)
+                bid_number = float(bid) if bid is not None else None
+                ask_number = float(ask) if ask is not None else None
+                spread_pct = (
+                    ((ask_number - bid_number) / ((ask_number + bid_number) / 2)) * 100
+                    if bid_number is not None and ask_number is not None
+                    and bid_number > 0 and ask_number >= bid_number else None
+                )
+                option_conditions = {
+                    "iv": iv, "iv_percentile": iv_percentile, "theta": theta,
+                    "premium": server_entry_price, "expiry_minutes": expiry_minutes,
+                    "spread_pct": spread_pct,
+                }
                 provider_timestamp = (
                     raw_chain.get("provider_timestamp")
                     or raw_chain.get("timestamp")
@@ -4980,12 +5063,16 @@ def trading_paper_watchlist_candidate():
                     or raw_chain.get("updated_at")
                 )
                 feed = {
-                    "complete": bool(raw_chain.get("strikes")),
+                    "complete": bool(raw_chain.get("strikes"))
+                    and len(underlying_candles) >= 22
+                    and len(option_candles) >= 22
+                    and len(daily_rows) >= 2,
                     "provider_timestamp": provider_timestamp,
                 }
-        except (ValueError, INDstocksAPIError):
+        except (ValueError, TypeError, KeyError, OverflowError, INDstocksAPIError):
             raw_chain = {}
             feed = None
+
 
         recent_trade_rows = []
         for trade_row in store.list_trades(owner_id, status="CLOSED", limit=500, offset=0):
@@ -4999,12 +5086,12 @@ def trading_paper_watchlist_candidate():
         validation = validate_complete_setup(
             feed=feed,
             option_chain=raw_chain,
-            candles=None,
-            vwap=None,
-            previous_day_high=None,
-            previous_day_low=None,
+            candles=underlying_candles,
+            vwap=vwap,
+            previous_day_high=previous_day_high,
+            previous_day_low=previous_day_low,
             direction=direction,
-            option_conditions=None,
+            option_conditions=option_conditions,
             side=side,
             spot_price=spot_price,
             recent_trades=recent_trade_rows,
@@ -5020,7 +5107,10 @@ def trading_paper_watchlist_candidate():
             "indicator_votes": votes,
             "indicator_total": 5,
             "indicators": indicators,
-            "observed_premium": format(price_number, ".4f"),
+            "observed_premium": format(server_entry_price, ".4f"),
+            "premium_atr": premium_atr,
+            "bid": bid,
+            "ask": ask,
             "security_id": str(data.get("security_id") or "")[:32],
             "expiry": str(data.get("expiry") or "")[:32],
             "probability": None,
