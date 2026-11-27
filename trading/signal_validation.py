@@ -134,11 +134,18 @@ def validate_feed(feed: Mapping[str, Any] | None, *, now: float | None = None,
     if timestamp is None:
         return False, "PROVIDER_TIMESTAMP_MISSING"
     current = datetime.now(timezone.utc).timestamp() if now is None else float(now)
-    age = current - timestamp
-    if age < -5:
-        return False, "PROVIDER_TIMESTAMP_IN_FUTURE"
-    if age > max_age_seconds:
-        return False, "STALE_MARKET_DATA"
+    timestamps = [timestamp]
+    if feed.get("require_spot_timestamp"):
+        spot_timestamp = _epoch_timestamp(feed.get("spot_provider_timestamp"))
+        if spot_timestamp is None:
+            return False, "SPOT_PROVIDER_TIMESTAMP_MISSING"
+        timestamps.append(spot_timestamp)
+    for source_timestamp in timestamps:
+        age = current - source_timestamp
+        if age < -5:
+            return False, "PROVIDER_TIMESTAMP_IN_FUTURE"
+        if age > max_age_seconds:
+            return False, "STALE_MARKET_DATA"
     return True, None
 
 
