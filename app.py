@@ -76,6 +76,7 @@ from trading.brokers.indstocks_token_manager import (
 from trading.paper.store import PaperTradingStore
 from trading.paper.service import PaperTradingService
 from trading.decision_engine import evaluate_paper_trade_approval
+from trading.regime import build_verified_regime_context
 from release.versioning import version_code
 
 
@@ -5778,6 +5779,87 @@ def trading_indstocks_indicators(underlying):
         else:
             status = 429 if exc.status_code == 429 else 502
         return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/regime/<underlying>", methods=["GET"])
+@login_required
+def trading_indstocks_market_regime(underlying):
+    """Build a server-verified 15m/5m market regime from read-only provider candles."""
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "regime": "UNKNOWN", "status": "unverified",
+            "blockers": ["INDSTOCKS_NOT_CONFIGURED"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 503
+    try:
+        client = _indstocks_client()
+        index = client.get_index_security_id(underlying)
+        scrip_code = f'{index["exchange"]}_{index["security_id"]}'
+        end_time = int(time.time() * 1000)
+        start_time = end_time - (7 * 24 * 60 * 60 * 1000)
+        candles_by_interval = {}
+        for interval in ("15minute", "5minute"):
+            historical = client.get_historical_candles(
+                interval=interval,
+                scrip_codes=[scrip_code],
+                start_time=start_time,
+                end_time=end_time,
+            )
+            candles_by_interval[interval] = (
+                historical.get("candles", {}).get(scrip_code, [])
+            )
+        result = build_verified_regime_context(
+            candles_by_interval["15minute"],
+            candles_by_interval["5minute"],
+            now_epoch=time.time(),
+        )
+        return jsonify({
+            "success": True,
+            "underlying": index["underlying"],
+            "decision": result["decision"],
+            "regime": result["regime"],
+            "status": result["status"],
+            "timeframe_alignment": result["timeframe_alignment"],
+            "directions": result.get("directions"),
+            "blockers": result["blockers"],
+            "timeframes": result.get("timeframes"),
+            "evidence_source": result.get("evidence_source"),
+            "mode": "read_only",
+            "live_orders_enabled": False,
+        })
+    except ValueError as exc:
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "regime": "UNKNOWN", "status": "unverified",
+            "blockers": ["INVALID_UNDERLYING_OR_REQUEST"],
+            "error": str(exc), "mode": "read_only",
+            "live_orders_enabled": False,
+        }), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning",
+                "Broker authentication rejected",
+                "The broker rejected the current token during regime data retrieval.",
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "regime": "UNKNOWN", "status": "unverified",
+            "blockers": ["PROVIDER_CANDLE_RETRIEVAL_FAILED"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), status
+    except (IndicatorInputError, TypeError, KeyError) as exc:
+        print("Trading regime evidence error:", type(exc).__name__)
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "regime": "UNKNOWN", "status": "unverified",
+            "blockers": ["SERVER_REGIME_EVIDENCE_INVALID"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 503
 
 
 @app.route("/api/trading/indstocks/expired-expiries/<underlying>", methods=["GET"])
