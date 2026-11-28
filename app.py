@@ -4913,12 +4913,20 @@ def trading_paper_recommendations():
                 details = item.get("recommendation") or {}
                 approval = evaluate_paper_trade_approval(details.get("approval_evidence"))
                 probability = details.get("probability")
+                try:
+                    probability_value = (
+                        float(probability)
+                        if not isinstance(probability, bool)
+                        and isinstance(probability, (int, float))
+                        else None
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    probability_value = None
                 probability_valid = (
                     details.get("probability_status") == "validated_current"
-                    and not isinstance(probability, bool)
-                    and isinstance(probability, (int, float))
-                    and math.isfinite(float(probability))
-                    and 0 <= float(probability) <= 1
+                    and probability_value is not None
+                    and math.isfinite(probability_value)
+                    and 0 <= probability_value <= 1
                 )
                 blockers = list(approval["blockers"])
                 if not probability_valid and "RECOMMENDATION_PROBABILITY_VALUE_INVALID" not in blockers:
