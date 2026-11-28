@@ -67,7 +67,7 @@ class WalkForwardEvaluationTests(unittest.TestCase):
         self.assertEqual(metrics['target_before_stop_sample_count'], metrics['target_hits'] + metrics['stop_hits'])
         self.assertIn('target_before_stop_wilson_95_ci', metrics)
         self.assertIsNone(result['calibrated_probability'])
-        self.assertIn('time exits are excluded', result['probability_note'])
+        self.assertIn('time and session exits are excluded', result['probability_note'])
 
     def test_overlapping_test_windows_are_rejected(self):
         with self.assertRaises(WalkForwardInputError):
