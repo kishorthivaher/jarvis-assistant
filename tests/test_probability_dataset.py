@@ -49,6 +49,18 @@ class TargetBeforeStopDatasetTests(unittest.TestCase):
         self.assertEqual(result["excluded"]["skipped"], 1)
         self.assertIsNone(result["probability"])
 
+    def test_rejects_invalid_resolved_exit_index(self):
+        with (
+            patch("trading.backtesting.dataset.calculate_indicators", return_value=indicator_result()),
+            patch("trading.backtesting.dataset.generate_long_momentum_signals",
+                  return_value={"strategy": "long_momentum_v1", "signals": [{"signal_index": 0}]}),
+            patch("trading.backtesting.dataset.run_bracket_backtest",
+                  return_value={"trades": [{"status": "closed", "signal_index": 0,
+                                            "exit_index": 99, "exit_reason": "target"}]}),
+        ):
+            with self.assertRaisesRegex(DatasetInputError, "Resolved trade indices"):
+                build_target_before_stop_dataset(candles(), round_trip_cost=0, slippage_bps=0)
+
     def test_rejects_missing_or_non_chronological_timestamps(self):
         data = candles()
         del data[0]["timestamp"]
@@ -67,9 +79,7 @@ class TargetBeforeStopDatasetTests(unittest.TestCase):
         ]
         with patch("trading.backtesting.dataset.calculate_indicators") as indicators:
             with self.assertRaisesRegex(DatasetInputError, "1 to 2,000"):
-                build_target_before_stop_dataset(
-                    data, round_trip_cost=0, slippage_bps=0
-                )
+                build_target_before_stop_dataset(data, round_trip_cost=0, slippage_bps=0)
         indicators.assert_not_called()
 
     def test_reports_insufficient_data_without_fake_probability(self):
