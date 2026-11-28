@@ -129,6 +129,17 @@ def build_target_before_stop_dataset(
         if any(value is None for value in features.values()):
             excluded["skipped"] += 1
             continue
+        # Reject corrupt numeric features rather than allowing NaN/inf into
+        # training or calibration. Categorical direction values remain valid.
+        for feature_name, value in features.items():
+            if isinstance(value, bool):
+                raise DatasetInputError(f"Feature {feature_name} must not be boolean.")
+            if isinstance(value, (int, float)) and not math.isfinite(float(value)):
+                raise DatasetInputError(f"Feature {feature_name} must be finite.")
+            if not isinstance(value, (int, float, str)):
+                raise DatasetInputError(f"Feature {feature_name} has an unsupported value.")
+            if isinstance(value, str) and not value.strip():
+                raise DatasetInputError(f"Feature {feature_name} must not be blank.")
         rows.append({
             "timestamp": candles[signal_index]["timestamp"],
             "label_end_timestamp": candles[exit_index]["timestamp"],

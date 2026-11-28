@@ -61,6 +61,35 @@ class TargetBeforeStopDatasetTests(unittest.TestCase):
             with self.assertRaisesRegex(DatasetInputError, "Resolved trade indices"):
                 build_target_before_stop_dataset(candles(), round_trip_cost=0, slippage_bps=0)
 
+    def test_rejects_non_finite_numeric_features(self):
+        for invalid in (float("nan"), float("inf"), float("-inf")):
+            result = indicator_result()
+            result["series"]["ema_9"][0] = invalid
+            with (
+                patch("trading.backtesting.dataset.calculate_indicators", return_value=result),
+                patch("trading.backtesting.dataset.generate_long_momentum_signals",
+                      return_value={"strategy": "long_momentum_v1", "signals": [{"signal_index": 0}]}),
+                patch("trading.backtesting.dataset.run_bracket_backtest",
+                      return_value={"trades": [{"status": "closed", "signal_index": 0,
+                                                "exit_index": 1, "exit_reason": "target"}]}),
+            ):
+                with self.assertRaisesRegex(DatasetInputError, "must be finite"):
+                    build_target_before_stop_dataset(candles(), round_trip_cost=0, slippage_bps=0)
+
+    def test_rejects_boolean_features(self):
+        result = indicator_result()
+        result["series"]["ema_9"][0] = True
+        with (
+            patch("trading.backtesting.dataset.calculate_indicators", return_value=result),
+            patch("trading.backtesting.dataset.generate_long_momentum_signals",
+                  return_value={"strategy": "long_momentum_v1", "signals": [{"signal_index": 0}]}),
+            patch("trading.backtesting.dataset.run_bracket_backtest",
+                  return_value={"trades": [{"status": "closed", "signal_index": 0,
+                                            "exit_index": 1, "exit_reason": "target"}]}),
+        ):
+            with self.assertRaisesRegex(DatasetInputError, "must not be boolean"):
+                build_target_before_stop_dataset(candles(), round_trip_cost=0, slippage_bps=0)
+
     def test_rejects_missing_or_non_chronological_timestamps(self):
         data = candles()
         del data[0]["timestamp"]
