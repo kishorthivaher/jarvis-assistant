@@ -345,6 +345,8 @@
   font-weight: 750;
 }
 .trade-tracker-table .tracker-cancel-button { border-color: color-mix(in srgb,#d6a04c 55%,var(--trade-border)); }
+.trade-tracker-table .tracker-apply-button { border-color:var(--accent,#43c7e8); background:var(--accent,#43c7e8); color:#04111d; }
+.trade-tracker-table .tracker-apply-locked-button { border-color:var(--trade-border); color:var(--trade-muted); background:transparent; }
 .trade-tracker-table button:disabled { opacity: .45; cursor: not-allowed; }
 
 

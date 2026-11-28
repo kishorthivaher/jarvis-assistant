@@ -4906,10 +4906,34 @@ def trading_paper_recommendations():
             if not raw_limit.isdigit() or not raw_offset.isdigit():
                 raise ValueError("limit and offset must be non-negative integers.")
             limit, offset = int(raw_limit), int(raw_offset)
+            recommendations = store.list_recommendations(
+                owner_id, limit=limit, offset=offset
+            )
+            for item in recommendations:
+                details = item.get("recommendation") or {}
+                approval = evaluate_paper_trade_approval(details.get("approval_evidence"))
+                probability = details.get("probability")
+                probability_valid = (
+                    details.get("probability_status") == "validated_current"
+                    and not isinstance(probability, bool)
+                    and isinstance(probability, (int, float))
+                    and math.isfinite(float(probability))
+                    and 0 <= float(probability) <= 1
+                )
+                blockers = list(approval["blockers"])
+                if not probability_valid and "RECOMMENDATION_PROBABILITY_VALUE_INVALID" not in blockers:
+                    blockers.append("RECOMMENDATION_PROBABILITY_VALUE_INVALID")
+                if details.get("record_type") == "WATCHLIST":
+                    blockers.append("CLIENT_WATCHLIST_HINT_IS_NOT_A_SERVER_RECOMMENDATION")
+                blockers = list(dict.fromkeys(blockers))
+                item["apply_ready"] = bool(
+                    approval["approved"] and probability_valid
+                    and details.get("record_type") != "WATCHLIST"
+                )
+                item["apply_blockers"] = blockers
             return jsonify({
-                "success": True, "recommendations": store.list_recommendations(
-                    owner_id, limit=limit, offset=offset
-                ), "limit": limit, "offset": offset,
+                "success": True, "recommendations": recommendations,
+                "limit": limit, "offset": offset,
             })
         except ValueError as exc:
             return jsonify({"success": False, "error": str(exc)}), 400

@@ -1356,6 +1356,39 @@
           actions.textContent = 'Saved in history';
         }
         if (!isHistoryRow && item.status === 'PENDING') {
+          const apply = document.createElement('button');
+          apply.type = 'button';
+          apply.textContent = item.apply_ready === true ? 'Apply' : 'Apply locked';
+          apply.className = item.apply_ready === true
+            ? 'tracker-apply-button' : 'tracker-apply-locked-button';
+          apply.disabled = item.apply_ready !== true;
+          if (apply.disabled) {
+            apply.title = Array.isArray(item.apply_blockers) && item.apply_blockers.length
+              ? 'Blocked: ' + item.apply_blockers.join(', ')
+              : 'Server-side approval, probability and risk checks are not complete.';
+          } else {
+            apply.addEventListener('click', async () => {
+              apply.disabled = true;
+              try {
+                const applied = await fetch(
+                  '/api/trading/paper/recommendations/' + encodeURIComponent(item.recommendation_id) + '/apply',
+                  { method: 'POST', credentials: 'same-origin',
+                    headers: paperMutationHeaders(), body: JSON.stringify({}) }
+                );
+                const result = await applied.json();
+                if (!applied.ok || !result.success) {
+                  const blockers = Array.isArray(result.blockers) ? result.blockers.join(', ') : '';
+                  throw new Error(result.error || blockers || 'Paper Apply was rejected.');
+                }
+                await loadTradeTracker();
+              } catch (error) {
+                tradeTrackerStatus.textContent = error instanceof Error
+                  ? error.message : 'Paper Apply was rejected.';
+                apply.disabled = false;
+              }
+            });
+          }
+          actions.appendChild(apply);
           const cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.textContent = 'Cancel';

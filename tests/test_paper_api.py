@@ -433,5 +433,27 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.service.preview_trade.assert_not_called()
 
+
+    def test_recommendation_history_marks_watchlist_as_apply_locked(self):
+        self.store.list_recommendations.return_value = [{
+            "recommendation_id": "rec_watchlist_001",
+            "status": "PENDING",
+            "underlying": "NIFTY",
+            "option_symbol": "NIFTY26DEC25000CE",
+            "recommendation": {
+                "record_type": "WATCHLIST",
+                "probability": None,
+                "probability_status": "unavailable_not_live_validated",
+            },
+        }]
+        response = self.client.get("/api/trading/paper/recommendations?limit=20&offset=0")
+        self.assertEqual(response.status_code, 200)
+        item = response.get_json()["recommendations"][0]
+        self.assertFalse(item["apply_ready"])
+        self.assertIn(
+            "CLIENT_WATCHLIST_HINT_IS_NOT_A_SERVER_RECOMMENDATION",
+            item["apply_blockers"],
+        )
+
 if __name__ == "__main__":
     unittest.main()
