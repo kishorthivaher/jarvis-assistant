@@ -62,6 +62,7 @@ def evaluate_combined_market_context(
     now_epoch: float,
     price_action_context: Mapping[str, Any] | None = None,
     liquidity_context: Mapping[str, Any] | None = None,
+    risk_context: Mapping[str, Any] | None = None,
 ) -> dict:
     """Fuse provider evidence; strategy/risk/probability remain independent closed gates."""
     regime = regime if isinstance(regime, Mapping) else {}
@@ -70,6 +71,7 @@ def evaluate_combined_market_context(
         price_action_context if isinstance(price_action_context, Mapping) else {}
     )
     liquidity_context = liquidity_context if isinstance(liquidity_context, Mapping) else {}
+    risk_context = risk_context if isinstance(risk_context, Mapping) else {}
     direction = str(intended_direction or "").strip().upper()
     if direction not in {"LONG_CALL", "LONG_PUT"}:
         direction = "INVALID"
@@ -116,6 +118,25 @@ def evaluate_combined_market_context(
         regime, oi_context, price_action_context,
         intended_direction=direction, now_epoch=now_epoch,
     )
+    risk_values = risk_context.get("risk")
+    risk_values = risk_values if isinstance(risk_values, Mapping) else {}
+    risk_verified = (
+        risk_context.get("status") == "verified"
+        and risk_context.get("approved") is True
+        and risk_context.get("decision") == "RISK_CHECK_PASSED"
+        and risk_context.get("source") == "jarvis_owner_paper_ledger_risk_engine"
+        and risk_context.get("preview_only") is True
+        and risk_context.get("mode") == "PAPER"
+        and risk_context.get("live_orders_enabled") is False
+        and risk_context.get("underlying") == price_action_context.get("underlying")
+        and risk_context.get("option_type") == price_action_context.get("option_type")
+        and risk_context.get("trading_symbol") == price_action_context.get("trading_symbol")
+        and risk_context.get("security_id") == price_action_context.get("security_id")
+        and _finite(risk_values.get("entry_cost")) is not None
+        and _finite(risk_values.get("entry_cost")) > 0
+        and _finite(risk_values.get("estimated_max_loss")) is not None
+        and _finite(risk_values.get("estimated_max_loss")) > 0
+    )
     evidence = {
         "evidence_version": 1,
         "evidence_source": "server_verified_pipeline",
@@ -127,7 +148,7 @@ def evaluate_combined_market_context(
         "price_action_confirmed": price_action_verified,
         "strategy_validated": strategy_context["validated"],
         "liquidity_passed": liquidity_verified,
-        "risk_approved": False,
+        "risk_approved": risk_verified,
         "paper_mode": True,
         "live_orders_enabled": False,
         "market_data_status": "verified" if regime_verified else "unverified",
@@ -149,6 +170,7 @@ def evaluate_combined_market_context(
         + list(oi_context.get("blockers") or [])
         + (list(price_action_context.get("blockers") or []) if not price_action_verified else [])
         + (list(liquidity_context.get("blockers") or []) if not liquidity_verified else [])
+        + (list(risk_context.get("blockers") or []) if not risk_verified else [])
         + approval["blockers"]
     ))
     return {
@@ -162,7 +184,7 @@ def evaluate_combined_market_context(
             "price_action_confirmed": price_action_verified,
             "strategy_validated": strategy_context["validated"],
             "liquidity_passed": liquidity_verified,
-            "risk_approved": False,
+            "risk_approved": risk_verified,
             "probability_calibrated": False,
             "strategy": strategy_context,
             "liquidity_verified": liquidity_verified,

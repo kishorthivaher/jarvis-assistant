@@ -6756,7 +6756,7 @@ def trading_indstocks_oi_context(underlying, expiry):
             "error": "INDstocks token is not configured.",
             "mode": "read_only", "live_orders_enabled": False,
         }), 503
-    direction = str(request.args.get("direction", "")).strip().upper()
+    direction = str(params.get("direction", "")).strip().upper()
     if direction not in {"LONG_CALL", "LONG_PUT"}:
         return jsonify({
             "success": False, "decision": "NO_TRADE",
@@ -6832,10 +6832,18 @@ def trading_indstocks_oi_context(underlying, expiry):
         }), status
 
 
-@app.route("/api/trading/indstocks/decision-context/<underlying>/<expiry>", methods=["GET"])
+@app.route("/api/trading/indstocks/decision-context/<underlying>/<expiry>", methods=["GET", "POST"])
 @login_required
 def trading_indstocks_decision_context(underlying, expiry):
-    """Fuse verified index regime, full-chain OI and exact option-premium price action."""
+    """Fuse provider market evidence with an owner-scoped, non-persistent paper risk preview."""
+    payload = {}
+    if request.method == "POST":
+        if not _paper_mutation_is_authorized():
+            return jsonify({"success": False, "decision": "NO_TRADE",
+                            "blockers": ["SAME_ORIGIN_REQUEST_REQUIRED"],
+                            "mode": "read_only", "live_orders_enabled": False}), 403
+        payload = request_json_object()
+    params = payload if request.method == "POST" else request.args
     if not _indstocks_configured():
         return jsonify({
             "success": False, "decision": "NO_TRADE",
@@ -6850,7 +6858,7 @@ def trading_indstocks_decision_context(underlying, expiry):
             "mode": "read_only", "live_orders_enabled": False,
         }), 400
     side = "CE" if direction == "LONG_CALL" else "PE"
-    raw_strike = request.args.get("strike_price", "")
+    raw_strike = params.get("strike_price", "")
     try:
         strike = float(raw_strike)
         if not math.isfinite(strike) or strike <= 0:
@@ -6965,10 +6973,90 @@ def trading_indstocks_decision_context(underlying, expiry):
             underlying=symbol, option_type=side, now_epoch=now_epoch,
             max_quote_age_seconds=120, max_spread_percent=2.0,
         )
-        result = evaluate_combined_market_context(
+        risk_context = {
+            "status": "unverified", "approved": False,
+            "blockers": ["RISK_CHECK_NOT_REQUESTED"],
+            "mode": "PAPER", "preview_only": True, "live_orders_enabled": False,
+        }
+        initial_context = evaluate_combined_market_context(
             regime, oi, intended_direction=direction,
             now_epoch=now_epoch, price_action_context=price_action,
             liquidity_context=liquidity,
+        )
+        if request.method == "POST":
+            risk_required = ("lots", "entry_charges", "exit_charges_estimate", "slippage_per_unit")
+            missing_risk = [key for key in risk_required if key not in payload or payload[key] in (None, "")]
+            gates_ready = all((
+                initial_context["evidence_summary"]["regime_verified"],
+                initial_context["evidence_summary"]["oi_verified"],
+                initial_context["evidence_summary"]["direction_aligned"],
+                initial_context["evidence_summary"]["price_action_confirmed"],
+                initial_context["evidence_summary"]["strategy_validated"],
+                initial_context["evidence_summary"]["liquidity_verified"],
+            ))
+            if missing_risk:
+                risk_context["blockers"] = ["RISK_PREVIEW_FIELDS_MISSING:" + ",".join(missing_risk)]
+            elif not gates_ready:
+                risk_context["blockers"] = ["MARKET_EVIDENCE_GATES_NOT_PASSED"]
+            else:
+                try:
+                    from trading.paper.recommendations import TARGET_STEPS, validate_target_range
+                    contract = matching_contracts[0]
+                    raw_lot_size = contract.get("lot_size")
+                    if isinstance(raw_lot_size, bool):
+                        raise ValueError("PROVIDER_LOT_SIZE_INVALID")
+                    lot_size_number = float(raw_lot_size)
+                    if not math.isfinite(lot_size_number) or not lot_size_number.is_integer() or lot_size_number <= 0:
+                        raise ValueError("PROVIDER_LOT_SIZE_INVALID")
+                    lot_size = int(lot_size_number)
+                    lots = payload["lots"]
+                    if isinstance(lots, bool) or not isinstance(lots, int) or not 1 <= lots <= 100000:
+                        raise ValueError("PAPER_LOTS_INVALID")
+                    entry_price = float(selected_quote.get("last_price"))
+                    stop_price = float(price_action["validation"]["evidence"]["stop_reference_price"])
+                    target_price = entry_price + float(TARGET_STEPS[symbol])
+                    if not all(math.isfinite(value) and value > 0 for value in (entry_price, stop_price, target_price)):
+                        raise ValueError("SERVER_ENTRY_STOP_TARGET_INVALID")
+                    if stop_price >= entry_price:
+                        raise ValueError("BREAKOUT_STOP_NOT_BELOW_ENTRY")
+                    reward_risk = (target_price - entry_price) / (entry_price - stop_price)
+                    if not math.isfinite(reward_risk) or reward_risk < 1.2:
+                        raise ValueError("REWARD_RISK_RATIO_BELOW_1_2")
+                    validate_target_range(symbol, entry_price, target_price)
+                    preview = _paper_service_for_owner().preview_trade(
+                        symbol=price_action["trading_symbol"], side=side,
+                        entry_price=entry_price, stop_price=stop_price,
+                        target_price=target_price, lot_size=lot_size, lots=lots,
+                        entry_charges=payload["entry_charges"],
+                        exit_charges_estimate=payload["exit_charges_estimate"],
+                        slippage_per_unit=payload["slippage_per_unit"],
+                    )
+                    risk_context = {
+                        "status": "verified" if preview.get("approved") is True else "unverified",
+                        "approved": preview.get("approved") is True,
+                        "decision": preview.get("decision"),
+                        "source": "jarvis_owner_paper_ledger_risk_engine",
+                        "preview_only": preview.get("preview_only") is True,
+                        "mode": preview.get("mode"),
+                        "live_orders_enabled": preview.get("live_orders_enabled"),
+                        "underlying": symbol, "option_type": side,
+                        "trading_symbol": price_action["trading_symbol"],
+                        "security_id": price_action.get("security_id"),
+                        "risk": preview.get("risk") if isinstance(preview.get("risk"), dict) else {},
+                        "entry_price": entry_price, "stop_price": stop_price,
+                        "target_price": target_price, "reward_risk_ratio": round(reward_risk, 4),
+                        "blockers": preview.get("blockers", []),
+                    }
+                except (ValueError, TypeError, KeyError, OverflowError) as exc:
+                    risk_context = {
+                        "status": "unverified", "approved": False,
+                        "blockers": [str(exc)[:160]],
+                        "mode": "PAPER", "preview_only": True, "live_orders_enabled": False,
+                    }
+        result = evaluate_combined_market_context(
+            regime, oi, intended_direction=direction,
+            now_epoch=now_epoch, price_action_context=price_action,
+            liquidity_context=liquidity, risk_context=risk_context,
         )
         return jsonify({
             "success": True, "underlying": symbol, "expiry": expiry_value,
@@ -6982,6 +7070,18 @@ def trading_indstocks_decision_context(underlying, expiry):
                 "blockers": price_action.get("blockers", []),
             },
             "liquidity": liquidity,
+            "risk_preview": {
+                "status": risk_context.get("status"),
+                "approved": risk_context.get("approved", False),
+                "decision": risk_context.get("decision", "NO_TRADE"),
+                "risk": risk_context.get("risk", {}),
+                "entry_price": risk_context.get("entry_price"),
+                "stop_price": risk_context.get("stop_price"),
+                "target_price": risk_context.get("target_price"),
+                "reward_risk_ratio": risk_context.get("reward_risk_ratio"),
+                "blockers": risk_context.get("blockers", []),
+                "preview_only": True,
+            },
             **result, "mode": "read_only", "live_orders_enabled": False,
         })
     except (ValueError, OptionContractCandleError) as exc:

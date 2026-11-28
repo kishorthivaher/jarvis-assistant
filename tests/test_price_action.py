@@ -27,6 +27,7 @@ class LongPremiumBreakoutTests(unittest.TestCase):
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["decision"], "PRICE_ACTION_CONFIRMED")
         self.assertFalse(result["approval_granted"])
+        self.assertEqual(result["evidence"]["stop_reference_price"], 100.0)
         self.assertFalse(result["live_orders_enabled"])
 
     def test_no_breakout_is_no_trade(self):

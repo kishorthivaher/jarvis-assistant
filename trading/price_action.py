@@ -127,6 +127,7 @@ def evaluate_long_premium_breakout(
             "lookback_bars": lookback,
             "prior_swing_high": round(prior_high, 6),
             "breakout_close": round(latest["close"], 6),
+            "stop_reference_price": round(latest["low"], 6),
             "volume_ratio": round(actual_volume_ratio, 4),
             "minimum_volume_ratio": volume_ratio,
             "data_age_seconds": round(age, 3),

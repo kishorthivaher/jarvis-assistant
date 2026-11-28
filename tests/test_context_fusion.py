@@ -47,6 +47,20 @@ def verified_price_action(side="CE", underlying="NIFTY"):
     }
 
 
+def verified_risk_context(pa=None):
+    pa = pa or verified_price_action()
+    return {
+        "status": "verified", "approved": True,
+        "decision": "RISK_CHECK_PASSED",
+        "source": "jarvis_owner_paper_ledger_risk_engine",
+        "preview_only": True, "mode": "PAPER", "live_orders_enabled": False,
+        "underlying": pa["underlying"], "option_type": pa["option_type"],
+        "trading_symbol": pa["trading_symbol"], "security_id": pa["security_id"],
+        "risk": {"entry_cost": "1000.00", "estimated_max_loss": "100.00"},
+        "blockers": [],
+    }
+
+
 def verified_liquidity(pa=None):
     pa = pa or verified_price_action()
     return {
@@ -61,11 +75,11 @@ def verified_liquidity(pa=None):
 
 
 class CombinedMarketContextTests(unittest.TestCase):
-    def evaluate(self, direction="LONG_CALL", pa=None, regime=None, oi=None, liquidity=None):
+    def evaluate(self, direction="LONG_CALL", pa=None, regime=None, oi=None, liquidity=None, risk=None):
         return evaluate_combined_market_context(
             regime or strong_regime(), oi or verified_oi(),
             intended_direction=direction, now_epoch=1000,
-            price_action_context=pa, liquidity_context=liquidity,
+            price_action_context=pa, liquidity_context=liquidity, risk_context=risk,
         )
 
     def test_context_stays_no_trade_until_strategy_risk_and_probability_exist(self):
@@ -73,7 +87,7 @@ class CombinedMarketContextTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertFalse(result["approved"])
         self.assertIn("PRICE_ACTION_NOT_CONFIRMED", result["blockers"])
-        self.assertIn("STRATEGY_NOT_VALIDATED", result["blockers"])
+        self.assertNotIn("STRATEGY_NOT_VALIDATED", result["blockers"])
         self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
         self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
 
@@ -95,6 +109,26 @@ class CombinedMarketContextTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
         self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
+
+    def test_owner_risk_preview_is_fused_but_probability_still_blocks(self):
+        pa = verified_price_action()
+        result = self.evaluate(
+            pa=pa, liquidity=verified_liquidity(pa),
+            risk=verified_risk_context(pa),
+        )
+        self.assertTrue(result["evidence_summary"]["risk_approved"])
+        self.assertEqual(result["decision"], "NO_TRADE")
+        self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
+
+    def test_risk_preview_for_another_option_contract_is_rejected(self):
+        pa = verified_price_action()
+        risk = verified_risk_context(pa)
+        risk["security_id"] = "99999"
+        result = self.evaluate(
+            pa=pa, liquidity=verified_liquidity(pa), risk=risk,
+        )
+        self.assertFalse(result["evidence_summary"]["risk_approved"])
+        self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
 
     def test_liquidity_from_another_contract_is_rejected(self):
         pa = verified_price_action()
