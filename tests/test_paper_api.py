@@ -372,5 +372,34 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
         self.service.open_trade.assert_not_called()
 
 
+    def test_apply_rejects_browser_watchlist_hint_before_any_ledger_mutation(self):
+        self.store.get_recommendation.return_value = {
+            "recommendation_id": "rec_watchlist_001",
+            "status": "PENDING",
+            "underlying": "NIFTY",
+            "option_symbol": "NIFTY26DEC25000CE",
+            "recommendation": {
+                "record_type": "WATCHLIST",
+                "client_indicator_votes_untrusted": 5,
+                "evidence_trust_level": "UNTRUSTED_CLIENT_HINT",
+            },
+        }
+        response = self.client.post(
+            "/api/trading/paper/recommendations/rec_watchlist_001/apply",
+            json={},
+            headers={
+                "Origin": "http://localhost",
+                "X-Jarvis-CSRF-Token": self.csrf_token,
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["decision"], "NO_TRADE")
+        self.assertIn(
+            "CLIENT_WATCHLIST_HINT_IS_NOT_A_SERVER_RECOMMENDATION",
+            response.get_json()["blockers"],
+        )
+        self.store.transition_recommendation.assert_not_called()
+        self.service.open_trade.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
