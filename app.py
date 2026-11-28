@@ -4967,16 +4967,18 @@ def trading_paper_watchlist_candidate():
             "record_type": "WATCHLIST",
             "side": side,
             "direction": direction,
-            "indicator_votes": votes,
-            "indicator_total": 5,
-            "indicators": indicators,
+            # Browser-provided indicator readings are display-only hints. They
+            # are never accepted as server evidence or used by the Apply gate.
+            "client_indicator_votes_untrusted": votes,
+            "client_indicator_readings_untrusted": indicators,
+            "evidence_trust_level": "UNTRUSTED_CLIENT_HINT",
             "observed_premium": format(price_number, ".4f"),
             "security_id": str(data.get("security_id") or "")[:32],
             "expiry": str(data.get("expiry") or "")[:32],
             "probability": None,
             "probability_status": "unavailable_not_live_validated",
-            "source": "four_of_five_indicator_consensus",
-            "note": "Watchlist candidate only. Entry, target, stop-loss and probability are not validated; Apply is locked."
+            "source": "client_watchlist_hint_unverified",
+            "note": "Unverified browser hint only. Server-side market, strategy, liquidity, risk and calibrated-probability checks are missing; Apply is locked."
         }
         recommendation_id = "rec_" + secrets.token_urlsafe(18)
         saved = store.create_recommendation(
@@ -5009,6 +5011,15 @@ def trading_paper_recommendation_apply(recommendation_id):
         if item["status"] != "PENDING":
             return jsonify({"success": False, "error": "This recommendation is no longer pending."}), 409
         rec = item["recommendation"]
+        if rec.get("record_type") == "WATCHLIST":
+            return jsonify({
+                "success": False,
+                "decision": "NO_TRADE",
+                "blockers": ["CLIENT_WATCHLIST_HINT_IS_NOT_A_SERVER_RECOMMENDATION"],
+                "error": "Automatic NO TRADE: browser-supplied watchlist hints cannot be applied as trades.",
+                "mode": "PAPER",
+                "live_orders_enabled": False,
+            }), 409
         approval = evaluate_paper_trade_approval(rec.get("approval_evidence"))
         if not approval["approved"]:
             return jsonify({
