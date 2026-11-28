@@ -77,6 +77,7 @@ from trading.paper.store import PaperTradingStore
 from trading.paper.service import PaperTradingService
 from trading.decision_engine import evaluate_paper_trade_approval
 from trading.regime import build_verified_regime_context
+from trading.option_chain_snapshot import evaluate_provider_option_chain
 from release.versioning import version_code
 
 
@@ -6647,6 +6648,101 @@ def trading_indstocks_option_chain(underlying, expiry):
         else:
             status = 429 if exc.status_code == 429 else 502
         return jsonify({"success": False, "error": str(exc)}), status
+
+
+@app.route("/api/trading/indstocks/oi-context/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_oi_context(underlying, expiry):
+    """Build read-only, fail-closed OI evidence from provider contracts and quotes."""
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "error": "INDstocks token is not configured.",
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 503
+    direction = str(request.args.get("direction", "")).strip().upper()
+    if direction not in {"LONG_CALL", "LONG_PUT"}:
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "error": "direction must be LONG_CALL or LONG_PUT.",
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 400
+    try:
+        client = _indstocks_client()
+        symbol = client._validate_underlying(underlying)
+        expiry_value = client._validate_expiry(expiry)
+        if expiry_value not in client.list_expiries(symbol):
+            return jsonify({
+                "success": True, "underlying": symbol, "expiry": expiry_value,
+                "decision": "NO_TRADE", "status": "unverified",
+                "blockers": ["EXPIRY_NOT_IN_PROVIDER_LIST"],
+                "mode": "read_only", "live_orders_enabled": False,
+            })
+        contracts = client.search_option_contracts(
+            symbol, expiry=expiry_value, page_size=100, max_pages=100
+        )
+        unique_strikes = {
+            float(row["strike_price"])
+            for row in contracts
+            if isinstance(row, dict)
+            and row.get("expiry") == expiry_value
+            and str(row.get("option_type", "")).upper() in {"CE", "PE"}
+            and isinstance(row.get("strike_price"), (int, float))
+            and math.isfinite(float(row["strike_price"]))
+            and float(row["strike_price"]) > 0
+        }
+        if not contracts or not unique_strikes:
+            snapshot = {
+                "status": "unverified", "decision": "NO_TRADE",
+                "blockers": ["PROVIDER_CONTRACT_UNIVERSE_EMPTY"],
+                "expected_contract_count": len(contracts),
+                "verified_quote_count": 0, "mode": "READ_ONLY",
+            }
+        elif len(unique_strikes) > 1000:
+            snapshot = {
+                "status": "unverified", "decision": "NO_TRADE",
+                "blockers": ["PROVIDER_STRIKE_UNIVERSE_EXCEEDS_SAFE_LIMIT"],
+                "expected_contract_count": len(contracts),
+                "verified_quote_count": 0, "mode": "READ_ONLY",
+            }
+        else:
+            index = client.get_index_security_id(symbol)
+            chain = client.get_option_chain(
+                exchange=index["exchange"],
+                underlying_scrip=index["security_id"],
+                expiry=expiry_value,
+                strike_count=len(unique_strikes),
+            )
+            observed_at = int(time.time())
+            snapshot = evaluate_provider_option_chain(
+                contracts, chain, intended_direction=direction,
+                now_epoch=observed_at, max_quote_age_seconds=120,
+            )
+        return jsonify({
+            "success": True, "underlying": symbol, "expiry": expiry_value,
+            "observed_at": int(time.time()), "direction": direction,
+            "oi_context": snapshot,
+            "decision": snapshot.get("decision", "NO_TRADE"),
+            "mode": "read_only", "live_orders_enabled": False,
+        })
+    except ValueError as exc:
+        return jsonify({
+            "success": False, "decision": "NO_TRADE", "error": str(exc),
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning", "Broker authentication rejected",
+                "The broker rejected the current access token. Verify authentication settings."
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({
+            "success": False, "decision": "NO_TRADE", "error": str(exc),
+            "mode": "read_only", "live_orders_enabled": False,
+        }), status
 
 
 @app.route("/api/trading/indstocks/expiries/<underlying>", methods=["GET"])
