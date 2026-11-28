@@ -34,6 +34,7 @@ def verified_price_action(side="CE", underlying="NIFTY"):
         "underlying": underlying, "expiry": "2026-12-03",
         "strike_price": 26000, "option_type": side,
         "trading_symbol": f"{underlying}26DEC0326000{side}",
+        "security_id": "12345",
         "scrip_code": ("BFO_12345" if underlying == "SENSEX" else "NFO_12345"),
         "validation": {
             "decision": "PRICE_ACTION_CONFIRMED", "confirmed": True,
