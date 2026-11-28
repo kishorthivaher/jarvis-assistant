@@ -112,7 +112,16 @@ def build_target_before_stop_dataset(
         if reason not in {"target", "stop"}:
             excluded[reason if reason in excluded else "time_exit"] += 1
             continue
-        signal_index = trade["signal_index"]
+
+        signal_index = trade.get("signal_index")
+        exit_index = trade.get("exit_index")
+        if (
+            isinstance(signal_index, bool) or not isinstance(signal_index, int)
+            or isinstance(exit_index, bool) or not isinstance(exit_index, int)
+            or not 0 <= signal_index < exit_index < len(candles)
+        ):
+            raise DatasetInputError("Resolved trade indices must be valid and exit after the signal candle.")
+
         features = {
             feature_name: series[series_name][signal_index]
             for feature_name, series_name in _FEATURE_SERIES_KEYS.items()
@@ -122,7 +131,7 @@ def build_target_before_stop_dataset(
             continue
         rows.append({
             "timestamp": candles[signal_index]["timestamp"],
-            "label_end_timestamp": candles[trade["exit_index"]]["timestamp"],
+            "label_end_timestamp": candles[exit_index]["timestamp"],
             "signal_index": signal_index,
             "features": features,
             "outcome": 1 if reason == "target" else 0,
