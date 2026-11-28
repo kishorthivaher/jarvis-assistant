@@ -7012,6 +7012,13 @@ def trading_indstocks_decision_context(underlying, expiry):
                     lots = payload["lots"]
                     if isinstance(lots, bool) or not isinstance(lots, int) or not 1 <= lots <= 100000:
                         raise ValueError("PAPER_LOTS_INVALID")
+                    entry_charges = float(payload["entry_charges"])
+                    exit_charges = float(payload["exit_charges_estimate"])
+                    slippage = float(payload["slippage_per_unit"])
+                    if (not math.isfinite(entry_charges) or entry_charges <= 0
+                            or not math.isfinite(exit_charges) or exit_charges <= 0
+                            or not math.isfinite(slippage) or slippage < 0):
+                        raise ValueError("CHARGES_MUST_BE_POSITIVE_AND_SLIPPAGE_NON_NEGATIVE")
                     entry_price = float(selected_quote.get("last_price"))
                     pa_evidence = price_action["validation"]["evidence"]
                     breakout_close = float(pa_evidence["breakout_close"])
@@ -7032,9 +7039,9 @@ def trading_indstocks_decision_context(underlying, expiry):
                         symbol=price_action["trading_symbol"], side=side,
                         entry_price=entry_price, stop_price=stop_price,
                         target_price=target_price, lot_size=lot_size, lots=lots,
-                        entry_charges=payload["entry_charges"],
-                        exit_charges_estimate=payload["exit_charges_estimate"],
-                        slippage_per_unit=payload["slippage_per_unit"],
+                        entry_charges=entry_charges,
+                        exit_charges_estimate=exit_charges,
+                        slippage_per_unit=slippage,
                     )
                     risk_context = {
                         "status": "verified" if preview.get("approved") is True else "unverified",
@@ -7050,12 +7057,20 @@ def trading_indstocks_decision_context(underlying, expiry):
                         "risk": preview.get("risk") if isinstance(preview.get("risk"), dict) else {},
                         "entry_price": entry_price, "stop_price": stop_price,
                         "target_price": target_price, "reward_risk_ratio": round(reward_risk, 4),
+                        "charges_source": "owner_supplied_estimate",
                         "blockers": preview.get("blockers", []),
                     }
                 except (ValueError, TypeError, KeyError, OverflowError) as exc:
                     risk_context = {
                         "status": "unverified", "approved": False,
                         "blockers": [str(exc)[:160]],
+                        "mode": "PAPER", "preview_only": True, "live_orders_enabled": False,
+                    }
+                except Exception as exc:
+                    print("Combined paper risk preview error:", type(exc).__name__)
+                    risk_context = {
+                        "status": "unverified", "approved": False,
+                        "blockers": ["PAPER_RISK_PREVIEW_UNAVAILABLE"],
                         "mode": "PAPER", "preview_only": True, "live_orders_enabled": False,
                     }
         result = evaluate_combined_market_context(
@@ -7085,6 +7100,7 @@ def trading_indstocks_decision_context(underlying, expiry):
                 "stop_price": risk_context.get("stop_price"),
                 "target_price": risk_context.get("target_price"),
                 "reward_risk_ratio": risk_context.get("reward_risk_ratio"),
+                "charges_source": risk_context.get("charges_source"),
                 "blockers": risk_context.get("blockers", []),
                 "preview_only": True,
             },
