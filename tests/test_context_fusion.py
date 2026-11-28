@@ -6,7 +6,8 @@ from trading.context_fusion import evaluate_combined_market_context
 def strong_regime():
     return {
         "decision": "CONTEXT_CONFIRMED", "regime": "STRONG_BULLISH",
-        "status": "verified", "timeframe_alignment": True, "blockers": [],
+        "status": "verified", "evidence_source": "server_verified_provider_candles",
+        "timeframe_alignment": True, "blockers": [],
         "timeframes": {
             "15m": {"status": "verified", "completed_candles": True,
                     "age_seconds": 60, "max_age_seconds": 1800},
@@ -19,7 +20,8 @@ def strong_regime():
 def verified_oi():
     return {
         "status": "verified", "decision": "OI_SUPPORTS",
-        "direction_aligned": True, "expected_contract_count": 20,
+        "direction_aligned": True, "intended_direction": "LONG_CALL",
+        "expected_contract_count": 20,
         "verified_quote_count": 20, "blockers": [],
     }
 
