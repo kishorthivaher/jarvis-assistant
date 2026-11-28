@@ -10,7 +10,12 @@ def rows(count=600):
         value = (index % 20) / 20
         features = {key: value + feature_index * 0.01 for feature_index, key in enumerate(_FEATURE_KEYS)}
         outcome = 1 if value >= 0.5 else 0
-        output.append({"timestamp": index + 1, "features": features, "outcome": outcome})
+        output.append({
+            "timestamp": index + 1,
+            "label_end_timestamp": index + 1.5,
+            "features": features,
+            "outcome": outcome,
+        })
     return output
 
 
@@ -40,6 +45,27 @@ class LogisticBaselineTests(unittest.TestCase):
             train_evaluate_calibrated_logistic_baseline(data)
         data = rows()
         data[0]["features"][_FEATURE_KEYS[0]] = float("nan")
+        with self.assertRaises(ModelInputError):
+            train_evaluate_calibrated_logistic_baseline(data)
+
+    def test_purges_training_and_calibration_labels_crossing_period_boundaries(self):
+        data = rows(600)
+        # 60/20/20 split boundaries are rows 360 and 480.
+        data[359]["label_end_timestamp"] = 361
+        data[479]["label_end_timestamp"] = 481
+        result = train_evaluate_calibrated_logistic_baseline(data)
+        self.assertEqual(result["sample_counts"]["purged_train"], 1)
+        self.assertEqual(result["sample_counts"]["purged_calibration"], 1)
+        self.assertEqual(result["sample_counts"]["train"], 359)
+        self.assertEqual(result["sample_counts"]["calibration"], 119)
+
+    def test_rejects_missing_or_non_future_label_end_timestamp(self):
+        data = rows()
+        del data[0]["label_end_timestamp"]
+        with self.assertRaises(ModelInputError):
+            train_evaluate_calibrated_logistic_baseline(data)
+        data = rows()
+        data[0]["label_end_timestamp"] = data[0]["timestamp"]
         with self.assertRaises(ModelInputError):
             train_evaluate_calibrated_logistic_baseline(data)
 

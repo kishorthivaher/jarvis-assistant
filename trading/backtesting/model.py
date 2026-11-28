@@ -42,6 +42,14 @@ def _validate_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict]:
         if previous is not None and timestamp <= previous:
             raise ModelInputError("Rows must be strictly chronological.")
         previous = timestamp
+        label_end_timestamp = row.get("label_end_timestamp")
+        if isinstance(label_end_timestamp, bool) or not isinstance(label_end_timestamp, (int, float)):
+            raise ModelInputError(f"Row {index} label_end_timestamp must be numeric.")
+        try:
+            if not math.isfinite(float(label_end_timestamp)) or label_end_timestamp <= timestamp:
+                raise ModelInputError(f"Row {index} label_end_timestamp must be finite and later than its signal timestamp.")
+        except OverflowError as exc:
+            raise ModelInputError(f"Row {index} label_end_timestamp must be finite.") from exc
         outcome = row.get("outcome")
         if isinstance(outcome, bool):
             outcome = int(outcome)
@@ -62,7 +70,12 @@ def _validate_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict]:
             if not math.isfinite(value):
                 raise ModelInputError(f"Row {index} feature {key} must be finite.")
             vector.append(value)
-        parsed.append({"timestamp": float(timestamp), "features": vector, "outcome": outcome})
+        parsed.append({
+            "timestamp": float(timestamp),
+            "label_end_timestamp": float(label_end_timestamp),
+            "features": vector,
+            "outcome": outcome,
+        })
     return parsed
 
 
@@ -115,6 +128,10 @@ def train_evaluate_calibrated_logistic_baseline(
             "status": "insufficient_data",
             "sample_count": len(parsed),
             "required_sample_count": required,
+            "purged_sample_counts": {
+                "train_boundary": purged_train,
+                "calibration_boundary": purged_calibration,
+            },
             "raw_probability": None,
             "calibrated_probability": None,
             "metrics": None,
@@ -123,9 +140,21 @@ def train_evaluate_calibrated_logistic_baseline(
 
     train_end = int(len(parsed) * 0.60)
     calibration_end = int(len(parsed) * 0.80)
-    train_rows = parsed[:train_end]
-    calibration_rows = parsed[train_end:calibration_end]
+    # Purge labels whose trade outcome resolves at or after the next period
+    # begins. This prevents earlier labels consuming future-period candles.
+    calibration_boundary = parsed[train_end]["timestamp"]
+    test_boundary = parsed[calibration_end]["timestamp"]
+    train_rows = [
+        row for row in parsed[:train_end]
+        if row["label_end_timestamp"] < calibration_boundary
+    ]
+    calibration_rows = [
+        row for row in parsed[train_end:calibration_end]
+        if row["label_end_timestamp"] < test_boundary
+    ]
     test_rows = parsed[calibration_end:]
+    purged_train = train_end - len(train_rows)
+    purged_calibration = (calibration_end - train_end) - len(calibration_rows)
     if (len(train_rows) < minimum_train_samples
             or len(calibration_rows) < minimum_calibration_samples
             or len(test_rows) < minimum_test_samples):
@@ -211,6 +240,8 @@ def train_evaluate_calibrated_logistic_baseline(
             "train": len(train_rows),
             "calibration": len(calibration_rows),
             "test": len(test_rows),
+            "purged_train": purged_train,
+            "purged_calibration": purged_calibration,
         },
         "periods": {
             "train": {"start": train_rows[0]["timestamp"], "end": train_rows[-1]["timestamp"]},

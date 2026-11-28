@@ -122,6 +122,7 @@ def build_target_before_stop_dataset(
             continue
         rows.append({
             "timestamp": candles[signal_index]["timestamp"],
+            "label_end_timestamp": candles[trade["exit_index"]]["timestamp"],
             "signal_index": signal_index,
             "features": features,
             "outcome": 1 if reason == "target" else 0,
