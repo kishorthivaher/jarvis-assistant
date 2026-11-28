@@ -111,6 +111,25 @@ class TargetBeforeStopDatasetTests(unittest.TestCase):
                 build_target_before_stop_dataset(data, round_trip_cost=0, slippage_bps=0)
         indicators.assert_not_called()
 
+    def test_sufficient_rows_are_review_ready_not_training_ready(self):
+        data = candles()
+        with (
+            patch("trading.backtesting.dataset.calculate_indicators", return_value=indicator_result()),
+            patch("trading.backtesting.dataset.generate_long_momentum_signals",
+                  return_value={"strategy": "long_momentum_v1", "signals": [{"signal_index": 0}]}),
+            patch("trading.backtesting.dataset.run_bracket_backtest",
+                  return_value={"trades": [
+                      {"status": "closed", "signal_index": 0, "exit_index": 1,
+                       "exit_reason": "target"}
+                  ] * 30}),
+        ):
+            result = build_target_before_stop_dataset(
+                data, round_trip_cost=0, slippage_bps=0, minimum_samples=30
+            )
+        self.assertEqual(result["sample_count"], 30)
+        self.assertEqual(result["status"], "research_dataset_ready_for_review")
+        self.assertIsNone(result["probability"])
+
     def test_reports_insufficient_data_without_fake_probability(self):
         with (
             patch("trading.backtesting.dataset.calculate_indicators", return_value=indicator_result()),

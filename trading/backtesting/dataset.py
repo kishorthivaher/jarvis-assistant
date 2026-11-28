@@ -150,7 +150,7 @@ def build_target_before_stop_dataset(
         })
 
     return {
-        "status": "ready_for_model_training" if len(rows) >= minimum_samples else "insufficient_data",
+        "status": "research_dataset_ready_for_review" if len(rows) >= minimum_samples else "insufficient_data",
         "instrument_basis": "caller_supplied_exact_option_premium_candles",
         "strategy": generated["strategy"],
         "quantity_per_trade": quantity,
