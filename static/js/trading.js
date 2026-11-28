@@ -1523,7 +1523,7 @@
         cell.textContent = 'No independently validated current recommendation meets the selected ' + displayValue(minimumProbability * 100, 0) + '% minimum filter.';
         row.appendChild(cell);
         aiProbabilityRows.appendChild(row);
-        aiProbabilityStatus.textContent = 'No independently validated current probability is available. No trade execution is available.';
+        aiProbabilityStatus.textContent = 'No independently validated current probability is available. Paper Apply remains locked; live broker orders remain disabled.';
         return;
       }
       records.forEach(item => {
@@ -1619,7 +1619,7 @@
         row.appendChild(actionCell);
         aiProbabilityRows.appendChild(row);
       });
-      aiProbabilityStatus.textContent = 'Showing ' + records.length + ' pending recommendation(s) with independently validated current probability. No trade execution is available.';
+      aiProbabilityStatus.textContent = 'Showing ' + records.length + ' pending recommendation(s) with independently validated current probability. Paper Apply unlocks only when every server-side strategy, liquidity and risk gate passes. Live broker orders remain disabled.';
     } catch (error) {
       aiProbabilityRows.replaceChildren();
       const row = document.createElement('tr');
