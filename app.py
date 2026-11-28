@@ -79,6 +79,10 @@ from trading.decision_engine import evaluate_paper_trade_approval
 from trading.context_fusion import evaluate_combined_market_context
 from trading.regime import build_verified_regime_context
 from trading.option_chain_snapshot import evaluate_provider_option_chain, provider_strike_universe
+from trading.option_contract_candles import (
+    fetch_active_option_premium_candles, OptionContractCandleError,
+)
+from trading.price_action import evaluate_long_premium_breakout
 from release.versioning import version_code
 
 
@@ -6740,7 +6744,7 @@ def trading_indstocks_oi_context(underlying, expiry):
 @app.route("/api/trading/indstocks/decision-context/<underlying>/<expiry>", methods=["GET"])
 @login_required
 def trading_indstocks_decision_context(underlying, expiry):
-    """Combine provider-verified regime and OI context; never creates or applies a trade."""
+    """Fuse verified index regime, full-chain OI and exact option-premium price action."""
     if not _indstocks_configured():
         return jsonify({
             "success": False, "decision": "NO_TRADE",
@@ -6752,6 +6756,18 @@ def trading_indstocks_decision_context(underlying, expiry):
         return jsonify({
             "success": False, "decision": "NO_TRADE",
             "blockers": ["DIRECTION_MUST_BE_LONG_CALL_OR_LONG_PUT"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 400
+    side = "CE" if direction == "LONG_CALL" else "PE"
+    raw_strike = request.args.get("strike_price", "")
+    try:
+        strike = float(raw_strike)
+        if not math.isfinite(strike) or strike <= 0:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "blockers": ["VALID_STRIKE_PRICE_REQUIRED"],
             "mode": "read_only", "live_orders_enabled": False,
         }), 400
     try:
@@ -6766,19 +6782,22 @@ def trading_indstocks_decision_context(underlying, expiry):
                 "mode": "read_only", "live_orders_enabled": False,
             })
         index = client.get_index_security_id(symbol)
-        scrip_code = f'{index["exchange"]}_{index["security_id"]}'
+        index_code = f'{index["exchange"]}_{index["security_id"]}'
         end_time = int(time.time() * 1000)
         start_time = end_time - (7 * 24 * 60 * 60 * 1000)
-        candles = {}
+        index_candles = {}
         for interval in ("15minute", "5minute"):
             historical = client.get_historical_candles(
-                interval=interval, scrip_codes=[scrip_code],
+                interval=interval, scrip_codes=[index_code],
                 start_time=start_time, end_time=end_time,
             )
-            candles[interval] = historical.get("candles", {}).get(scrip_code, [])
+            index_candles[interval] = historical.get("candles", {}).get(index_code, [])
+        now_epoch = time.time()
         regime = build_verified_regime_context(
-            candles["15minute"], candles["5minute"], now_epoch=time.time(),
+            index_candles["15minute"], index_candles["5minute"],
+            now_epoch=now_epoch,
         )
+
         contracts = client.search_option_contracts(
             symbol, expiry=expiry_value, page_size=100, max_pages=100,
         )
@@ -6796,28 +6815,78 @@ def trading_indstocks_decision_context(underlying, expiry):
             chain = client.get_option_chain(
                 exchange=index["exchange"],
                 underlying_scrip=index["security_id"],
-                expiry=expiry_value,
-                strike_count=len(strikes),
+                expiry=expiry_value, strike_count=len(strikes),
             )
             oi = evaluate_provider_option_chain(
                 contracts, chain, intended_direction=direction,
-                now_epoch=int(time.time()), max_quote_age_seconds=120,
+                now_epoch=int(now_epoch), max_quote_age_seconds=120,
             )
+
+        # Resolve the selected CE/PE only from the provider's active contract list.
+        matching_contracts = []
+        for row in contracts:
+            if not isinstance(row, dict):
+                continue
+            try:
+                row_strike = float(row.get("strike_price"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if (
+                str(row.get("expiry", "")) == expiry_value
+                and str(row.get("option_type", "")).strip().upper() == side
+                and math.isfinite(row_strike) and row_strike == strike
+            ):
+                matching_contracts.append(row)
+        if len(matching_contracts) != 1:
+            price_action = {
+                "status": "unverified",
+                "blockers": ["SELECTED_PROVIDER_OPTION_CONTRACT_NOT_UNIQUE"],
+                "live_orders_enabled": False,
+            }
+        else:
+            # Pass the exact provider row, not a browser-supplied security ID.
+            premium = fetch_active_option_premium_candles(
+                client, underlying=symbol, expiry=expiry_value,
+                strike_price=strike, option_type=side,
+                start_time=start_time, end_time=end_time,
+                interval="5minute", contract=matching_contracts[0],
+            )
+            validation = evaluate_long_premium_breakout(
+                premium["candles"], now_epoch=now_epoch,
+                timeframe_seconds=300, max_age_seconds=600, lookback=20,
+                minimum_volume_ratio=1.2,
+            )
+            price_action = {
+                **premium,
+                "status": "verified" if validation.get("decision") == "PRICE_ACTION_CONFIRMED" else "unverified",
+                "validation": validation,
+                "blockers": validation.get("blockers", []),
+            }
+
         result = evaluate_combined_market_context(
-            regime, oi, intended_direction=direction, now_epoch=time.time(),
+            regime, oi, intended_direction=direction,
+            now_epoch=now_epoch, price_action_context=price_action,
         )
         return jsonify({
             "success": True, "underlying": symbol, "expiry": expiry_value,
-            "direction": direction, "regime": regime, "oi_context": oi,
+            "direction": direction, "strike_price": strike, "option_type": side,
+            "regime": regime, "oi_context": oi,
+            "price_action": {
+                "status": price_action.get("status", "unverified"),
+                "trading_symbol": price_action.get("trading_symbol"),
+                "scrip_code": price_action.get("scrip_code"),
+                "validation": price_action.get("validation"),
+                "blockers": price_action.get("blockers", []),
+            },
             **result, "mode": "read_only", "live_orders_enabled": False,
         })
-    except ValueError as exc:
+    except (ValueError, OptionContractCandleError) as exc:
         return jsonify({
-            "success": False, "decision": "NO_TRADE",
-            "blockers": ["INVALID_UNDERLYING_EXPIRY_OR_REQUEST"],
+            "success": True, "decision": "NO_TRADE",
+            "blockers": ["OPTION_PREMIUM_EVIDENCE_UNAVAILABLE"],
             "error": str(exc), "mode": "read_only",
             "live_orders_enabled": False,
-        }), 400
+        })
     except INDstocksAPIError as exc:
         if exc.status_code in (401, 403):
             _record_indstocks_owner_alert(
