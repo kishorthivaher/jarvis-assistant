@@ -76,6 +76,7 @@ from trading.brokers.indstocks_token_manager import (
 from trading.paper.store import PaperTradingStore
 from trading.paper.service import PaperTradingService
 from trading.decision_engine import evaluate_paper_trade_approval
+from trading.context_fusion import evaluate_combined_market_context
 from trading.regime import build_verified_regime_context
 from trading.option_chain_snapshot import evaluate_provider_option_chain, provider_strike_universe
 from release.versioning import version_code
@@ -6734,6 +6735,111 @@ def trading_indstocks_oi_context(underlying, expiry):
             "success": False, "decision": "NO_TRADE", "error": str(exc),
             "mode": "read_only", "live_orders_enabled": False,
         }), status
+
+
+@app.route("/api/trading/indstocks/decision-context/<underlying>/<expiry>", methods=["GET"])
+@login_required
+def trading_indstocks_decision_context(underlying, expiry):
+    """Combine provider-verified regime and OI context; never creates or applies a trade."""
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "blockers": ["INDSTOCKS_NOT_CONFIGURED"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 503
+    direction = str(request.args.get("direction", "")).strip().upper()
+    if direction not in {"LONG_CALL", "LONG_PUT"}:
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "blockers": ["DIRECTION_MUST_BE_LONG_CALL_OR_LONG_PUT"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 400
+    try:
+        client = _indstocks_client()
+        symbol = client._validate_underlying(underlying)
+        expiry_value = client._validate_expiry(expiry)
+        if expiry_value not in client.list_expiries(symbol):
+            return jsonify({
+                "success": True, "decision": "NO_TRADE",
+                "blockers": ["EXPIRY_NOT_IN_PROVIDER_LIST"],
+                "underlying": symbol, "expiry": expiry_value,
+                "mode": "read_only", "live_orders_enabled": False,
+            })
+        index = client.get_index_security_id(symbol)
+        scrip_code = f'{index["exchange"]}_{index["security_id"]}'
+        end_time = int(time.time() * 1000)
+        start_time = end_time - (7 * 24 * 60 * 60 * 1000)
+        candles = {}
+        for interval in ("15minute", "5minute"):
+            historical = client.get_historical_candles(
+                interval=interval, scrip_codes=[scrip_code],
+                start_time=start_time, end_time=end_time,
+            )
+            candles[interval] = historical.get("candles", {}).get(scrip_code, [])
+        regime = build_verified_regime_context(
+            candles["15minute"], candles["5minute"], now_epoch=time.time(),
+        )
+        contracts = client.search_option_contracts(
+            symbol, expiry=expiry_value, page_size=100, max_pages=100,
+        )
+        strikes = provider_strike_universe(contracts, expiry_value)
+        if not contracts or not strikes or len(strikes) > 1000:
+            oi = {
+                "status": "unverified", "decision": "NO_TRADE",
+                "direction_aligned": False,
+                "expected_contract_count": len(contracts),
+                "verified_quote_count": 0,
+                "blockers": ["PROVIDER_CONTRACT_UNIVERSE_EMPTY_OR_UNSAFE"],
+                "mode": "READ_ONLY",
+            }
+        else:
+            chain = client.get_option_chain(
+                exchange=index["exchange"],
+                underlying_scrip=index["security_id"],
+                expiry=expiry_value,
+                strike_count=len(strikes),
+            )
+            oi = evaluate_provider_option_chain(
+                contracts, chain, intended_direction=direction,
+                now_epoch=int(time.time()), max_quote_age_seconds=120,
+            )
+        result = evaluate_combined_market_context(
+            regime, oi, intended_direction=direction, now_epoch=time.time(),
+        )
+        return jsonify({
+            "success": True, "underlying": symbol, "expiry": expiry_value,
+            "direction": direction, "regime": regime, "oi_context": oi,
+            **result, "mode": "read_only", "live_orders_enabled": False,
+        })
+    except ValueError as exc:
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "blockers": ["INVALID_UNDERLYING_EXPIRY_OR_REQUEST"],
+            "error": str(exc), "mode": "read_only",
+            "live_orders_enabled": False,
+        }), 400
+    except INDstocksAPIError as exc:
+        if exc.status_code in (401, 403):
+            _record_indstocks_owner_alert(
+                "indstocks_token_attention", "warning",
+                "Broker authentication rejected",
+                "The broker rejected the current token during combined decision-context retrieval.",
+            )
+            status = 503
+        else:
+            status = 429 if exc.status_code == 429 else 502
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "blockers": ["PROVIDER_CONTEXT_RETRIEVAL_FAILED"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), status
+    except (IndicatorInputError, TypeError, KeyError) as exc:
+        print("Combined trading context error:", type(exc).__name__)
+        return jsonify({
+            "success": False, "decision": "NO_TRADE",
+            "blockers": ["SERVER_CONTEXT_VALIDATION_FAILED"],
+            "mode": "read_only", "live_orders_enabled": False,
+        }), 503
 
 
 @app.route("/api/trading/indstocks/expiries/<underlying>", methods=["GET"])
