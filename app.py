@@ -81,7 +81,9 @@ from trading.liquidity import evaluate_option_contract_liquidity
 from trading.regime import build_verified_regime_context
 from trading.option_chain_snapshot import evaluate_provider_option_chain, provider_strike_universe
 from trading.option_contract_candles import (
-    fetch_active_option_premium_candles, OptionContractCandleError,
+    fetch_active_option_premium_candles,
+    fetch_expired_option_premium_candles,
+    OptionContractCandleError,
 )
 from trading.price_action import evaluate_long_premium_breakout
 from release.versioning import version_code
@@ -4533,6 +4535,130 @@ def _paper_mutation_is_authorized():
 def _paper_service_for_owner():
     store, owner_id = _paper_store_for_owner()
     return PaperTradingService(store, owner_id)
+
+
+@app.route("/api/trading/indstocks/research-dataset/<underlying>/<expiry>", methods=["POST"])
+@login_required
+def trading_indstocks_research_dataset(underlying, expiry):
+    """Build a no-probability research dataset from one exact expired option contract."""
+    if not _paper_mutation_is_authorized():
+        return jsonify({
+            "success": False, "status": "NO_TRADE",
+            "blockers": ["SAME_ORIGIN_REQUEST_REQUIRED"],
+            "probability": None, "live_orders_enabled": False,
+        }), 403
+    if not _indstocks_configured():
+        return jsonify({
+            "success": False, "status": "unavailable",
+            "blockers": ["INDSTOCKS_NOT_CONFIGURED"],
+            "probability": None, "live_orders_enabled": False,
+        }), 503
+
+    data = request_json_object()
+    required = (
+        "strike_price", "option_type", "start_time", "end_time",
+        "round_trip_cost", "slippage_bps",
+    )
+    missing = [field for field in required if field not in data]
+    if missing:
+        return jsonify({
+            "success": False, "status": "invalid_request",
+            "blockers": ["RESEARCH_DATASET_FIELDS_MISSING:" + ",".join(missing)],
+            "probability": None, "live_orders_enabled": False,
+        }), 400
+
+    try:
+        start_time = data["start_time"]
+        end_time = data["end_time"]
+        if (
+            isinstance(start_time, bool) or not isinstance(start_time, int)
+            or isinstance(end_time, bool) or not isinstance(end_time, int)
+            or start_time <= 0 or end_time <= start_time
+        ):
+            raise ValueError("Historical timestamps must be ordered Unix milliseconds.")
+        round_trip_cost = data["round_trip_cost"]
+        slippage_bps = data["slippage_bps"]
+        if (
+            isinstance(round_trip_cost, bool)
+            or not isinstance(round_trip_cost, (int, float))
+            or not math.isfinite(float(round_trip_cost))
+            or float(round_trip_cost) <= 0
+        ):
+            raise ValueError("A positive finite round_trip_cost estimate is required.")
+        if (
+            isinstance(slippage_bps, bool)
+            or not isinstance(slippage_bps, (int, float))
+            or not math.isfinite(float(slippage_bps))
+            or float(slippage_bps) < 0
+        ):
+            raise ValueError("slippage_bps must be a finite non-negative estimate.")
+
+        expiry_value = datetime.fromisoformat(str(expiry)).date().isoformat()
+        if expiry_value != str(expiry):
+            raise ValueError("Expiry must use YYYY-MM-DD.")
+        expiry_end = int(datetime.fromisoformat(
+            expiry_value + "T23:59:59+05:30"
+        ).timestamp() * 1000) + 1000
+        if end_time > expiry_end:
+            raise ValueError("Historical window must end no later than the expired contract's expiry session.")
+
+        candles_result = fetch_expired_option_premium_candles(
+            _indstocks_client(),
+            underlying=underlying,
+            expiry=expiry_value,
+            strike_price=data["strike_price"],
+            option_type=data["option_type"],
+            start_time=start_time,
+            end_time=end_time,
+            interval="5minute",
+        )
+        dataset = build_target_before_stop_dataset(
+            candles_result["candles"],
+            round_trip_cost=float(round_trip_cost),
+            slippage_bps=float(slippage_bps),
+            quantity=candles_result["lot_size"],
+            minimum_samples=100,
+        )
+        return jsonify({
+            "success": True,
+            "status": dataset["status"],
+            "underlying": candles_result["underlying"],
+            "expiry": candles_result["expiry"],
+            "strike_price": candles_result["strike_price"],
+            "option_type": candles_result["option_type"],
+            "trading_symbol": candles_result["trading_symbol"],
+            "lot_size": candles_result["lot_size"],
+            "candle_count": len(candles_result["candles"]),
+            "dataset": dataset,
+            "probability": None,
+            "model_training_enabled": False,
+            "approval_granted": False,
+            "decision": "NO_TRADE",
+            "mode": "READ_ONLY_RESEARCH",
+            "live_orders_enabled": False,
+        })
+    except (ValueError, OptionContractCandleError, DatasetInputError) as exc:
+        return jsonify({
+            "success": False, "status": "NO_TRADE",
+            "blockers": [str(exc)], "probability": None,
+            "approval_granted": False, "live_orders_enabled": False,
+        }), 400
+    except INDstocksAPIError as exc:
+        status = 429 if exc.status_code == 429 else 503
+        return jsonify({
+            "success": False, "status": "unavailable",
+            "blockers": ["INDSTOCKS_HISTORICAL_DATA_UNAVAILABLE"],
+            "probability": None, "approval_granted": False,
+            "live_orders_enabled": False,
+        }), status
+    except Exception as exc:
+        print("JARVIS research dataset build failed:", type(exc).__name__)
+        return jsonify({
+            "success": False, "status": "unavailable",
+            "blockers": ["RESEARCH_DATASET_BUILD_FAILED"],
+            "probability": None, "approval_granted": False,
+            "live_orders_enabled": False,
+        }), 503
 
 
 @app.route("/api/trading/paper/settings", methods=["GET", "PUT"])
