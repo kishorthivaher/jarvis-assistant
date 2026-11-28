@@ -8,8 +8,10 @@ def strong_regime():
         "decision": "CONTEXT_CONFIRMED", "regime": "STRONG_BULLISH",
         "status": "verified", "timeframe_alignment": True, "blockers": [],
         "timeframes": {
-            "15m": {"age_seconds": 60, "max_age_seconds": 1800},
-            "5m": {"age_seconds": 30, "max_age_seconds": 600},
+            "15m": {"status": "verified", "completed_candles": True,
+                    "age_seconds": 60, "max_age_seconds": 1800},
+            "5m": {"status": "verified", "completed_candles": True,
+                   "age_seconds": 30, "max_age_seconds": 600},
         },
     }
 
@@ -33,8 +35,10 @@ def verified_price_action(side="CE", underlying="NIFTY"):
         "scrip_code": ("BFO_12345" if underlying == "SENSEX" else "NFO_12345"),
         "validation": {
             "decision": "PRICE_ACTION_CONFIRMED", "confirmed": True,
-            "approval_granted": False,
-            "evidence": {"source": "server_supplied_option_premium_candles"},
+            "approval_granted": False, "pattern": "BULLISH_PREMIUM_BREAKOUT",
+            "evidence": {"source": "server_supplied_option_premium_candles",
+                        "timeframe_seconds": 300, "data_age_seconds": 30,
+                        "max_age_seconds": 600},
         },
         "blockers": [],
     }
@@ -60,6 +64,8 @@ class CombinedMarketContextTests(unittest.TestCase):
     def test_verified_ce_premium_price_action_is_fused_but_does_not_approve(self):
         result = self.evaluate(pa=verified_price_action())
         self.assertTrue(result["evidence_summary"]["price_action_confirmed"])
+        self.assertTrue(result["evidence_summary"]["strategy_validated"])
+        self.assertEqual(result["evidence_summary"]["strategy"]["strategy"], "MOMENTUM_BREAKOUT")
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertFalse(result["approved"])
         self.assertIn("STRATEGY_NOT_VALIDATED", result["blockers"])

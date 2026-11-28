@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from trading.decision_engine import evaluate_paper_trade_approval
+from trading.strategy_router import validate_momentum_breakout_strategy
 
 
 def _finite(value: Any) -> float | None:
@@ -95,6 +96,10 @@ def evaluate_combined_market_context(
     regime_verified = regime.get("status") == "verified"
     oi_verified = oi_context.get("status") == "verified" and contracts_complete
     price_action_verified = _verified_price_action(price_action_context, direction)
+    strategy_context = validate_momentum_breakout_strategy(
+        regime, oi_context, price_action_context,
+        intended_direction=direction, now_epoch=now_epoch,
+    )
     evidence = {
         "evidence_version": 1,
         "evidence_source": "server_verified_pipeline",
@@ -104,7 +109,7 @@ def evaluate_combined_market_context(
             and regime.get("regime") == expected_regime
         ),
         "price_action_confirmed": price_action_verified,
-        "strategy_validated": False,
+        "strategy_validated": strategy_context["validated"],
         "liquidity_passed": False,
         "risk_approved": False,
         "paper_mode": True,
@@ -116,7 +121,7 @@ def evaluate_combined_market_context(
         "probability_status": "unavailable_not_calibrated",
         "market_regime": regime.get("regime", "UNKNOWN"),
         "regime_status": "verified" if regime_verified else "unverified",
-        "strategy": None,
+        "strategy": strategy_context["strategy"],
         "data_age_seconds": data_age,
         "max_data_age_seconds": max_age,
         "calibrated_probability": None,
@@ -138,10 +143,11 @@ def evaluate_combined_market_context(
             "oi_verified": oi_verified,
             "direction_aligned": evidence["timeframe_alignment"] and evidence["oi_direction_aligned"],
             "price_action_confirmed": price_action_verified,
-            "strategy_validated": False,
+            "strategy_validated": strategy_context["validated"],
             "liquidity_passed": False,
             "risk_approved": False,
             "probability_calibrated": False,
+            "strategy": strategy_context,
         },
         "mode": "PAPER",
         "live_orders_enabled": False,
