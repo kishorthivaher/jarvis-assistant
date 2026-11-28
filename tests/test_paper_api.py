@@ -425,6 +425,22 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
         self.service.preview_trade.assert_called_once()
         self.service.open_trade.assert_not_called()
 
+    def test_combined_provider_risk_preview_rejects_cross_origin_before_provider_access(self):
+        with patch.object(app_module, "_indstocks_configured", return_value=True):
+            response = self.client.post(
+                "/api/trading/indstocks/decision-context/NIFTY/2026-12-03",
+                json={"direction": "LONG_CALL", "strike_price": 26000,
+                      "lots": 1, "entry_charges": "10",
+                      "exit_charges_estimate": "10", "slippage_per_unit": "0.1"},
+                headers={
+                    "Origin": "https://attacker.example",
+                    "X-Jarvis-CSRF-Token": self.csrf_token,
+                },
+            )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("SAME_ORIGIN_REQUEST_REQUIRED", response.get_json()["blockers"])
+        self.service.preview_trade.assert_not_called()
+
     def test_risk_preview_rejects_cross_origin(self):
         response = self.client.post(
             "/api/trading/paper/risk-preview", json={},
