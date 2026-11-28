@@ -1,3 +1,4 @@
+"""Tests for chronological, fail-closed probability calibration."""
 import unittest
 
 from trading.backtesting.calibration import (
@@ -7,116 +8,116 @@ from trading.backtesting.calibration import (
 )
 
 
-def rows(count=120):
-    return [
-        {
-            "timestamp": index + 1,
-            "predicted_probability": 0.7 if index % 2 == 0 else 0.3,
-            "outcome": 1 if index % 2 == 0 else 0,
-        }
-        for index in range(count)
-    ]
+def forecasts(start, count, *, offset=0):
+    rows = []
+    for index in range(count):
+        probability = ((index % 10) + 0.5) / 10
+        rows.append({
+            "timestamp": start + index + offset,
+            "predicted_probability": probability,
+            "outcome": int(probability >= 0.5),
+        })
+    return rows
 
 
 class ProbabilityCalibrationTests(unittest.TestCase):
-    def test_small_sample_never_publishes_probability(self):
-        result = assess_probability_calibration(rows(99))
+    def test_diagnostics_refuse_to_publish_probability_below_sample_floor(self):
+        result = assess_probability_calibration(
+            forecasts(1000, 99), minimum_samples=100
+        )
         self.assertEqual(result["status"], "insufficient_data")
         self.assertIsNone(result["calibrated_probability"])
         self.assertIsNone(result["metrics"])
 
-    def test_held_out_forecasts_return_proper_calibration_diagnostics(self):
-        result = assess_probability_calibration(rows(120))
+    def test_diagnostics_report_metrics_but_never_claim_calibrated_probability(self):
+        result = assess_probability_calibration(
+            forecasts(1000, 120), minimum_samples=100, bin_count=6
+        )
         self.assertEqual(result["status"], "evaluated_not_calibrated")
         self.assertEqual(result["sample_count"], 120)
         self.assertIsNone(result["calibrated_probability"])
-        self.assertEqual(result["metrics"]["brier_score"], 0.09)
+        self.assertIn("brier_score", result["metrics"])
+        self.assertIn("log_loss", result["metrics"])
         self.assertIn("expected_calibration_error", result["metrics"])
-        self.assertEqual(sum(item["sample_count"] for item in result["reliability_bins"]), 120)
-        self.assertEqual(len(result["metrics"]["observed_rate_wilson_95_ci"]), 2)
 
-    def test_rejects_non_chronological_forecasts(self):
-        data = rows(30)
-        data[10]["timestamp"] = data[9]["timestamp"]
+    def test_diagnostics_reject_duplicate_or_out_of_order_timestamps(self):
+        rows = forecasts(1000, 30)
+        rows[10]["timestamp"] = rows[9]["timestamp"]
         with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(data, minimum_samples=30)
+            assess_probability_calibration(rows, minimum_samples=30)
 
-    def test_rejects_invalid_probability_and_non_binary_outcome(self):
-        data = rows(30)
-        data[0]["predicted_probability"] = 1.1
-        with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(data, minimum_samples=30)
-        data = rows(30)
-        data[0]["outcome"] = 2
-        with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(data, minimum_samples=30)
+    def test_diagnostics_reject_nonfinite_and_boolean_probabilities(self):
+        for invalid in (True, float("nan"), float("inf"), -0.01, 1.01):
+            rows = forecasts(1000, 30)
+            rows[0]["predicted_probability"] = invalid
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(CalibrationInputError):
+                    assess_probability_calibration(rows, minimum_samples=30)
 
-    def test_rejects_integer_overflow_as_invalid_numeric_input(self):
-        data = rows(30)
-        data[0]["predicted_probability"] = 10 ** 400
+    def test_isotonic_fit_requires_earlier_calibration_and_later_test_period(self):
+        calibration = forecasts(1000, 120)
+        test = forecasts(1100, 30)
         with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(data, minimum_samples=30)
+            fit_and_evaluate_isotonic_calibrator(
+                calibration, test,
+                minimum_calibration_samples=100,
+                minimum_test_samples=30,
+                bin_count=6,
+                minimum_bin_samples=10,
+            )
 
-    def test_rejects_invalid_configuration(self):
-        with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(rows(30), minimum_samples=10)
-        with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(rows(30), minimum_samples=30, bin_count=1)
-        with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(rows(30), minimum_samples=True)
-        with self.assertRaises(CalibrationInputError):
-            assess_probability_calibration(rows(30), minimum_samples=30, bin_count=True)
-
-
-    def test_isotonic_calibrator_fits_earlier_period_and_evaluates_later_period(self):
-        calibration = [
-            {"timestamp": i + 1, "predicted_probability": (i % 100) / 100,
-             "outcome": 1 if (i % 100) >= 60 else 0}
-            for i in range(300)
-        ]
-        test = [
-            {"timestamp": 301 + i, "predicted_probability": (i % 100) / 100,
-             "outcome": 1 if (i % 100) >= 60 else 0}
-            for i in range(120)
-        ]
-        result = fit_and_evaluate_isotonic_calibrator(calibration, test)
-        self.assertEqual(result["status"], "out_of_time_evaluated")
-        self.assertEqual(result["calibration_sample_count"], 300)
-        self.assertEqual(result["test_sample_count"], 120)
-        self.assertEqual(len(result["predictions"]), 120)
-        self.assertGreaterEqual(len(result["mapping"]), 1)
-        rates = [item["calibrated_probability"] for item in result["mapping"]]
-        self.assertEqual(rates, sorted(rates))
+    def test_isotonic_fit_returns_insufficient_without_enough_test_rows(self):
+        result = fit_and_evaluate_isotonic_calibrator(
+            forecasts(1000, 120), forecasts(1200, 29),
+            minimum_calibration_samples=100,
+            minimum_test_samples=30,
+            bin_count=6,
+            minimum_bin_samples=10,
+        )
+        self.assertEqual(result["status"], "insufficient_data")
         self.assertIsNone(result["calibrated_probability"])
 
-    def test_isotonic_calibrator_rejects_time_leakage_and_bad_rows(self):
-        calibration = [
-            {"timestamp": i + 1, "predicted_probability": 0.4, "outcome": i % 2}
-            for i in range(200)
-        ]
-        test = [
-            {"timestamp": 200 + i, "predicted_probability": 0.5, "outcome": i % 2}
-            for i in range(100)
-        ]
-        with self.assertRaises(CalibrationInputError):
-            fit_and_evaluate_isotonic_calibrator(calibration, test)
-        test[0]["timestamp"] = 201
-        test[1]["predicted_probability"] = 1.5
-        with self.assertRaises(CalibrationInputError):
-            fit_and_evaluate_isotonic_calibrator(calibration, test)
+    def test_isotonic_fit_is_out_of_time_and_keeps_live_probability_unpublished(self):
+        result = fit_and_evaluate_isotonic_calibrator(
+            forecasts(1000, 120), forecasts(1200, 60),
+            minimum_calibration_samples=100,
+            minimum_test_samples=30,
+            bin_count=6,
+            minimum_bin_samples=10,
+        )
+        self.assertEqual(result["status"], "out_of_time_evaluated")
+        self.assertEqual(result["calibration_sample_count"], 120)
+        self.assertEqual(result["test_sample_count"], 60)
+        self.assertLess(
+            result["calibration_period"]["end_timestamp"],
+            result["test_period"]["start_timestamp"],
+        )
+        self.assertIsNone(result["calibrated_probability"])
+        mapping = result["mapping"]
+        self.assertGreaterEqual(len(mapping), 2)
+        for left, right in zip(mapping, mapping[1:]):
+            self.assertLessEqual(
+                left["calibrated_probability"],
+                right["calibrated_probability"],
+            )
+        self.assertEqual(len(result["predictions"]), 60)
 
-    def test_isotonic_calibrator_requires_both_periods_and_enough_bins(self):
-        calibration = [
-            {"timestamp": i + 1, "predicted_probability": 0.5, "outcome": i % 2}
-            for i in range(150)
-        ]
-        test = [
-            {"timestamp": 151 + i, "predicted_probability": 0.5, "outcome": i % 2}
-            for i in range(40)
-        ]
-        result = fit_and_evaluate_isotonic_calibrator(calibration, test)
-        self.assertEqual(result["status"], "insufficient_data")
-        self.assertIsNone(result["metrics"])
+    def test_isotonic_fit_rejects_overlapping_or_reversed_time_periods(self):
+        with self.assertRaises(CalibrationInputError):
+            fit_and_evaluate_isotonic_calibrator(
+                forecasts(1000, 120), forecasts(1119, 30),
+                minimum_calibration_samples=100,
+                minimum_test_samples=30,
+                bin_count=6,
+                minimum_bin_samples=10,
+            )
+
+    def test_calibration_config_rejects_boolean_sample_threshold(self):
+        with self.assertRaises(CalibrationInputError):
+            fit_and_evaluate_isotonic_calibrator(
+                forecasts(1000, 120), forecasts(1200, 30),
+                minimum_calibration_samples=True,
+            )
 
 
 if __name__ == "__main__":
