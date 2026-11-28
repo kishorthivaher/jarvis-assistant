@@ -8,6 +8,7 @@ from typing import Any
 
 from trading.decision_engine import evaluate_paper_trade_approval
 from trading.strategy_router import validate_momentum_breakout_strategy
+from trading.liquidity import evaluate_option_contract_liquidity
 
 
 def _finite(value: Any) -> float | None:
@@ -60,6 +61,7 @@ def evaluate_combined_market_context(
     intended_direction: str,
     now_epoch: float,
     price_action_context: Mapping[str, Any] | None = None,
+    liquidity_context: Mapping[str, Any] | None = None,
 ) -> dict:
     """Fuse provider evidence; strategy/risk/probability remain independent closed gates."""
     regime = regime if isinstance(regime, Mapping) else {}
@@ -67,6 +69,7 @@ def evaluate_combined_market_context(
     price_action_context = (
         price_action_context if isinstance(price_action_context, Mapping) else {}
     )
+    liquidity_context = liquidity_context if isinstance(liquidity_context, Mapping) else {}
     direction = str(intended_direction or "").strip().upper()
     if direction not in {"LONG_CALL", "LONG_PUT"}:
         direction = "INVALID"
@@ -96,6 +99,17 @@ def evaluate_combined_market_context(
     regime_verified = regime.get("status") == "verified"
     oi_verified = oi_context.get("status") == "verified" and contracts_complete
     price_action_verified = _verified_price_action(price_action_context, direction)
+    liquidity_verified = (
+        liquidity_context.get("status") == "verified"
+        and liquidity_context.get("passed") is True
+        and liquidity_context.get("source") == "indstocks_verified_option_chain_top_of_book"
+        and liquidity_context.get("read_only") is True
+        and liquidity_context.get("live_orders_enabled") is False
+        and liquidity_context.get("underlying") in {"NIFTY", "BANKNIFTY", "SENSEX"}
+        and liquidity_context.get("option_type") == ("CE" if direction == "LONG_CALL" else "PE")
+        and _finite(liquidity_context.get("spread_percent")) is not None
+        and _finite(liquidity_context.get("spread_percent")) <= 2.0
+    )
     strategy_context = validate_momentum_breakout_strategy(
         regime, oi_context, price_action_context,
         intended_direction=direction, now_epoch=now_epoch,
@@ -110,7 +124,7 @@ def evaluate_combined_market_context(
         ),
         "price_action_confirmed": price_action_verified,
         "strategy_validated": strategy_context["validated"],
-        "liquidity_passed": False,
+        "liquidity_passed": liquidity_verified,
         "risk_approved": False,
         "paper_mode": True,
         "live_orders_enabled": False,
@@ -132,6 +146,7 @@ def evaluate_combined_market_context(
         list(regime.get("blockers") or [])
         + list(oi_context.get("blockers") or [])
         + (list(price_action_context.get("blockers") or []) if not price_action_verified else [])
+        + (list(liquidity_context.get("blockers") or []) if not liquidity_verified else [])
         + approval["blockers"]
     ))
     return {
@@ -144,10 +159,11 @@ def evaluate_combined_market_context(
             "direction_aligned": evidence["timeframe_alignment"] and evidence["oi_direction_aligned"],
             "price_action_confirmed": price_action_verified,
             "strategy_validated": strategy_context["validated"],
-            "liquidity_passed": False,
+            "liquidity_passed": liquidity_verified,
             "risk_approved": False,
             "probability_calibrated": False,
             "strategy": strategy_context,
+            "liquidity_verified": liquidity_verified,
         },
         "mode": "PAPER",
         "live_orders_enabled": False,

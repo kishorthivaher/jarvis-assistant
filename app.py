@@ -77,6 +77,7 @@ from trading.paper.store import PaperTradingStore
 from trading.paper.service import PaperTradingService
 from trading.decision_engine import evaluate_paper_trade_approval
 from trading.context_fusion import evaluate_combined_market_context
+from trading.liquidity import evaluate_option_contract_liquidity
 from trading.regime import build_verified_regime_context
 from trading.option_chain_snapshot import evaluate_provider_option_chain, provider_strike_universe
 from trading.option_contract_candles import (
@@ -6813,6 +6814,7 @@ def trading_indstocks_decision_context(underlying, expiry):
             symbol, expiry=expiry_value, page_size=100, max_pages=100,
         )
         strikes = provider_strike_universe(contracts, expiry_value)
+        chain = {}
         if not contracts or not strikes or len(strikes) > 1000:
             oi = {
                 "status": "unverified", "decision": "NO_TRADE",
@@ -6874,9 +6876,20 @@ def trading_indstocks_decision_context(underlying, expiry):
                 "blockers": validation.get("blockers", []),
             }
 
+        selected_quote = None
+        if len(matching_contracts) == 1 and isinstance(chain, dict):
+            strike_legs = chain.get("strikes", {}).get(f"{strike:g}", {})
+            if isinstance(strike_legs, dict):
+                selected_quote = strike_legs.get(side.lower())
+        liquidity = evaluate_option_contract_liquidity(
+            selected_quote, matching_contracts[0] if len(matching_contracts) == 1 else None,
+            underlying=symbol, option_type=side, now_epoch=now_epoch,
+            max_quote_age_seconds=120, max_spread_percent=2.0,
+        )
         result = evaluate_combined_market_context(
             regime, oi, intended_direction=direction,
             now_epoch=now_epoch, price_action_context=price_action,
+            liquidity_context=liquidity,
         )
         return jsonify({
             "success": True, "underlying": symbol, "expiry": expiry_value,
@@ -6889,6 +6902,7 @@ def trading_indstocks_decision_context(underlying, expiry):
                 "validation": price_action.get("validation"),
                 "blockers": price_action.get("blockers", []),
             },
+            "liquidity": liquidity,
             **result, "mode": "read_only", "live_orders_enabled": False,
         })
     except (ValueError, OptionContractCandleError) as exc:
