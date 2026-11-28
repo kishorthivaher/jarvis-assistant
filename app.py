@@ -7013,7 +7013,12 @@ def trading_indstocks_decision_context(underlying, expiry):
                     if isinstance(lots, bool) or not isinstance(lots, int) or not 1 <= lots <= 100000:
                         raise ValueError("PAPER_LOTS_INVALID")
                     entry_price = float(selected_quote.get("last_price"))
-                    stop_price = float(price_action["validation"]["evidence"]["stop_reference_price"])
+                    pa_evidence = price_action["validation"]["evidence"]
+                    breakout_close = float(pa_evidence["breakout_close"])
+                    stop_price = float(pa_evidence["stop_reference_price"])
+                    if (not math.isfinite(breakout_close) or breakout_close <= 0
+                            or abs(entry_price - breakout_close) / breakout_close > 0.02):
+                        raise ValueError("LIVE_QUOTE_DIVERGES_FROM_VERIFIED_PREMIUM_CANDLE")
                     target_price = entry_price + float(TARGET_STEPS[symbol])
                     if not all(math.isfinite(value) and value > 0 for value in (entry_price, stop_price, target_price)):
                         raise ValueError("SERVER_ENTRY_STOP_TARGET_INVALID")
