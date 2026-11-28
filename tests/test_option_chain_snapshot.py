@@ -54,6 +54,17 @@ class ProviderOptionChainSnapshotTests(unittest.TestCase):
         result=evaluate_provider_option_chain([],chain(),intended_direction="LONG_CALL",now_epoch=1000)
         self.assertEqual(result["decision"],"NO_TRADE")
 
+    def test_provider_strike_universe_accepts_numeric_strings_and_ignores_invalid_rows(self):
+        from trading.option_chain_snapshot import provider_strike_universe
+        rows = [
+            {"expiry":"2026-12-03","option_type":"CE","strike_price":"25100"},
+            {"expiry":"2026-12-03","option_type":"PE","strike_price":25100},
+            {"expiry":"2026-12-03","option_type":"CE","strike_price":"bad"},
+            {"expiry":"2026-12-10","option_type":"CE","strike_price":"25200"},
+            {"expiry":"2026-12-03","option_type":"XX","strike_price":"25300"},
+        ]
+        self.assertEqual(provider_strike_universe(rows, "2026-12-03"), {25100.0})
+
 
 if __name__=="__main__":
     unittest.main()

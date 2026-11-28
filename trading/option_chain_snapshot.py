@@ -101,3 +101,22 @@ def evaluate_provider_option_chain(
         "max_quote_age_seconds": int(max_age),
         "mode": "READ_ONLY",
     }
+
+
+def provider_strike_universe(contracts: Sequence[Mapping[str, Any]] | None, expiry: str) -> set[float]:
+    """Return valid provider strikes, accepting numeric strings without trusting malformed rows."""
+    if not isinstance(contracts, Sequence) or isinstance(contracts, (str, bytes)):
+        return set()
+    strikes: set[float] = set()
+    expected_expiry = str(expiry or "").strip()
+    for contract in contracts:
+        if not isinstance(contract, Mapping):
+            continue
+        if str(contract.get("expiry") or "").strip() != expected_expiry:
+            continue
+        if str(contract.get("option_type") or "").strip().upper() not in {"CE", "PE"}:
+            continue
+        strike = _number(contract.get("strike_price"))
+        if strike is not None and strike > 0:
+            strikes.add(strike)
+    return strikes

@@ -77,7 +77,7 @@ from trading.paper.store import PaperTradingStore
 from trading.paper.service import PaperTradingService
 from trading.decision_engine import evaluate_paper_trade_approval
 from trading.regime import build_verified_regime_context
-from trading.option_chain_snapshot import evaluate_provider_option_chain
+from trading.option_chain_snapshot import evaluate_provider_option_chain, provider_strike_universe
 from release.versioning import version_code
 
 
@@ -6681,16 +6681,7 @@ def trading_indstocks_oi_context(underlying, expiry):
         contracts = client.search_option_contracts(
             symbol, expiry=expiry_value, page_size=100, max_pages=100
         )
-        unique_strikes = {
-            float(row["strike_price"])
-            for row in contracts
-            if isinstance(row, dict)
-            and row.get("expiry") == expiry_value
-            and str(row.get("option_type", "")).upper() in {"CE", "PE"}
-            and isinstance(row.get("strike_price"), (int, float))
-            and math.isfinite(float(row["strike_price"]))
-            and float(row["strike_price"]) > 0
-        }
+        unique_strikes = provider_strike_universe(contracts, expiry_value)
         if not contracts or not unique_strikes:
             snapshot = {
                 "status": "unverified", "decision": "NO_TRADE",
