@@ -33,9 +33,9 @@ class TargetBeforeStopDatasetTests(unittest.TestCase):
         indicators.return_value = indicator_result()
         signals.return_value = {"strategy": "long_momentum_v1", "signals": [{"signal_index": 0}]}
         backtest.return_value = {"trades": [
-            {"status": "closed", "signal_index": 0, "exit_reason": "target"},
-            {"status": "closed", "signal_index": 1, "exit_reason": "stop"},
-            {"status": "closed", "signal_index": 2, "exit_reason": "time_exit"},
+            {"status": "closed", "signal_index": 0, "exit_index": 1, "exit_reason": "target"},
+            {"status": "closed", "signal_index": 1, "exit_index": 2, "exit_reason": "stop"},
+            {"status": "closed", "signal_index": 2, "exit_index": 3, "exit_reason": "time_exit"},
             {"status": "skipped", "signal_index": 3},
         ]}
         result = build_target_before_stop_dataset(
@@ -43,6 +43,7 @@ class TargetBeforeStopDatasetTests(unittest.TestCase):
         )
         self.assertEqual(result["sample_count"], 2)
         self.assertEqual([row["outcome"] for row in result["rows"]], [1, 0])
+        self.assertEqual([row["label_end_timestamp"] for row in result["rows"]], [2, 3])
         self.assertEqual(result["rows"][0]["features"]["ema_9"], 1.0)
         self.assertEqual(result["excluded"]["time_exit"], 1)
         self.assertEqual(result["excluded"]["skipped"], 1)
