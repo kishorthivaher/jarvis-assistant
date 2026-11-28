@@ -501,10 +501,10 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
                          "low": 99, "close": 101, "volume": 50}],
         }
         dataset = {"status": "insufficient_data", "rows": [], "excluded": {}}
-        with patch.object(app_module, "_indstocks_configured", return_value=True), \\
-             patch.object(app_module, "_indstocks_client", return_value=MagicMock()), \\
+        with patch.object(app_module, "_indstocks_configured", return_value=True), \
+             patch.object(app_module, "_indstocks_client", return_value=MagicMock()), \
              patch.object(app_module, "fetch_expired_option_premium_candles",
-                          return_value=candles) as fetch_candles, \\
+                          return_value=candles) as fetch_candles, \
              patch.object(app_module, "build_target_before_stop_dataset",
                           return_value=dataset) as build_dataset:
             response = self.post_research_dataset(csrf=self.csrf_token)
@@ -528,7 +528,7 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
             "start_time": 1793250000000, "end_time": 1794000000000,
             "round_trip_cost": 20, "slippage_bps": 5,
         }
-        with patch.object(app_module, "_indstocks_configured", return_value=True), \\
+        with patch.object(app_module, "_indstocks_configured", return_value=True), \
              patch.object(app_module, "fetch_expired_option_premium_candles") as fetch_candles:
             response = self.post_research_dataset(payload, csrf=self.csrf_token)
         self.assertEqual(response.status_code, 400)
