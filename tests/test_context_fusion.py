@@ -87,7 +87,7 @@ class CombinedMarketContextTests(unittest.TestCase):
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertFalse(result["approved"])
         self.assertIn("PRICE_ACTION_NOT_CONFIRMED", result["blockers"])
-        self.assertNotIn("STRATEGY_NOT_VALIDATED", result["blockers"])
+        self.assertIn("STRATEGY_NOT_VALIDATED", result["blockers"])
         self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
         self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
 
@@ -98,7 +98,7 @@ class CombinedMarketContextTests(unittest.TestCase):
         self.assertEqual(result["evidence_summary"]["strategy"]["strategy"], "MOMENTUM_BREAKOUT")
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertFalse(result["approved"])
-        self.assertIn("STRATEGY_NOT_VALIDATED", result["blockers"])
+        self.assertNotIn("STRATEGY_NOT_VALIDATED", result["blockers"])
         self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
         self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
 

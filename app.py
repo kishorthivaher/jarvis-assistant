@@ -6850,7 +6850,7 @@ def trading_indstocks_decision_context(underlying, expiry):
             "blockers": ["INDSTOCKS_NOT_CONFIGURED"],
             "mode": "read_only", "live_orders_enabled": False,
         }), 503
-    direction = str(request.args.get("direction", "")).strip().upper()
+    direction = str(params.get("direction", "")).strip().upper()
     if direction not in {"LONG_CALL", "LONG_PUT"}:
         return jsonify({
             "success": False, "decision": "NO_TRADE",
