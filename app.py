@@ -4848,6 +4848,53 @@ def _indstocks_client():
     )
 
 
+
+@app.route("/api/trading/paper/risk-preview", methods=["POST"])
+@login_required
+def trading_paper_risk_preview():
+    """Read-only preview using owner settings and the same ledger risk engine as Apply."""
+    if not _paper_mutation_is_authorized():
+        return jsonify({"success": False, "error": "Same-origin request required."}), 403
+    data = request_json_object()
+    required = (
+        "underlying", "symbol", "side", "entry_price", "stop_price",
+        "target_price", "lot_size", "lots", "entry_charges",
+        "exit_charges_estimate", "slippage_per_unit",
+    )
+    missing = [name for name in required if name not in data]
+    if missing:
+        return jsonify({
+            "success": False, "approved": False, "decision": "NO_TRADE",
+            "blockers": ["RISK_PREVIEW_FIELDS_MISSING:" + ",".join(missing)],
+            "mode": "PAPER", "live_orders_enabled": False,
+        }), 400
+    try:
+        from trading.paper.recommendations import validate_target_range
+        validate_target_range(data["underlying"], data["entry_price"], data["target_price"])
+        result = _paper_service_for_owner().preview_trade(
+            symbol=data["symbol"], side=data["side"],
+            entry_price=data["entry_price"], stop_price=data["stop_price"],
+            target_price=data["target_price"], lot_size=data["lot_size"],
+            lots=data["lots"], entry_charges=data["entry_charges"],
+            exit_charges_estimate=data["exit_charges_estimate"],
+            slippage_per_unit=data["slippage_per_unit"],
+        )
+        return jsonify(result), 200 if result.get("approved") else 409
+    except ValueError as exc:
+        return jsonify({
+            "success": False, "approved": False, "decision": "NO_TRADE",
+            "blockers": [str(exc)], "mode": "PAPER",
+            "live_orders_enabled": False, "preview_only": True,
+        }), 409
+    except Exception as exc:
+        print("Paper risk preview error:", type(exc).__name__)
+        return jsonify({
+            "success": False, "approved": False, "decision": "NO_TRADE",
+            "blockers": ["PAPER_RISK_PREVIEW_UNAVAILABLE"],
+            "mode": "PAPER", "live_orders_enabled": False,
+        }), 503
+
+
 @app.route("/api/trading/paper/recommendations", methods=["GET", "POST"])
 @login_required
 def trading_paper_recommendations():

@@ -120,6 +120,58 @@ class PaperTradingService:
             raise ValueError("PAPER_LEDGER_BUSY_TRY_AGAIN")
         return token
 
+
+    def preview_trade(self, **open_args):
+        """Run the exact ledger risk checks without persisting a paper position."""
+        lock_token = None
+        try:
+            lock_token = self._acquire_mutation_lock()
+            ledger, settings = self._ledger(lock_token=lock_token)
+            available_before = ledger.available_capital
+            exposure_before = ledger.open_risk_exposure
+            preview_id = "preview_" + secrets.token_urlsafe(12)
+            snapshot = ledger.open_position(
+                trade_id=preview_id, **open_args
+            )
+            snapshot = _json_value(snapshot)
+            position = next(
+                item for item in snapshot["positions"]
+                if item.get("trade_id") == preview_id
+            )
+            return {
+                "success": True,
+                "approved": True,
+                "decision": "RISK_CHECK_PASSED",
+                "mode": "PAPER",
+                "live_orders_enabled": False,
+                "preview_only": True,
+                "settings": settings,
+                "risk": {
+                    "entry_cost": position["entry_cost"],
+                    "estimated_max_loss": position["estimated_max_loss"],
+                    "available_capital_before": format(available_before, "f"),
+                    "available_capital_after": snapshot["available_capital"],
+                    "open_risk_exposure_before": format(exposure_before, "f"),
+                    "open_risk_exposure_after": snapshot["open_risk_exposure"],
+                    "reserve_protected": snapshot["reserve_protected"],
+                },
+                "ledger": snapshot,
+            }
+        except ValueError as exc:
+            return {
+                "success": False,
+                "approved": False,
+                "decision": "NO_TRADE",
+                "blockers": [str(exc)],
+                "error": "Paper risk validation did not pass.",
+                "mode": "PAPER",
+                "live_orders_enabled": False,
+                "preview_only": True,
+            }
+        finally:
+            if lock_token is not None:
+                self.store.release_owner_lock(self.owner_id, lock_token)
+
     def open_trade(self, *, trade_id, **open_args):
         lock_token = self._acquire_mutation_lock()
         try:

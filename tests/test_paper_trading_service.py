@@ -232,5 +232,43 @@ class PaperTradingServiceTests(unittest.TestCase):
         next_day.open_trade(trade_id="paper_trade_0002", **open_args())
 
 
+
+    def test_preview_trade_passes_without_persisting_a_position(self):
+        result = self.service.preview_trade(**open_args())
+        self.assertTrue(result["approved"])
+        self.assertEqual(result["decision"], "RISK_CHECK_PASSED")
+        self.assertTrue(result["preview_only"])
+        self.assertFalse(result["live_orders_enabled"])
+        self.assertEqual(result["risk"]["estimated_max_loss"], "100.00")
+        self.assertEqual(self.store.trades, {})
+        self.assertEqual(self.store.locks, {})
+
+    def test_preview_trade_rejects_owner_trade_loss_limit_without_persisting(self):
+        args = open_args()
+        args["stop_price"] = "40"
+        result = self.service.preview_trade(**args)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["decision"], "NO_TRADE")
+        self.assertIn("MAX_STOP_LOSS_EXCEEDS_OWNER_TRADE_LIMIT", result["blockers"])
+        self.assertEqual(self.store.trades, {})
+        self.assertEqual(self.store.locks, {})
+
+    def test_preview_trade_rejects_position_exceeding_available_capital(self):
+        args = open_args()
+        args["entry_price"] = "1000"
+        result = self.service.preview_trade(**args)
+        self.assertFalse(result["approved"])
+        self.assertIn("ONE_LOT_OR_POSITION_EXCEEDS_AVAILABLE_CAPITAL", result["blockers"])
+        self.assertEqual(self.store.trades, {})
+
+    def test_preview_trade_respects_existing_open_risk_and_daily_loss(self):
+        self.service.open_trade(trade_id="paper_existing", **open_args())
+        args = open_args()
+        args["stop_price"] = "80"
+        result = self.service.preview_trade(**args)
+        self.assertFalse(result["approved"])
+        self.assertIn("OWNER_DAILY_LOSS_LIMIT_REACHED", result["blockers"])
+        self.assertEqual(len(self.store.trades), 1)
+
 if __name__ == "__main__":
     unittest.main()

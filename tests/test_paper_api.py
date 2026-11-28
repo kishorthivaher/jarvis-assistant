@@ -401,5 +401,37 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
         self.store.transition_recommendation.assert_not_called()
         self.service.open_trade.assert_not_called()
 
+
+    def test_risk_preview_returns_server_ledger_result_without_opening_trade(self):
+        self.service.preview_trade.return_value = {
+            "success": True, "approved": True, "decision": "RISK_CHECK_PASSED",
+            "preview_only": True, "mode": "PAPER", "live_orders_enabled": False,
+            "risk": {"estimated_max_loss": "100.00"},
+        }
+        response = self.client.post(
+            "/api/trading/paper/risk-preview",
+            json={
+                "underlying": "NIFTY", "symbol": "NIFTY26DEC25000CE",
+                "side": "CE", "entry_price": "100", "stop_price": "90",
+                "target_price": "105", "lot_size": 10, "lots": 1,
+                "entry_charges": "10", "exit_charges_estimate": "10",
+                "slippage_per_unit": "0.10",
+            },
+            headers={"Origin": "http://localhost", "X-Jarvis-CSRF-Token": self.csrf_token},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["approved"])
+        self.assertTrue(response.get_json()["preview_only"])
+        self.service.preview_trade.assert_called_once()
+        self.service.open_trade.assert_not_called()
+
+    def test_risk_preview_rejects_cross_origin(self):
+        response = self.client.post(
+            "/api/trading/paper/risk-preview", json={},
+            headers={"Origin": "https://attacker.example", "X-Jarvis-CSRF-Token": self.csrf_token},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.service.preview_trade.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
