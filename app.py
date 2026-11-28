@@ -7065,6 +7065,7 @@ def trading_indstocks_decision_context(underlying, expiry):
             "price_action": {
                 "status": price_action.get("status", "unverified"),
                 "trading_symbol": price_action.get("trading_symbol"),
+                "security_id": price_action.get("security_id"),
                 "scrip_code": price_action.get("scrip_code"),
                 "validation": price_action.get("validation"),
                 "blockers": price_action.get("blockers", []),

@@ -132,6 +132,7 @@ def fetch_active_option_premium_candles(
         "strike_price": strike,
         "option_type": side,
         "trading_symbol": trading_symbol,
+        "security_id": security_id,
         "scrip_code": scrip_code,
         "interval": interval,
         "candles": candles,

@@ -42,6 +42,7 @@ class ActiveOptionPremiumCandleTests(unittest.TestCase):
             start_time=1000, end_time=2000,
         )
         self.assertEqual(result["trading_symbol"], "NIFTY26DEC0326000CE")
+        self.assertEqual(result["security_id"], "12345")
         self.assertTrue(result["read_only"])
         self.assertFalse(result["live_orders_enabled"])
 
