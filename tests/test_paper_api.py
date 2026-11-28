@@ -450,6 +450,90 @@ class PaperTradingAPISecurityTests(unittest.TestCase):
         self.service.preview_trade.assert_not_called()
 
 
+    def post_research_dataset(self, payload=None, *, origin="http://localhost", csrf=None):
+        headers = {}
+        if origin is not None:
+            headers["Origin"] = origin
+        if csrf is not None:
+            headers["X-Jarvis-CSRF-Token"] = csrf
+        return self.client.post(
+            "/api/trading/indstocks/research-dataset/NIFTY/2026-10-29",
+            json=payload if payload is not None else {
+                "strike_price": 26000, "option_type": "CE",
+                "start_time": 1793250000000, "end_time": 1793253000000,
+                "round_trip_cost": 20, "slippage_bps": 5,
+            },
+            headers=headers,
+        )
+
+    def test_research_dataset_rejects_cross_origin_before_provider_access(self):
+        with patch.object(app_module, "_indstocks_configured", return_value=True):
+            response = self.post_research_dataset(
+                origin="https://attacker.example", csrf=self.csrf_token
+            )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("SAME_ORIGIN_REQUEST_REQUIRED", response.get_json()["blockers"])
+
+    def test_research_dataset_rejects_missing_csrf_before_provider_access(self):
+        with patch.object(app_module, "_indstocks_configured", return_value=True):
+            response = self.post_research_dataset(csrf=None)
+        self.assertEqual(response.status_code, 403)
+
+    def test_research_dataset_requires_explicit_cost_and_slippage(self):
+        with patch.object(app_module, "_indstocks_configured", return_value=True):
+            response = self.post_research_dataset(
+                {"strike_price": 26000, "option_type": "CE",
+                 "start_time": 1793250000000, "end_time": 1793253000000},
+                csrf=self.csrf_token,
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(any(
+            item.startswith("RESEARCH_DATASET_FIELDS_MISSING:")
+            for item in response.get_json()["blockers"]
+        ))
+
+    def test_research_dataset_returns_read_only_insufficient_data_without_probability(self):
+        candles = {
+            "underlying": "NIFTY", "expiry": "2026-10-29",
+            "strike_price": 26000, "option_type": "CE",
+            "trading_symbol": "NIFTY26OCT2926000CE", "lot_size": 65,
+            "candles": [{"timestamp": 1793251200, "open": 100, "high": 102,
+                         "low": 99, "close": 101, "volume": 50}],
+        }
+        dataset = {"status": "insufficient_data", "rows": [], "excluded": {}}
+        with patch.object(app_module, "_indstocks_configured", return_value=True), \\
+             patch.object(app_module, "_indstocks_client", return_value=MagicMock()), \\
+             patch.object(app_module, "fetch_expired_option_premium_candles",
+                          return_value=candles) as fetch_candles, \\
+             patch.object(app_module, "build_target_before_stop_dataset",
+                          return_value=dataset) as build_dataset:
+            response = self.post_research_dataset(csrf=self.csrf_token)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["status"], "insufficient_data")
+        self.assertIsNone(body["probability"])
+        self.assertFalse(body["model_training_enabled"])
+        self.assertFalse(body["approval_granted"])
+        self.assertEqual(body["decision"], "NO_TRADE")
+        self.assertFalse(body["live_orders_enabled"])
+        self.assertEqual(body["mode"], "READ_ONLY_RESEARCH")
+        fetch_candles.assert_called_once()
+        build_dataset.assert_called_once()
+        self.assertEqual(build_dataset.call_args.kwargs["quantity"], 65)
+
+    def test_research_dataset_rejects_window_after_expiry_before_provider_access(self):
+        payload = {
+            "strike_price": 26000, "option_type": "CE",
+            "start_time": 1793250000000, "end_time": 1794000000000,
+            "round_trip_cost": 20, "slippage_bps": 5,
+        }
+        with patch.object(app_module, "_indstocks_configured", return_value=True), \\
+             patch.object(app_module, "fetch_expired_option_premium_candles") as fetch_candles:
+            response = self.post_research_dataset(payload, csrf=self.csrf_token)
+        self.assertEqual(response.status_code, 400)
+        fetch_candles.assert_not_called()
+
     def test_recommendation_history_marks_watchlist_as_apply_locked(self):
         self.store.list_recommendations.return_value = [{
             "recommendation_id": "rec_watchlist_001",
