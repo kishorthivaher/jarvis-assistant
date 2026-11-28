@@ -1558,6 +1558,39 @@
         resultCell.textContent = 'Pending';
         row.appendChild(resultCell);
         const actionCell = document.createElement('td');
+        const apply = document.createElement('button');
+        apply.type = 'button';
+        apply.textContent = item.apply_ready === true ? 'Apply' : 'Apply locked';
+        apply.disabled = item.apply_ready !== true;
+        apply.title = apply.disabled
+          ? (Array.isArray(item.apply_blockers) && item.apply_blockers.length
+              ? 'Blocked: ' + item.apply_blockers.join(', ')
+              : 'Server-side strategy, liquidity, risk and probability checks must all pass.')
+          : 'Apply this validated recommendation to the PAPER ledger only.';
+        if (item.apply_ready === true) {
+          apply.addEventListener('click', async () => {
+            apply.disabled = true;
+            try {
+              const applied = await fetch('/api/trading/paper/recommendations/' +
+                encodeURIComponent(item.recommendation_id) + '/apply', {
+                method: 'POST', credentials: 'same-origin',
+                headers: paperMutationHeaders(), body: JSON.stringify({})
+              });
+              const result = await applied.json();
+              if (!applied.ok || !result.success) {
+                const blockers = Array.isArray(result.blockers) ? result.blockers.join(', ') : '';
+                throw new Error(result.error || blockers || 'Paper Apply was rejected.');
+              }
+              aiProbabilityStatus.textContent = 'Paper trade opened and saved to your private ledger.';
+              await Promise.all([loadAIProbabilityRecommendations(), loadTradeTracker()]);
+            } catch (error) {
+              aiProbabilityStatus.textContent = error instanceof Error
+                ? error.message : 'Paper Apply was rejected.';
+              apply.disabled = false;
+            }
+          });
+        }
+        actionCell.appendChild(apply);
         const close = document.createElement('button');
         close.type = 'button';
         close.textContent = '×';
