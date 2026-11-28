@@ -128,10 +128,6 @@ def train_evaluate_calibrated_logistic_baseline(
             "status": "insufficient_data",
             "sample_count": len(parsed),
             "required_sample_count": required,
-            "purged_sample_counts": {
-                "train_boundary": purged_train,
-                "calibration_boundary": purged_calibration,
-            },
             "raw_probability": None,
             "calibrated_probability": None,
             "metrics": None,

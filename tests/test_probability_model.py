@@ -23,7 +23,10 @@ class LogisticBaselineTests(unittest.TestCase):
     def test_trains_chronologically_calibrates_and_holds_out_final_test(self):
         result = train_evaluate_calibrated_logistic_baseline(rows())
         self.assertEqual(result["status"], "out_of_time_evaluated")
-        self.assertEqual(result["sample_counts"], {"total": 600, "train": 360, "calibration": 120, "test": 120})
+        self.assertEqual(result["sample_counts"], {
+            "total": 600, "train": 360, "calibration": 120, "test": 120,
+            "purged_train": 0, "purged_calibration": 0,
+        })
         self.assertEqual(result["model"], "standardized_logistic_regression_l2")
         self.assertFalse(result["live_eligible"])
         self.assertIsNone(result["calibrated_probability"])
