@@ -46,12 +46,25 @@ def verified_price_action(side="CE", underlying="NIFTY"):
     }
 
 
+def verified_liquidity(pa=None):
+    pa = pa or verified_price_action()
+    return {
+        "status": "verified", "passed": True,
+        "source": "indstocks_verified_option_chain_top_of_book",
+        "underlying": pa["underlying"], "option_type": pa["option_type"],
+        "trading_symbol": pa["trading_symbol"],
+        "security_id": "12345", "spread_percent": 0.8,
+        "read_only": True, "live_orders_enabled": False,
+        "blockers": [],
+    }
+
+
 class CombinedMarketContextTests(unittest.TestCase):
-    def evaluate(self, direction="LONG_CALL", pa=None, regime=None, oi=None):
+    def evaluate(self, direction="LONG_CALL", pa=None, regime=None, oi=None, liquidity=None):
         return evaluate_combined_market_context(
             regime or strong_regime(), oi or verified_oi(),
             intended_direction=direction, now_epoch=1000,
-            price_action_context=pa,
+            price_action_context=pa, liquidity_context=liquidity,
         )
 
     def test_context_stays_no_trade_until_strategy_risk_and_probability_exist(self):
@@ -73,6 +86,22 @@ class CombinedMarketContextTests(unittest.TestCase):
         self.assertIn("STRATEGY_NOT_VALIDATED", result["blockers"])
         self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
         self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
+
+    def test_verified_liquidity_is_fused_but_does_not_approve_trade(self):
+        pa = verified_price_action()
+        result = self.evaluate(pa=pa, liquidity=verified_liquidity(pa))
+        self.assertTrue(result["evidence_summary"]["liquidity_verified"])
+        self.assertEqual(result["decision"], "NO_TRADE")
+        self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
+        self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
+
+    def test_liquidity_from_another_contract_is_rejected(self):
+        pa = verified_price_action()
+        liquidity = verified_liquidity(pa)
+        liquidity["trading_symbol"] = "NIFTY26DEC25000PE"
+        result = self.evaluate(pa=pa, liquidity=liquidity)
+        self.assertFalse(result["evidence_summary"]["liquidity_verified"])
+        self.assertIn("LIQUIDITY_CHECK_FAILED", result["blockers"])
 
     def test_put_direction_requires_pe_contract(self):
         regime = strong_regime()

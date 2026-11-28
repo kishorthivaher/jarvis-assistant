@@ -107,6 +107,8 @@ def evaluate_combined_market_context(
         and liquidity_context.get("live_orders_enabled") is False
         and liquidity_context.get("underlying") in {"NIFTY", "BANKNIFTY", "SENSEX"}
         and liquidity_context.get("option_type") == ("CE" if direction == "LONG_CALL" else "PE")
+        and liquidity_context.get("trading_symbol") == price_action_context.get("trading_symbol")
+        and liquidity_context.get("security_id") == price_action_context.get("security_id")
         and _finite(liquidity_context.get("spread_percent")) is not None
         and _finite(liquidity_context.get("spread_percent")) <= 2.0
     )
