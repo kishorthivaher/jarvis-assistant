@@ -5,11 +5,8 @@ from trading.context_fusion import evaluate_combined_market_context
 
 def strong_regime():
     return {
-        "decision": "CONTEXT_CONFIRMED",
-        "regime": "STRONG_BULLISH",
-        "status": "verified",
-        "timeframe_alignment": True,
-        "blockers": [],
+        "decision": "CONTEXT_CONFIRMED", "regime": "STRONG_BULLISH",
+        "status": "verified", "timeframe_alignment": True, "blockers": [],
         "timeframes": {
             "15m": {"age_seconds": 60, "max_age_seconds": 1800},
             "5m": {"age_seconds": 30, "max_age_seconds": 600},
@@ -19,21 +16,40 @@ def strong_regime():
 
 def verified_oi():
     return {
+        "status": "verified", "decision": "OI_SUPPORTS",
+        "direction_aligned": True, "expected_contract_count": 20,
+        "verified_quote_count": 20, "blockers": [],
+    }
+
+
+def verified_price_action(side="CE", underlying="NIFTY"):
+    return {
         "status": "verified",
-        "decision": "OI_SUPPORTS",
-        "direction_aligned": True,
-        "expected_contract_count": 20,
-        "verified_quote_count": 20,
+        "source": "indstocks_verified_active_contract",
+        "read_only": True, "live_orders_enabled": False,
+        "underlying": underlying, "expiry": "2026-12-03",
+        "strike_price": 26000, "option_type": side,
+        "trading_symbol": f"{underlying}26DEC0326000{side}",
+        "scrip_code": ("BFO_12345" if underlying == "SENSEX" else "NFO_12345"),
+        "validation": {
+            "decision": "PRICE_ACTION_CONFIRMED", "confirmed": True,
+            "approval_granted": False,
+            "evidence": {"source": "server_supplied_option_premium_candles"},
+        },
         "blockers": [],
     }
 
 
 class CombinedMarketContextTests(unittest.TestCase):
-    def test_context_stays_no_trade_until_price_action_strategy_risk_and_probability_exist(self):
-        result = evaluate_combined_market_context(
-            strong_regime(), verified_oi(),
-            intended_direction="LONG_CALL", now_epoch=1000,
+    def evaluate(self, direction="LONG_CALL", pa=None, regime=None, oi=None):
+        return evaluate_combined_market_context(
+            regime or strong_regime(), oi or verified_oi(),
+            intended_direction=direction, now_epoch=1000,
+            price_action_context=pa,
         )
+
+    def test_context_stays_no_trade_until_strategy_risk_and_probability_exist(self):
+        result = self.evaluate()
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertFalse(result["approved"])
         self.assertIn("PRICE_ACTION_NOT_CONFIRMED", result["blockers"])
@@ -41,38 +57,64 @@ class CombinedMarketContextTests(unittest.TestCase):
         self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
         self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
 
+    def test_verified_ce_premium_price_action_is_fused_but_does_not_approve(self):
+        result = self.evaluate(pa=verified_price_action())
+        self.assertTrue(result["evidence_summary"]["price_action_confirmed"])
+        self.assertEqual(result["decision"], "NO_TRADE")
+        self.assertFalse(result["approved"])
+        self.assertIn("STRATEGY_NOT_VALIDATED", result["blockers"])
+        self.assertIn("RISK_CHECK_NOT_APPROVED", result["blockers"])
+        self.assertIn("PROBABILITY_NOT_VALIDATED", result["blockers"])
+
+    def test_put_direction_requires_pe_contract(self):
+        regime = strong_regime()
+        regime["regime"] = "STRONG_BEARISH"
+        result = self.evaluate(
+            direction="LONG_PUT", pa=verified_price_action(side="PE"), regime=regime,
+        )
+        self.assertTrue(result["evidence_summary"]["price_action_confirmed"])
+        self.assertEqual(result["decision"], "NO_TRADE")
+
+    def test_wrong_option_side_does_not_confirm_price_action(self):
+        result = self.evaluate(pa=verified_price_action(side="PE"))
+        self.assertFalse(result["evidence_summary"]["price_action_confirmed"])
+        self.assertIn("PRICE_ACTION_NOT_CONFIRMED", result["blockers"])
+
+    def test_unverified_contract_does_not_confirm_price_action(self):
+        pa = verified_price_action()
+        pa["status"] = "unverified"
+        result = self.evaluate(pa=pa)
+        self.assertFalse(result["evidence_summary"]["price_action_confirmed"])
+
+    def test_wrong_segment_does_not_confirm_price_action(self):
+        pa = verified_price_action()
+        pa["scrip_code"] = "BFO_12345"
+        result = self.evaluate(pa=pa)
+        self.assertFalse(result["evidence_summary"]["price_action_confirmed"])
+
     def test_bearish_regime_cannot_support_long_call(self):
         regime = strong_regime()
         regime["regime"] = "STRONG_BEARISH"
-        result = evaluate_combined_market_context(
-            regime, verified_oi(), intended_direction="LONG_CALL", now_epoch=1000,
-        )
+        result = self.evaluate(regime=regime)
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertIn("TIMEFRAME_ALIGNMENT_NOT_CONFIRMED", result["blockers"])
 
     def test_incomplete_option_chain_fails_closed(self):
         oi = verified_oi()
         oi["verified_quote_count"] = 19
-        result = evaluate_combined_market_context(
-            strong_regime(), oi, intended_direction="LONG_CALL", now_epoch=1000,
-        )
+        result = self.evaluate(oi=oi)
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertIn("OPTION_CHAIN_INCOMPLETE", result["blockers"])
 
     def test_missing_regime_timeframe_age_fails_closed(self):
         regime = strong_regime()
         regime["timeframes"].pop("5m")
-        result = evaluate_combined_market_context(
-            regime, verified_oi(), intended_direction="LONG_CALL", now_epoch=1000,
-        )
+        result = self.evaluate(regime=regime)
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertIn("MARKET_DATA_STALE_OR_AGE_LIMIT_MISSING", result["blockers"])
 
     def test_invalid_direction_fails_closed(self):
-        result = evaluate_combined_market_context(
-            strong_regime(), verified_oi(),
-            intended_direction="BUY", now_epoch=1000,
-        )
+        result = self.evaluate(direction="BUY")
         self.assertEqual(result["decision"], "NO_TRADE")
         self.assertFalse(result["approved"])
 

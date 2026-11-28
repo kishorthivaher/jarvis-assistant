@@ -1,7 +1,8 @@
-"""Fail-closed fusion of server-verified market regime and option-chain evidence."""
+"""Fail-closed fusion of server-verified regime, OI and premium price action."""
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,16 +19,53 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _verified_price_action(context: Mapping[str, Any], direction: str) -> bool:
+    """Accept only an explicit server-verified active option contract + validator result."""
+    expected_side = "CE" if direction == "LONG_CALL" else "PE"
+    validation = context.get("validation")
+    validation = validation if isinstance(validation, Mapping) else {}
+    evidence = validation.get("evidence")
+    evidence = evidence if isinstance(evidence, Mapping) else {}
+    symbol = str(context.get("trading_symbol") or "").strip().upper()
+    code = str(context.get("scrip_code") or "").strip().upper()
+    underlying = str(context.get("underlying") or "").strip().upper()
+    side = str(context.get("option_type") or "").strip().upper()
+    expiry = str(context.get("expiry") or "").strip()
+    strike = _finite(context.get("strike_price"))
+    return bool(
+        context.get("status") == "verified"
+        and context.get("source") == "indstocks_verified_active_contract"
+        and context.get("read_only") is True
+        and context.get("live_orders_enabled") is False
+        and underlying in {"NIFTY", "BANKNIFTY", "SENSEX"}
+        and side == expected_side
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}", expiry)
+        and strike is not None and strike > 0
+        and re.fullmatch(r"[A-Z0-9]+(?:CE|PE)", symbol)
+        and symbol.startswith(underlying) and symbol.endswith(expected_side)
+        and re.fullmatch(r"(?:NFO|BFO)_\d+", code)
+        and code.startswith("BFO_" if underlying == "SENSEX" else "NFO_")
+        and validation.get("decision") == "PRICE_ACTION_CONFIRMED"
+        and validation.get("confirmed") is True
+        and validation.get("approval_granted") is False
+        and evidence.get("source") == "server_supplied_option_premium_candles"
+    )
+
+
 def evaluate_combined_market_context(
     regime: Mapping[str, Any] | None,
     oi_context: Mapping[str, Any] | None,
     *,
     intended_direction: str,
     now_epoch: float,
+    price_action_context: Mapping[str, Any] | None = None,
 ) -> dict:
-    """Fuse provider evidence while keeping unsupported strategy/risk/probability gates closed."""
+    """Fuse provider evidence; strategy/risk/probability remain independent closed gates."""
     regime = regime if isinstance(regime, Mapping) else {}
     oi_context = oi_context if isinstance(oi_context, Mapping) else {}
+    price_action_context = (
+        price_action_context if isinstance(price_action_context, Mapping) else {}
+    )
     direction = str(intended_direction or "").strip().upper()
     if direction not in {"LONG_CALL", "LONG_PUT"}:
         direction = "INVALID"
@@ -56,15 +94,16 @@ def evaluate_combined_market_context(
     )
     regime_verified = regime.get("status") == "verified"
     oi_verified = oi_context.get("status") == "verified" and contracts_complete
+    price_action_verified = _verified_price_action(price_action_context, direction)
     evidence = {
         "evidence_version": 1,
         "evidence_source": "server_verified_pipeline",
-        "contract_verified": oi_verified,
+        "contract_verified": oi_verified and price_action_verified,
         "timeframe_alignment": (
             regime.get("timeframe_alignment") is True
             and regime.get("regime") == expected_regime
         ),
-        "price_action_confirmed": False,
+        "price_action_confirmed": price_action_verified,
         "strategy_validated": False,
         "liquidity_passed": False,
         "risk_approved": False,
@@ -87,6 +126,7 @@ def evaluate_combined_market_context(
     blockers = list(dict.fromkeys(
         list(regime.get("blockers") or [])
         + list(oi_context.get("blockers") or [])
+        + (list(price_action_context.get("blockers") or []) if not price_action_verified else [])
         + approval["blockers"]
     ))
     return {
@@ -97,7 +137,7 @@ def evaluate_combined_market_context(
             "regime_verified": regime_verified,
             "oi_verified": oi_verified,
             "direction_aligned": evidence["timeframe_alignment"] and evidence["oi_direction_aligned"],
-            "price_action_confirmed": False,
+            "price_action_confirmed": price_action_verified,
             "strategy_validated": False,
             "liquidity_passed": False,
             "risk_approved": False,
