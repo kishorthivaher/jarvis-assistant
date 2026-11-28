@@ -106,5 +106,86 @@ class ActiveOptionPremiumCandleTests(unittest.TestCase):
             self.call()
 
 
+class ExpiredOptionPremiumCandleTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock()
+        self.client.get_expired_option_contracts.return_value = [{
+            "underlying": "NIFTY", "expiry": "2026-10-29",
+            "strike_price": 26000, "option_type": "CE",
+            "trading_symbol": "NIFTY26OCT2926000CE", "lot_size": 65,
+        }]
+        self.client.get_expired_contract_candles.return_value = {
+            "candles": {"NIFTY26OCT2926000CE": [{
+                "timestamp": 1793251200, "open": 100, "high": 102,
+                "low": 99, "close": 101, "volume": 50,
+            }]}
+        }
+
+    def call(self, **overrides):
+        from trading.option_contract_candles import fetch_expired_option_premium_candles
+        args = {
+            "underlying": "NIFTY", "expiry": "2026-10-29",
+            "strike_price": 26000, "option_type": "CE",
+            "start_time": 1793250000000, "end_time": 1793253000000,
+        }
+        args.update(overrides)
+        return fetch_expired_option_premium_candles(self.client, **args)
+
+    def test_fetches_exact_expired_contract_and_verified_lot_size(self):
+        result = self.call()
+        self.client.get_expired_option_contracts.assert_called_once_with(
+            "NIFTY", "2026-10-29"
+        )
+        self.client.get_expired_contract_candles.assert_called_once_with(
+            interval="5minute", trading_symbols=["NIFTY26OCT2926000CE"],
+            start_time=1793250000000, end_time=1793253000000, segment="NFO",
+        )
+        self.assertEqual(result["lot_size"], 65)
+        self.assertEqual(result["source"], "indstocks_verified_expired_contract")
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["live_orders_enabled"])
+
+    def test_sensex_uses_bfo_segment(self):
+        self.client.get_expired_option_contracts.return_value = [{
+            "underlying": "SENSEX", "expiry": "2026-10-29",
+            "strike_price": 80000, "option_type": "PE",
+            "trading_symbol": "SENSEX26OCT2980000PE", "lot_size": 20,
+        }]
+        self.client.get_expired_contract_candles.return_value = {
+            "candles": {"SENSEX26OCT2980000PE": [{"timestamp": 1}]}
+        }
+        result = self.call(underlying="SENSEX", strike_price=80000, option_type="PE")
+        self.assertEqual(result["lot_size"], 20)
+        self.client.get_expired_contract_candles.assert_called_once()
+        self.assertEqual(
+            self.client.get_expired_contract_candles.call_args.kwargs["segment"], "BFO"
+        )
+
+    def test_non_unique_or_missing_expired_contract_fails_closed(self):
+        self.client.get_expired_option_contracts.return_value = []
+        with self.assertRaises(OptionContractCandleError):
+            self.call()
+        self.client.get_expired_contract_candles.assert_not_called()
+
+    def test_expired_contract_identity_mismatch_fails_closed(self):
+        self.client.get_expired_option_contracts.return_value[0]["trading_symbol"] = (
+            "BANKNIFTY26OCT2926000CE"
+        )
+        with self.assertRaises(OptionContractCandleError):
+            self.call()
+        self.client.get_expired_contract_candles.assert_not_called()
+
+    def test_empty_expired_candles_fail_closed(self):
+        self.client.get_expired_contract_candles.return_value = {
+            "candles": {"NIFTY26OCT2926000CE": []}
+        }
+        with self.assertRaises(OptionContractCandleError):
+            self.call()
+
+    def test_rejects_boolean_strike(self):
+        with self.assertRaises(OptionContractCandleError):
+            self.call(strike_price=True)
+
+
 if __name__ == "__main__":
     unittest.main()
