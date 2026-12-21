@@ -1,0 +1,171 @@
+/* JARVIS UI polish layer: loaded after jarvis.css. Visual refinements only, no layout or logic changes. */
+
+:root {
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --radius-lg: 16px;
+  --radius-md: 11px;
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  --shadow-hover: 0 22px 60px #0007;
+}
+:root[data-theme="light"] { --shadow-hover: 0 22px 55px #29435b22; }
+
+/* Typography: smoother rendering and more readable micro-labels */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "cv11", "ss01";
+}
+.compact-metric small, .analytics-tile small, .provider-mini small { font-size: 10px; }
+.voice-state, .provider-status, .usage-foot, .secure-note, .top-date, .count-chip, .live-label { font-size: 10px; }
+.version { font-size: 9px; letter-spacing: .08em; }
+.provider-role, .usage-breakdown, .usage-ring-meta small { font-size: 10px; }
+.tool-button { font-size: 11px; }
+
+/* Fix: header icon was stretched into a wide bar by flex:1 on the first child */
+.panel-heading.chat-heading > .heading-symbol:first-child { flex: 0 0 34px; }
+.chat-heading > div:nth-child(2) { flex: 1; min-width: 0; }
+/* Fix: link-style nav items (AI Trading) matched to button items */
+a.nav-item { text-decoration: none; }
+
+/* Fit the composer on common laptop heights: tighter nav, shorter voice stage and chat */
+.nav-item { padding: 10px 13px; }
+.brand { padding-bottom: 26px; }
+.voice-stage { height: 128px; margin: 14px 0 8px; }
+.chat { height: clamp(240px, 32vh, 420px); }
+.composer input { font-size: 13px; }
+.msg { font-size: 13.5px; }
+
+/* Keyboard focus: visible and consistent for every interactive element */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.composer input:focus, .search-box input:focus, .memory-form input:focus {
+  box-shadow: var(--ring);
+}
+
+/* Cards: calmer depth, gentle lift on hover */
+.metric-card, .panel-card, .chat-panel, .section-card {
+  transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .25s var(--ease);
+}
+.metric-card:hover, .panel-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.chat-panel:hover, .section-card:hover { transform: none; }
+
+/* Navigation */
+.nav-item {
+  transition: background .2s var(--ease), color .2s var(--ease), transform .2s var(--ease), border-color .2s var(--ease);
+}
+.nav-item:hover { transform: translateX(2px); }
+.nav-item.active { font-weight: 600; }
+
+/* Buttons: tactile press and hover feedback */
+button, .nav-item, .icon-button, .tool-button { transition: filter .18s var(--ease), transform .12s var(--ease), background .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease); }
+.composer button, .memory-form button { box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent); }
+.composer button:hover:not(:disabled), .memory-form button:hover:not(:disabled) { filter: brightness(1.08); }
+button:active:not(:disabled) { transform: scale(.97); }
+.tool-button:hover:not(:disabled), .icon-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Chat: clearer bubbles, entrance motion, nicer scrollbar */
+.msg { animation: msgIn .28s var(--ease) both; box-shadow: 0 1px 0 #0000001a; }
+@keyframes msgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.bot { line-height: 1.7; }
+.user { box-shadow: 0 8px 22px #126c7033; }
+.msg code {
+  font: 12px 'DM Mono', monospace;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.msg pre {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  font: 12px/1.6 'DM Mono', monospace;
+}
+.chat { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.chat::-webkit-scrollbar { width: 8px; }
+.chat::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+.chat::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* Rich bot replies: paragraphs, lists, headings, code blocks, copy actions */
+.msg.rich { white-space: normal; }
+.msg.rich > :first-child { margin-top: 0; }
+.msg.rich > :last-child { margin-bottom: 0; }
+.msg.rich p { margin: 0 0 .7em; }
+.msg.rich ul, .msg.rich ol { margin: 0 0 .7em; padding-left: 1.3em; }
+.msg.rich li { margin: .2em 0; padding-left: .15em; }
+.msg.rich li::marker { color: var(--accent); }
+.msg.rich strong { font-weight: 700; color: var(--text); }
+.md-heading { font-weight: 700; font-size: 14px; letter-spacing: -.01em; margin: .9em 0 .4em; color: var(--text); }
+.code-block {
+  margin: .4em 0 .8em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 8px 6px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-soft);
+  font: 10px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+}
+.code-block pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 12px 14px; }
+.code-block pre code { background: none; padding: 0; font: inherit; color: var(--text); white-space: pre; }
+.code-copy, .msg-copy {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  border-radius: 7px; padding: 4px 9px; font: 600 10px Inter, system-ui, sans-serif; letter-spacing: .02em;
+}
+.code-copy:hover, .msg-copy:hover { color: var(--text); border-color: var(--accent); }
+.code-copy.done, .msg-copy.done { color: var(--accent); border-color: var(--accent); }
+.msg-actions { display: flex; justify-content: flex-end; margin-top: 8px; opacity: 0; transition: opacity .2s var(--ease); }
+.msg:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+@media (hover: none) { .msg-actions { opacity: 1; } }
+
+/* Status indicators: subtle pulse */
+.pulse-dot, .status-dot { animation: pulseDot 2.4s ease-in-out infinite; }
+@keyframes pulseDot { 50% { opacity: .55; transform: scale(.85); } }
+.status-dot.offline { animation: none; }
+
+/* Topbar and brand */
+.topbar h1 { letter-spacing: -.035em; }
+.brand-orb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent), 0 8px 24px #0005; }
+.connection-pill { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* Lists: cleaner rows */
+.history-item, .memory-item, .provider-row {
+  transition: border-color .2s var(--ease), background .2s var(--ease);
+}
+.history-item:hover, .memory-item:hover, .provider-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+/* Selection and links */
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+a { text-underline-offset: 3px; }
+
+/* Mobile: comfortable touch targets, no iOS input zoom */
+@media (max-width: 820px) {
+  .nav-item, .icon-button, .tool-button { min-height: 44px; }
+  .composer input, .search-box input, .memory-form input, select { font-size: 16px; }
+  .metric-card:hover, .panel-card:hover { transform: none; }
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .msg, .pulse-dot, .status-dot { animation: none !important; }
+  .metric-card, .panel-card, .nav-item, button { transition: none !important; transform: none !important; }
+}

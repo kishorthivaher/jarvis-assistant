@@ -15,6 +15,10 @@ const html = fs.readFileSync(templatePath, 'utf8')
     '/static/css/jarvis.css'
   )
   .replace(
+    "{{ url_for('static', filename='css/polish.css') }}",
+    '/static/css/polish.css'
+  )
+  .replace(
     "{{ url_for('static', filename='js/jarvis.js') }}",
     '/static/js/jarvis.js'
   )
@@ -79,7 +83,8 @@ test.before(async () => {
     const assets = {
       '/static/js/jarvis.js': ['static/js/jarvis.js', 'text/javascript'],
       '/static/js/device-control.js': ['static/js/device-control.js', 'text/javascript'],
-      '/static/css/jarvis.css': ['static/css/jarvis.css', 'text/css']
+      '/static/css/jarvis.css': ['static/css/jarvis.css', 'text/css'],
+      '/static/css/polish.css': ['static/css/polish.css', 'text/css']
     };
     if (assets[pathname]) {
       const [relativePath, type] = assets[pathname];

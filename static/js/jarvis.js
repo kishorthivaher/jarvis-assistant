@@ -157,6 +157,157 @@ function setVoiceState(state, active = false) {
   toggleClass(voiceStage, 'active', active);
 }
 
+// Safe rich text for bot replies. Everything is built with DOM nodes and
+// textContent (never innerHTML), and links are limited to http(s) URLs.
+const INLINE_PATTERN = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g;
+
+function appendInline(parent, text) {
+  let last = 0;
+  let match;
+  INLINE_PATTERN.lastIndex = 0;
+  while ((match = INLINE_PATTERN.exec(text)) !== null) {
+    if (match.index > last) parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+    if (match[1]) {
+      const code = document.createElement('code');
+      code.textContent = match[1].slice(1, -1);
+      parent.appendChild(code);
+    } else if (match[2]) {
+      const strong = document.createElement('strong');
+      strong.textContent = match[2].slice(2, -2);
+      parent.appendChild(strong);
+    } else {
+      const link = document.createElement('a');
+      link.href = match[3];
+      link.textContent = match[3];
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      parent.appendChild(link);
+    }
+    last = INLINE_PATTERN.lastIndex;
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+
+async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch (_) {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    area.remove();
+    return ok;
+  }
+}
+
+function makeCopyButton(label, getText, className) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener('click', async () => {
+    const ok = await copyText(getText());
+    button.textContent = ok ? 'Copied' : 'Copy failed';
+    button.classList.toggle('done', ok);
+    setTimeout(() => {
+      button.textContent = label;
+      button.classList.remove('done');
+    }, 1600);
+  });
+  return button;
+}
+
+function buildCodeBlock(code, language) {
+  const wrap = document.createElement('div');
+  wrap.className = 'code-block';
+  const head = document.createElement('div');
+  head.className = 'code-head';
+  const lang = document.createElement('span');
+  lang.textContent = (language || 'code').slice(0, 24);
+  head.append(lang, makeCopyButton('Copy', () => code, 'code-copy'));
+  const pre = document.createElement('pre');
+  const inner = document.createElement('code');
+  inner.textContent = code;
+  pre.appendChild(inner);
+  wrap.append(head, pre);
+  return wrap;
+}
+
+function renderRichText(container, text) {
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+  let paragraph = [];
+  let list = null;
+  let listType = '';
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const block = document.createElement('p');
+    paragraph.forEach((line, index) => {
+      if (index) block.appendChild(document.createElement('br'));
+      appendInline(block, line);
+    });
+    container.appendChild(block);
+    paragraph = [];
+  };
+  const flushList = () => { list = null; listType = ''; };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```\s*([\w+#.-]*)\s*$/);
+    if (fence) {
+      flushParagraph();
+      flushList();
+      const body = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        body.push(lines[i]);
+        i += 1;
+      }
+      container.appendChild(buildCodeBlock(body.join('\n'), fence[1]));
+      continue;
+    }
+    const heading = line.match(/^\s{0,3}#{1,4}\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const block = document.createElement('div');
+      block.className = 'md-heading';
+      appendInline(block, heading[1]);
+      container.appendChild(block);
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*\u2022]\s+(.+)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const type = bullet ? 'ul' : 'ol';
+      if (!list || listType !== type) {
+        list = document.createElement(type);
+        listType = type;
+        container.appendChild(list);
+      }
+      const item = document.createElement('li');
+      appendInline(item, (bullet || numbered)[1]);
+      list.appendChild(item);
+      continue;
+    }
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    flushList();
+    paragraph.push(line);
+  }
+  flushParagraph();
+}
+
 function addMessage(text, who) {
   const element = document.createElement('div');
   element.className = 'msg ' + who;
@@ -171,6 +322,16 @@ function addMessage(text, who) {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     element.appendChild(link);
+  } else if (who === 'bot') {
+    element.textContent = '';
+    element.classList.add('rich');
+    renderRichText(element, text);
+    if (text.length > 80) {
+      const actions = document.createElement('div');
+      actions.className = 'msg-actions';
+      actions.appendChild(makeCopyButton('Copy reply', () => text, 'msg-copy'));
+      element.appendChild(actions);
+    }
   }
 
   chat.appendChild(element);
