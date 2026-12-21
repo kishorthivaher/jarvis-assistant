@@ -16,13 +16,23 @@ body {
   text-rendering: optimizeLegibility;
   font-feature-settings: "cv11", "ss01";
 }
-.compact-metric small, .analytics-tile small, .provider-mini small, .voice-state,
-.provider-status, .usage-foot, .secure-note, .version, .top-date, .count-chip {
-  font-size: max(10px, 1em);
-}
-.compact-metric small, .provider-mini small { font-size: 10px; }
-.provider-role, .usage-breakdown { font-size: 10px; }
+.compact-metric small, .analytics-tile small, .provider-mini small { font-size: 10px; }
+.voice-state, .provider-status, .usage-foot, .secure-note, .top-date, .count-chip, .live-label { font-size: 10px; }
+.version { font-size: 9px; letter-spacing: .08em; }
+.provider-role, .usage-breakdown, .usage-ring-meta small { font-size: 10px; }
 .tool-button { font-size: 11px; }
+
+/* Fix: header icon was stretched into a wide bar by flex:1 on the first child */
+.panel-heading.chat-heading > .heading-symbol:first-child { flex: 0 0 34px; }
+.chat-heading > div:nth-child(2) { flex: 1; min-width: 0; }
+/* Fix: link-style nav items (AI Trading) matched to button items */
+a.nav-item { text-decoration: none; }
+
+/* Fit the composer on common laptop heights: tighter nav, shorter voice stage and chat */
+.nav-item { padding: 10px 13px; }
+.brand { padding-bottom: 26px; }
+.voice-stage { height: 128px; margin: 14px 0 8px; }
+.chat { height: clamp(240px, 32vh, 420px); }
 .composer input { font-size: 13px; }
 .msg { font-size: 13.5px; }
 
