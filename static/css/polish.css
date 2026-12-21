@@ -99,6 +99,42 @@ button:active:not(:disabled) { transform: scale(.97); }
 .chat::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
 .chat::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
+/* Rich bot replies: paragraphs, lists, headings, code blocks, copy actions */
+.msg.rich { white-space: normal; }
+.msg.rich > :first-child { margin-top: 0; }
+.msg.rich > :last-child { margin-bottom: 0; }
+.msg.rich p { margin: 0 0 .7em; }
+.msg.rich ul, .msg.rich ol { margin: 0 0 .7em; padding-left: 1.3em; }
+.msg.rich li { margin: .2em 0; padding-left: .15em; }
+.msg.rich li::marker { color: var(--accent); }
+.msg.rich strong { font-weight: 700; color: var(--text); }
+.md-heading { font-weight: 700; font-size: 14px; letter-spacing: -.01em; margin: .9em 0 .4em; color: var(--text); }
+.code-block {
+  margin: .4em 0 .8em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 8px 6px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-soft);
+  font: 10px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+}
+.code-block pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 12px 14px; }
+.code-block pre code { background: none; padding: 0; font: inherit; color: var(--text); white-space: pre; }
+.code-copy, .msg-copy {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  border-radius: 7px; padding: 4px 9px; font: 600 10px Inter, system-ui, sans-serif; letter-spacing: .02em;
+}
+.code-copy:hover, .msg-copy:hover { color: var(--text); border-color: var(--accent); }
+.code-copy.done, .msg-copy.done { color: var(--accent); border-color: var(--accent); }
+.msg-actions { display: flex; justify-content: flex-end; margin-top: 8px; opacity: 0; transition: opacity .2s var(--ease); }
+.msg:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+@media (hover: none) { .msg-actions { opacity: 1; } }
+
 /* Status indicators: subtle pulse */
 .pulse-dot, .status-dot { animation: pulseDot 2.4s ease-in-out infinite; }
 @keyframes pulseDot { 50% { opacity: .55; transform: scale(.85); } }

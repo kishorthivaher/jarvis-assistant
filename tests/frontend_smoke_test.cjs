@@ -8,7 +8,19 @@ const sourcePath = path.join(__dirname, '..', 'static', 'js', 'jarvis.js');
 const source = fs.readFileSync(sourcePath, 'utf8');
 
 class MockElement {
+  // Like the DOM, textContent is the element's own text plus its children's text,
+  // and assigning it replaces the children.
+  get textContent() {
+    return (this.ownText || '') + this.children.map(child => child.textContent).join('');
+  }
+
+  set textContent(value) {
+    this.ownText = String(value);
+    this.children = [];
+  }
+
   constructor(id = '') {
+    this.children = [];
     this.id = id;
     this.textContent = '';
     this.value = '';
@@ -26,10 +38,23 @@ class MockElement {
     this.scrollHeight = 10;
     this.classList = {
       add: name => this.classes.add(name),
-      remove: name => this.classes.delete(name)
+      remove: name => this.classes.delete(name),
+      toggle: (name, force) => {
+        const on = force === undefined ? !this.classes.has(name) : Boolean(force);
+        if (on) this.classes.add(name); else this.classes.delete(name);
+        return on;
+      }
     };
     this.classes = new Set();
   }
+
+  append(...nodes) {
+    nodes.forEach(node => this.children.push(node));
+  }
+
+  setAttribute() {}
+
+  remove() {}
 
   addEventListener(name, callback) {
     this.listeners[name] = callback;
@@ -102,6 +127,11 @@ function createHarness(fetchHandler = async () => makeResponse(200, {}), SpeechR
     },
     createElement() {
       return new MockElement();
+    },
+    createTextNode(text) {
+      const node = new MockElement();
+      node.textContent = text;
+      return node;
     },
     querySelectorAll(selector) {
       return selector === '[data-msg]' ? [quickButton] : [];
@@ -193,6 +223,29 @@ test('chat displays server quota errors and restores the send controls', async (
   assert.equal(harness.elements.message.value, '');
   assert.equal(harness.elements.message.focused, true);
   assert.ok(harness.fetchCalls.some(([url]) => url === '/usage'));
+});
+
+test('bot replies render markdown with DOM nodes and never as executable markup', () => {
+  const { context, elements } = createHarness();
+  const reply = '**bold** and `code` <img src=x onerror=alert(1)> see https://example.com/a';
+  context.__jarvisTest.addMessage(reply, 'bot');
+
+  const rendered = elements.chat.children.at(-1);
+  assert.equal(rendered.textContent, 'bold and code <img src=x onerror=alert(1)> see https://example.com/a');
+  const paragraph = rendered.children[0];
+  const links = paragraph.children.filter(node => node.href);
+  assert.deepEqual(links.map(node => node.href), ['https://example.com/a']);
+  assert.ok(links.every(node => node.rel === 'noopener noreferrer'));
+});
+
+test('bot code fences become copyable code blocks', () => {
+  const { context, elements } = createHarness();
+  context.__jarvisTest.addMessage('Try:\n```js\nconsole.log(1)\n```', 'bot');
+
+  const rendered = elements.chat.children.at(-1);
+  const block = rendered.children.find(node => node.className === 'code-block');
+  assert.ok(block, 'expected a code block');
+  assert.match(block.textContent, /console\.log\(1\)/);
 });
 
 test('message rendering treats user content as text, not executable markup', () => {

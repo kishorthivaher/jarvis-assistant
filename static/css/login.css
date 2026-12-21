@@ -8,9 +8,9 @@ body{margin:0;min-height:100vh;min-height:100svh;display:flex;justify-content:ce
 .brand-mark span{font-size:39px;font-weight:800;letter-spacing:-4px;color:var(--cyan);text-shadow:0 0 18px #49d9ff99}
 .brand-mark i,.brand-mark b{position:absolute;inset:-7px;border:1px solid #49d9ff44;border-radius:50%;transform:rotate(-25deg) scaleY(.72)}
 .brand-mark b{inset:-13px;border-style:dashed;opacity:.55;transform:rotate(35deg) scaleY(.72)}
-.brand-kicker{text-align:center;color:var(--cyan);font-size:9px;font-weight:800;letter-spacing:3px}
+.brand-kicker{text-align:center;color:var(--cyan);font-size:10px;font-weight:800;letter-spacing:3px}
 h1{margin:8px 0 5px;text-align:center;color:#f0fbff;font-size:26px;font-weight:750;letter-spacing:5px;text-shadow:0 0 22px #49d9ff22}
-.subtitle{text-align:center;color:#8baabd;margin:0 0 16px;font-size:9px;letter-spacing:1.45px;line-height:1.6}
+.subtitle{text-align:center;color:#8baabd;margin:0 0 16px;font-size:10px;letter-spacing:1.3px;line-height:1.6}
 .secure-indicator{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto 25px;padding:8px 12px;width:max-content;max-width:100%;border:1px solid #49d9ff25;border-radius:30px;background:#49d9ff0b;color:#9bc9da;font-size:9px;font-weight:700;letter-spacing:1.2px}
 .secure-indicator span{width:6px;height:6px;border-radius:50%;background:#53e6b1;box-shadow:0 0 10px #53e6b1}
 .login-title{text-align:center;margin:0 0 18px;color:#e8f6ff;font-size:16px;font-weight:650;letter-spacing:.2px}
@@ -26,6 +26,11 @@ button:focus-visible,.link:focus-visible{outline:2px solid #a5efff;outline-offse
 .secondary{background:#1c354a;color:#d9f1ff;border-color:#36566d}
 .recovery-note{color:var(--muted);text-align:center;font-size:12px;line-height:1.7}
 .hidden{display:none!important}
+.container{animation:cardIn .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+input,button{transition:border-color .2s,box-shadow .2s,filter .2s,transform .12s,background .2s}
+input:focus-visible{outline:none}
+body{-webkit-font-smoothing:antialiased}
 #status{min-height:24px;margin-top:13px;color:#ffd18a;text-align:center;font-size:12px;line-height:1.55}
 #status:empty{min-height:5px}
 @media(max-width:480px){body{align-items:center;padding:16px 14px}.container{padding:29px 22px 22px;border-radius:22px}.brand-mark{width:68px;height:68px;margin-bottom:13px}.brand-mark span{font-size:35px}h1{font-size:23px;letter-spacing:4px}.secure-indicator{margin-bottom:22px;font-size:8px;letter-spacing:1px}input{min-height:56px;font-size:18px}button{min-height:54px}}
